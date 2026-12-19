@@ -30,13 +30,13 @@ No portar literalmente la interfaz Python a C#: reutilizar el comportamiento y l
 
 - T-ReS Python tiene cuatro módulos de pruebas en el árbol principal: arquitectura de adaptadores, protocolo, widgets y colores de sectores del puente.
 - LedsFanatecLinux tiene seis módulos de pruebas, pero su backend de hardware es Linux-only y queda fuera del runtime Windows de T-ReS MS.
-- En la matriz actual solo AC original tiene adaptador funcional y validación en vivo (documentada en Linux/Proton). ACC, F1 25/2026 Season Pack y LMU no están implementados. EVO tampoco figura como adaptador.
+- La rama C# contiene adaptadores iniciales para LMU, ACC, F1 25/2026, AC1 (puente JSON existente) y EVO (shared memory parcial). Todos pasan pruebas sintéticas en CI; ninguno se ha validado todavía en una sesión real de simulador.
 - El dominio Python admite hasta 60 coches y conserva manufacturer/brand, vehicle_class, team_name, team_color, posiciones, vueltas, tiempos y coordenadas cuando la fuente los facilita.
 - El puente AC original ya resuelve la diferencia entre Shared Memory local del jugador y API Python del juego para la parrilla.
 
 ### Auditoría de T-ReS MS en la rama actual
 
-El PR #3 contiene 34 archivos modificados en el último estado comprobado antes de esta actualización: solución .NET 10, proyectos Domain/Telemetry/TrackData/Diagnostics/App y Adapter LMU, shell WPF, modelo, validadores, caché de snapshots, proyección de mapa, parser/adapter LMU, tests, instalador y workflow Windows.
+El PR #3 contiene 55 archivos modificados en la comparación actual con main (59 commits por delante, 0 por detrás): solución .NET 10, proyectos de dominio/UI/telemetría, cinco adaptadores, tests, documentación, instalador y workflows.
 
 Estado comprobado:
 - GitHub Actions run 6: restore, build Release, publish self-contained win-x64, Inno Setup y subida del artefacto finalizaron correctamente.
@@ -46,8 +46,8 @@ Estado comprobado:
 - Build Release: 0 errores y 0 advertencias en el run 12/13 (según la ejecución CI).
 - PR #3 sigue abierto en borrador, sin fusionar.
 - Se ha añadido `TReS.Adapters.LMU`: parser de datagramas JSON LMU-Socket, ensamblador de fragmentos ScoringVehicles, mapper de dominio y receptor UDP. El adaptador solo publica una parrilla cuando ha reunido todos los IDs esperados.
-- Se han añadido 36 pruebas C# (dominio, frescura/almacenamiento, proyección de mapa, parser/ensamblador LMU y recepción UDP por loopback). En el run 44: 36/36 superadas, 0 errores y 0 advertencias de compilación; el run 45 de pull_request también terminó correctamente.
-- La shell WPF sigue siendo estática. ACC, F1 25/2026, AC1 y EVO aún no tienen adaptadores C#.
+- La suite C# ha crecido hasta 60 pruebas: dominio, frescura/almacenamiento, mapa, LMU, ACC, F1, AC1 y EVO. Runs 78/79 validaron AC1 con 57/57 pruebas; runs 80/81 validan EVO y están en fase final de build/paquete al actualizar este documento.
+- La shell WPF sigue siendo estática y aún no consume los snapshots. Los adaptadores AC1/EVO tienen cobertura parcial o experimental, pendiente de comprobar en el PC y en simuladores reales.
 - No se ha comprobado instalación ni arranque en el PC del usuario porque el dispositivo remoto PC_IVAN está offline.
 
 ### Hallazgos y acciones requeridas antes de cerrar la auditoría
@@ -73,7 +73,7 @@ La clasificación separa datos del coche del jugador, datos de parrilla, identid
 | F1 25 (formato 2025) | UDP: participantes, vueltas/posiciones, clasificación, tiempos y telemetría. Motion espacial detallado es principalmente del coche del jugador; LapData aporta progreso/distancia por coche, no una nube XYZ completa de toda la parrilla. | UDP; formato binario little-endian, cabecera de 29 bytes. Frecuencia configurable en el juego. | Parser específico 2025; validar tamaños exactos y packetId. El mapa de rivales, si se implementa, será una proyección por progreso de vuelta sobre geometría del circuito, no posición mundial medida de cada coche. |
 | F1 25 — 2026 Season Pack (formato UDP 2026, denominado habitualmente F1 26 por herramientas) | Amplía la parrilla de 22 a 24 y cambia estructuras/tamaños; incluye paquete CarTelemetry2. Mantiene limitaciones de posición mundial de la parrilla. | UDP; cabecera de 29 bytes; formato seleccionado en ajustes del juego. | Parser 2026 separado del parser 2025. No asumir que es un ejecutable F1 26 independiente: la fuente oficial consultada lo denomina F1 25: 2026 Season Pack. Confirmar qué producto/juego concreto está instalado antes de etiquetarlo en UI. |
 | Le Mans Ultimate (LMU) | Plugin LMU-Socket 0.2.2: telemetría del jugador o de todos los coches (telemetry=2); scoring con parrilla completa por fragmentos, nombres, coche, clase, posición, vueltas, mejores/últimas vueltas, gaps y coordenadas XYZ. | UDP JSON; telemetría publicada aproximadamente 100 veces/s y scoring aproximadamente 5 veces/s según el plugin comunitario. Los fragmentos de scoring deben ensamblarse por secuencia/chunk. | Requiere instalar/activar plugin y configurar recepción. Revisar licencia, versión, integridad y distribución del DLL antes de empaquetarlo. El nombre del vehículo no equivale necesariamente a un campo manufacturer; usar catálogo de coches validado o dejar fabricante no disponible. |
-| Assetto Corsa EVO | Shared Memory `Local\\acevo_pmf_physics/graphics/static`: datos del jugador. La interfaz pública actual no ofrece nombres, vueltas, gaps ni telemetría completa de todos los rivales. | Windows named shared memory; física alta frecuencia, gráficos por frame y bloque estático por sesión. | Bloqueo funcional para requisito de parrilla completa: la interfaz pública no entrega la información necesaria. Investigar API oficial del Dedicated Server/logs y pedir/esperar soporte de Kunos. No prometer leaderboard ni mapa completo con datos inferidos. |
+| Assetto Corsa EVO | Shared Memory `Local\\acevo_pmf_graphics` + `Local\\acevo_pmf_static`: coordenadas XYZ de hasta 60 coches activos; `car_ids` puede asociar GUID a cada slot. Los campos de nombre/modelo, posición, vueltas y gaps son principalmente del jugador. | Windows named shared memory; gráficos por frame y bloque estático por sesión. | Adaptador experimental mapea todas las coordenadas y GUID/slot. No se inventan nombres, categorías, clasificación oficial ni vueltas/gaps de rivales; validar offsets y presencia de `car_ids` en el build instalado. |
 
 ## 3. Decisiones de arquitectura derivadas de la matriz
 
@@ -83,7 +83,7 @@ La clasificación separa datos del coche del jugador, datos de parrilla, identid
 4. Separar `Manufacturer`, `TeamName`, `VehicleClass` y `TeamColor`. No deducir fabricante desde equipo ni usar color supuesto.
 5. Posición espacial y progreso de vuelta son conceptos diferentes. El modelo debe indicar el tipo de coordenada y el adaptador no debe presentar progreso proyectado como XYZ real.
 6. Cada campo debe incluir disponibilidad/fuente y unidades; los campos no expuestos se mantienen como no disponibles.
-7. EVO no cumple por ahora el requisito de parrilla completa. Solo se puede cerrar esa brecha con API oficial/servidor o plugin legítimo que exponga datos suficientes; no con offsets internos especulativos.
+7. EVO permite mapa de posiciones de todos los coches desde Graphics shared memory, pero la clasificación/identidad humana y categorías de rivales siguen incompletas. Se necesita API/plugin adicional o datos oficiales por coche para cerrar esa brecha.
 
 ## 4. Orden de implementación recomendado
 
@@ -108,7 +108,7 @@ Revisión de la solución y sus ampliaciones en la rama actual (solo GitHub y ru
 - `TReS.Adapters.LMU` parsea ScoringInfoV01/ScoringVehicles, reúne chunks de una misma secuencia, mapea la parrilla completa y escucha UDP.
 - `AdapterDiagnostics` sigue siendo un modelo de datos; aún no existe un recolector/logging de diagnóstico conectado.
 - `MainWindow.xaml` sigue siendo una shell estática. No hay DataContext, bindings, render de mapa, leaderboard ni temporizador de 30 Hz.
-- No hay adaptadores C# para AC1 o EVO.
+- EVO expone posición de todos los coches, pero no nombres, clase, posición oficial, vueltas o gaps de cada rival. AC1 depende de que el puente Python esté instalado y escribiendo `telemetry.json`.
 
 ### Brechas pendientes antes de cerrar arquitectura e integración
 
@@ -116,11 +116,11 @@ Revisión de la solución y sus ampliaciones en la rama actual (solo GitHub y ru
 2. Mantener semántica explícita para gaps, vueltas, posiciones y coordenadas; los campos legacy `GapToLeader` y `WorldX/Y/Z` siguen existiendo por compatibilidad y no deben ser la fuente preferida de adaptadores nuevos.
 3. Completar catálogos/calibraciones de circuitos por simulador y comprobar que las unidades/ejes corresponden a cada fuente.
 4. Ampliar validaciones para reinicios de sesión, entradas que desaparecen, relevos, parrillas parciales y reconexiones.
-5. Extender los 53 tests C# actuales con fixtures de AC1/EVO y pruebas de integración de ACC/LMU/F1 en simuladores reales.
+5. Ampliar fixtures para cambios de sesión/driver swap y ejecutar pruebas de integración reales de LMU, ACC, F1, AC1 y EVO cuando el PC esté disponible.
 6. Conectar diagnósticos y configuración persistente en la aplicación, manteniendo los datos mutables fuera de Program Files.
 7. Definir firma, versionado y publicación estable del instalador.
 
-**Conclusión:** el dominio, el almacenamiento de snapshots, la proyección cartográfica y el primer adaptador de scoring LMU están implementados y pasan CI. T-ReS MS todavía no es una aplicación funcional de telemetría: falta integrar la UI, implementar ACC/F1/AC1/EVO y validar sesiones reales. LMU se ha probado con fixtures y UDP loopback, no contra el juego.
+**Conclusión:** hay una base común y adaptadores iniciales para los seis simuladores solicitados. LMU/ACC/F1/AC1 tienen mapeadores funcionales; EVO ya puede aportar coordenadas de toda la parrilla, pero no datos completos de clasificación. La WPF sigue estática y ninguna integración se ha probado en una sesión real. La aceptación y la distribución siguen pendientes.
 
 ## 6. Contrato, mapa y primera integración de LMU
 
@@ -168,3 +168,12 @@ Consulta [acc-integration.md](acc-integration.md) para el protocolo Broadcasting
 ## 9. Integración inicial F1 25 / 2026 Season Pack
 
 Consulta [f1-integration.md](f1-integration.md) para el formato UDP 2025/2026, el uso de Participants/LapData/FTLP, la proyección por progreso y las limitaciones. El adaptador escucha UDP en el puerto 20777 y no necesita handshake. No se ha probado una sesión real.
+
+
+## 10. Integración inicial AC1 (puente JSON)
+
+Consulta [ac1-integration.md](ac1-integration.md). El adaptador C# lee el `telemetry.json` que genera el puente Python existente en la carpeta del plugin, respeta la escritura atómica y valida protocolo, timestamp y parrilla. Mapea brand, vehicle_class, team_name, team_color, posiciones oficiales/realtime, best lap y coordenadas X/Z. No se ha instalado el plugin ni validado en juego.
+
+## 11. Integración experimental Assetto Corsa EVO
+
+Consulta [evo-integration.md](evo-integration.md). El adaptador lee `Local\\acevo_pmf_graphics` y `Local\\acevo_pmf_static`, usa `active_cars`, `car_coordinates[60][3]` y el campo comunitariamente documentado `car_ids[60][2]` para dibujar todos los coches activos y reconocer el jugador por GUID. La API solo expone al jugador nombre, coche, vueltas, posición y gaps; para rivales se conservan coordenadas e identidad GUID/slot, sin inventar nombre, clase, posición oficial, vueltas o gaps. Los offsets y la extensión `car_ids` requieren confirmación en el build instalado.

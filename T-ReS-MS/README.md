@@ -23,6 +23,6 @@ Crear instalador con Inno Setup 6:
 El instalador se genera en `T-ReS-MS/artifacts/` y no requiere .NET instalado en el equipo destino. El workflow de GitHub Actions restaura, compila, publica self-contained win-x64, crea el instalador y lo publica como artefacto descargable.
 
 ## Auditoría y compatibilidad
-Consulta [la auditoría y matriz técnica](docs/audit-and-compatibility-matrix.md) y las guías de [LMU](docs/lmu-integration.md), [ACC](docs/acc-integration.md) y [F1 25/2026](docs/f1-integration.md).
+Consulta [la auditoría y matriz técnica](docs/audit-and-compatibility-matrix.md) y las guías de [LMU](docs/lmu-integration.md), [ACC](docs/acc-integration.md), [F1 25/2026](docs/f1-integration.md), [AC1](docs/ac1-integration.md) y [EVO](docs/evo-integration.md).
 
-Estado: contrato de dominio validado con tests, caché de snapshots, proyección de mapa y adaptadores iniciales LMU, ACC Broadcasting API v2 y F1 25/2026 UDP implementados. AC1 y EVO siguen pendientes. La shell WPF aún no muestra telemetría. No se muestran datos ficticios; la compatibilidad en vivo se declarará tras validar cada juego en una sesión real.
+Estado: contrato de dominio validado con tests, caché de snapshots, proyección de mapa y adaptadores iniciales LMU, ACC, F1 25/2026, AC1 JSON bridge y EVO shared memory implementados. EVO solo ofrece mapa de posiciones/GUIDs; los metadatos y standings de rivales siguen limitados. La shell WPF aún no muestra telemetría. No se muestran datos ficticios; la compatibilidad en vivo se declarará tras validar cada juego en una sesión real.
