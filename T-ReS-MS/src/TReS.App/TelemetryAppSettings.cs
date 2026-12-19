@@ -68,7 +68,7 @@ public sealed class TelemetryAppSettings
         var evoLogPath = NormalizeOptionalPath(EvoServerLogPath, "evoServerLogPath", warnings);
         var preferred = PreferredSimulator?.Trim();
         if (!string.IsNullOrWhiteSpace(preferred) &&
-            preferred is not ("le_mans_ultimate" or "assetto_corsa_competizione" or "f1_25" or "f1_26" or "assetto_corsa_2014" or "assetto_corsa_evo"))
+            preferred is not ("lmu" or "acc" or "f1" or "assetto_corsa_2014" or "assetto_corsa_evo"))
         {
             warnings.Add($"preferredSimulator '{preferred}' no reconocido; se ignora.");
             preferred = null;
