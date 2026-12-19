@@ -140,7 +140,6 @@ public sealed class TelemetryCoordinator : IAsyncDisposable
             }
             catch (Exception ex)
             {
-                RecordPoll(adapter, startedAt, null, null);
                 SetStatus(adapter, AdapterConnectionState.Faulted, ex.Message);
             }
         }
