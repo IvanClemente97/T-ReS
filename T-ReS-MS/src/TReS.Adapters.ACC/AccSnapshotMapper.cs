@@ -97,6 +97,7 @@ public static class AccSnapshotMapper
                 null)
             {
                 ParticipantId = $"acc-car:{update.CarIndex}",
+                RaceNumber = entry.RaceNumber,
                 Position = position
             });
         }
