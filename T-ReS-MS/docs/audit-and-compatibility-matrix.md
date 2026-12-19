@@ -36,11 +36,13 @@ No portar literalmente la interfaz Python a C#: reutilizar el comportamiento y l
 
 ### Auditoría de T-ReS MS en la rama actual
 
-El PR #3 contiene 20 archivos nuevos (194 líneas añadidas en la comparación informada por GitHub): solución .NET 10, proyectos Domain/Telemetry/TrackData/Diagnostics/App, shell WPF, modelo inicial, contrato de adaptador, script Inno Setup y workflow Windows.
+El PR #3 contiene 21 archivos modificados, 344 líneas añadidas y ninguna eliminación (consulta GitHub del 19/12/2026): solución .NET 10, proyectos Domain/Telemetry/TrackData/Diagnostics/App, shell WPF, modelo inicial, contrato de adaptador, script Inno Setup, documentación y workflow Windows.
 
 Estado comprobado:
 - GitHub Actions run 6: restore, build Release, publish self-contained win-x64, Inno Setup y subida del artefacto finalizaron correctamente.
-- Build Release: 0 errores y 0 advertencias (según la ejecución CI).
+- En runs 12 y 13 (commit 38bb4a4) el job build-installer volvió a completar correctamente; legacy-regression falló al importar PySide6 porque el runner Ubuntu no tenía libEGL.so.1. Los tests de T-ReS que no dependían de Qt sí arrancaron; dos módulos Qt no pudieron importarse y las etapas posteriores (compileall y LedsFanatecLinux) quedaron omitidas.
+- Corrección aplicada en commit 8992ab7: instalar libegl1 y libgl1 en el runner Ubuntu antes de los tests. Runs 14 y 15 quedaron en cola al registrar esta revisión; su resultado debe verificarse antes de declarar verde la regresión.
+- Build Release: 0 errores y 0 advertencias en el run 12/13 (según la ejecución CI).
 - PR #3 sigue abierto en borrador, sin fusionar.
 - No hay adaptadores de simulador implementados en C#; la ventana es todavía un shell estático.
 - No hay pruebas unitarias C# en esta primera base.
@@ -89,6 +91,31 @@ La clasificación separa datos del coche del jugador, datos de parrilla, identid
 5. EVO en estado experimental/limitado hasta que la fuente de datos permita parrilla completa.
 6. Añadir pruebas de parser, pérdida/reordenación/fragmentación de paquetes, stale data, cambios de sesión, driver swaps, multicategoría y consistencia de clasificación.
 7. Portar UI y mapa tras estabilizar el contrato y validar el pipeline de snapshots.
+
+
+## 5. Auditoría estática ampliada de la base C#/.NET
+
+Revisión de los archivos fuente y proyectos de T-ReS-MS en el commit 38bb4a4 (sin ejecutar ni modificar el PC local):
+
+- La solución y las referencias entre los cinco proyectos están separadas de forma coherente: Domain no depende de UI; Telemetry referencia Domain; App referencia los cuatro proyectos. El workflow confirma restore/build/publish e Inno Setup en Windows hosted.
+- TelemetryModels.cs define DriverIdentity, CarTelemetry, SessionSnapshot y estados de adaptador. El contrato inicial conserva marca, equipo y clase como campos distintos, así como posiciones, vueltas, tiempos, gaps, XYZ y color de equipo.
+- ITelemetryAdapter define ciclo asíncrono Start/ReadLatest/Stop y TelemetryFreshness rechaza muestras futuras o antiguas. No existe todavía un pipeline que coordine adaptadores, recepción, cancelación, agregación o publicación hacia la UI.
+- TrackCoordinate y TrackDefinition son modelos mínimos; no especifican sistema de coordenadas, unidades, origen, orientación, escala, calibración ni transformación entre coordenadas mundiales y mapa.
+- AdapterDiagnostics es solo un record de datos: no hay recolector, logger, contadores conectados ni panel de diagnóstico implementado.
+- MainWindow.xaml es una shell estática con placeholders. MainWindow.xaml.cs solo inicializa la ventana; no hay DataContext, binding de snapshots, render de mapa, leaderboard ni temporizador de 30 Hz.
+- No hay adaptadores C# para LMU, ACC, F1 2025/2026, AC1 o EVO, ni proyecto de tests C# en la solución actual.
+
+### Brechas de diseño que deben resolverse antes de integrar simuladores
+
+1. Añadir identidad de sesión y de participante estable, incluyendo cambios de piloto/entry swaps y reconexiones.
+2. Incorporar disponibilidad por campo, procedencia por campo y timestamp de captura/recepción; SessionSnapshot.SourceTimestamp por sí solo no permite distinguir campos con fuentes o frecuencias distintas.
+3. Declarar unidades y semántica de GapToLeader (tiempo, distancia o progreso), LastLap/BestLap, posiciones generales y de clase.
+4. Modelar tipo de coordenadas (XYZ mundial, spline/progreso proyectado, local de pista), unidades y transformación a coordenadas de mapa; nunca mezclar posiciones medidas con posiciones inferidas.
+5. Definir invariantes y validadores: IDs duplicados, posiciones duplicadas, tiempos fuera de rango, NaN/infinito, muestras futuras/caducadas, parrillas parciales y reinicios de sesión.
+6. Crear proyecto TReS.Tests con tests de dominio, frescura, normalización, coordenadas y contratos de adaptador antes de escribir parsers.
+7. Concretar la política de configuración/logs y persistencia de usuario fuera de Program Files, además de firma y publicación de instalador.
+
+**Conclusión estática:** la base compila y empaqueta en el runner Windows, pero aún es un scaffold arquitectónico; no es una aplicación de telemetría funcional. La compatibilidad real depende de adaptadores, contrato enriquecido, pruebas automatizadas y sesiones reales.
 
 ## Fuentes técnicas consultadas
 
