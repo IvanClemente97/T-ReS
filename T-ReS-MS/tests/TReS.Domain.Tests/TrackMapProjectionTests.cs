@@ -31,14 +31,22 @@ public sealed class TrackMapProjectionTests
     [Theory]
     [InlineData(-0.01)]
     [InlineData(1.01)]
-    [InlineData(double.NaN)]
-    [InlineData(double.PositiveInfinity)]
     public void Rejects_invalid_progress(double progress)
     {
         var track = new TrackDefinition("acc", "spa", "Spa", "GP",
             new[] { new TrackCoordinate(0, 0), new TrackCoordinate(1, 1) });
 
         Assert.False(TrackMapProjection.TryProjectProgress(track, progress, out _));
+    }
+
+    [Fact]
+    public void Rejects_non_finite_progress()
+    {
+        var track = new TrackDefinition("acc", "spa", "Spa", "GP",
+            new[] { new TrackCoordinate(0, 0), new TrackCoordinate(1, 1) });
+
+        Assert.False(TrackMapProjection.TryProjectProgress(track, double.NaN, out _));
+        Assert.False(TrackMapProjection.TryProjectProgress(track, double.PositiveInfinity, out _));
     }
 
     [Fact]
