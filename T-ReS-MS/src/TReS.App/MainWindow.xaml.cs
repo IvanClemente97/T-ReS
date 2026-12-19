@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
@@ -24,6 +25,7 @@ namespace TReS.App;
 public partial class MainWindow : Window
 {
     private readonly TelemetryAppSettings _settings;
+    private readonly ObservableCollection<CarRowViewModel> _carRows = new();
     private readonly TelemetryCoordinator _coordinator;
     private readonly IReadOnlyList<ITelemetryAdapter> _adapters;
     private readonly TelemetryDiagnosticsCollector _diagnosticsCollector;
@@ -41,6 +43,7 @@ public partial class MainWindow : Window
             TimeSpan.FromMilliseconds(33),
             TimeSpan.FromSeconds(2));
         _diagnosticsCollector = new TelemetryDiagnosticsCollector(_coordinator, _adapters);
+        ClassificationGrid.ItemsSource = _carRows;
 
         _renderTimer = new DispatcherTimer(DispatcherPriority.Render)
         {
@@ -167,7 +170,7 @@ public partial class MainWindow : Window
 
     private void UpdateCarRows(IReadOnlyList<CarTelemetry> cars)
     {
-        ClassificationGrid.ItemsSource = cars
+        var rows = cars
             .OrderBy(car => car.OverallPosition.HasValue ? 0 : 1)
             .ThenBy(car => car.OverallPosition ?? int.MaxValue)
             .Select(car => new CarRowViewModel(
@@ -184,6 +187,13 @@ public partial class MainWindow : Window
                 FormatGap(car.Gap),
                 FormatAge(car.LastUpdatedAt)))
             .ToArray();
+
+        if (_carRows.SequenceEqual(rows))
+            return;
+
+        _carRows.Clear();
+        foreach (var row in rows)
+            _carRows.Add(row);
     }
 
     private static string FormatLapTime(TimeSpan? time) =>
