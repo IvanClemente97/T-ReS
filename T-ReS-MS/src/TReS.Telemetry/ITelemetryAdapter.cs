@@ -5,6 +5,7 @@ public interface ITelemetryAdapter : IAsyncDisposable
  string SimulatorId { get; }
  string DisplayName { get; }
  AdapterConnectionState State { get; }
+ string? LastError => null;
  Task StartAsync(CancellationToken cancellationToken);
  ValueTask<SessionSnapshot?> ReadLatestAsync(CancellationToken cancellationToken);
  Task StopAsync(CancellationToken cancellationToken);
