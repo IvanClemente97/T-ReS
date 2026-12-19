@@ -44,9 +44,11 @@ public sealed class TelemetryCoordinator : IAsyncDisposable
             throw new ArgumentOutOfRangeException(nameof(maximumAge));
 
         foreach (var adapter in _adapters)
+        {
             _statuses[adapter.SimulatorId] = new AdapterStatus(
                 adapter.SimulatorId, adapter.DisplayName, AdapterConnectionState.Disconnected, "Not started");
             _pollMetrics[adapter.SimulatorId] = new PollMetrics();
+        }
     }
 
     public TimeSpan PollInterval => _pollInterval;
@@ -75,7 +77,6 @@ public sealed class TelemetryCoordinator : IAsyncDisposable
             }
             catch (Exception ex)
             {
-                RecordPoll(adapter, startedAt, null, null);
                 SetStatus(adapter, AdapterConnectionState.Faulted, ex.Message);
             }
         }
@@ -203,6 +204,7 @@ public sealed class TelemetryCoordinator : IAsyncDisposable
             }
             catch (Exception ex)
             {
+                RecordPoll(adapter, startedAt, null, null);
                 SetStatus(adapter, AdapterConnectionState.Faulted, ex.Message);
             }
 
