@@ -277,7 +277,7 @@ public partial class MainWindow : Window
         _ => "Desconectado"
     };
 
-    private static string BuildConfigurationHint(TelemetryAppSettings settings, string? error)
+    private string BuildConfigurationHint(TelemetryAppSettings settings, string? error)
     {
         var hints = new List<string>
         {
