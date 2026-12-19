@@ -25,4 +25,7 @@ El instalador se genera en `T-ReS-MS/artifacts/` y no requiere .NET instalado en
 ## Auditoría y compatibilidad
 Consulta [la auditoría y matriz técnica](docs/audit-and-compatibility-matrix.md) y las guías de [LMU](docs/lmu-integration.md), [ACC](docs/acc-integration.md), [F1 25/2026](docs/f1-integration.md), [AC1](docs/ac1-integration.md) y [EVO](docs/evo-integration.md).
 
-Estado: contrato de dominio validado con tests, caché de snapshots, proyección de mapa y adaptadores iniciales LMU, ACC, F1 25/2026, AC1 JSON bridge y EVO shared memory implementados. EVO ofrece mapa de posiciones/GUIDs; un log de servidor dedicado opcional enriquece nombres/modelos y standings provisionales de práctica/clasificación, pero no completa la clasificación de carrera ni las categorías. La shell WPF aún no muestra telemetría. No se muestran datos ficticios; la compatibilidad en vivo se declarará tras validar cada juego en una sesión real.
+Estado: contrato de dominio, coordinador de adaptadores y dashboard WPF conectados. Adaptadores iniciales LMU, ACC, F1 25/2026, AC1 JSON bridge y EVO shared memory implementados. EVO ofrece mapa de posiciones/GUIDs; un log de servidor dedicado opcional enriquece nombres/modelos y standings provisionales de práctica/clasificación, pero no completa la clasificación de carrera ni las categorías. La shell WPF aún no muestra telemetría. No se muestran datos ficticios; la compatibilidad en vivo se declarará tras validar cada juego en una sesión real.
+
+
+Configuración local: [guía de configuración](docs/application-configuration.md) y [settings.example.json](settings.example.json). La aplicación lee `%LOCALAPPDATA%\\T-ReS-MS\\settings.json`.

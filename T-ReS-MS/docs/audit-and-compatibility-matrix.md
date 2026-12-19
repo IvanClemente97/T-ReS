@@ -36,7 +36,7 @@ No portar literalmente la interfaz Python a C#: reutilizar el comportamiento y l
 
 ### Auditoría de T-ReS MS en la rama actual
 
-El PR #3 contiene 55 archivos modificados en la comparación actual con main (59 commits por delante, 0 por detrás): solución .NET 10, proyectos de dominio/UI/telemetría, cinco adaptadores, tests, documentación, instalador y workflows.
+El PR #3 contiene 66 archivos modificados en la comparación actual con main (69 commits por delante, 0 por detrás): solución .NET 10, dominio, telemetría, cinco adaptadores, dashboard WPF, tests, documentación, configuración, instalador y workflows.
 
 Estado comprobado:
 - GitHub Actions run 6: restore, build Release, publish self-contained win-x64, Inno Setup y subida del artefacto finalizaron correctamente.
@@ -46,8 +46,8 @@ Estado comprobado:
 - Build Release: 0 errores y 0 advertencias en el run 12/13 (según la ejecución CI).
 - PR #3 sigue abierto en borrador, sin fusionar.
 - Se ha añadido `TReS.Adapters.LMU`: parser de datagramas JSON LMU-Socket, ensamblador de fragmentos ScoringVehicles, mapper de dominio y receptor UDP. El adaptador solo publica una parrilla cuando ha reunido todos los IDs esperados.
-- La suite C# ha crecido hasta 60 pruebas: dominio, frescura/almacenamiento, mapa, LMU, ACC, F1, AC1 y EVO. Runs 78/79 validaron AC1 con 57/57 pruebas; runs 80/81 validan EVO y están en fase final de build/paquete al actualizar este documento.
-- La shell WPF sigue siendo estática y aún no consume los snapshots. Los adaptadores AC1/EVO tienen cobertura parcial o experimental, pendiente de comprobar en el PC y en simuladores reales.
+- La suite C# contiene 66 pruebas: dominio, frescura/almacenamiento, mapa, LMU, ACC, F1, AC1, EVO y coordinación de adaptadores. Runs 100/101 (HEAD `483611e`) completaron 66/66 tests, build Release, publish self-contained, Inno Setup y artefacto; regresión Python T-ReS y LedsFanatecLinux correcta. 0 errores y 0 advertencias.
+- La WPF ya inicia los adaptadores, consume snapshots mediante `TelemetryCoordinator`, muestra clasificación y estados de conexión y renderiza posiciones a un objetivo de 30 Hz. El mapa actual es un scatter relativo para XYZ/2D o una banda lineal para TrackProgress; todavía no carga geometría/calibraciones de circuito.
 - No se ha comprobado instalación ni arranque en el PC del usuario porque el dispositivo remoto PC_IVAN está offline.
 
 ### Hallazgos y acciones requeridas antes de cerrar la auditoría
@@ -100,15 +100,17 @@ La clasificación separa datos del coche del jugador, datos de parrilla, identid
 
 Revisión de la solución y sus ampliaciones en la rama actual (solo GitHub y runners alojados; sin acceso al PC):
 
-- La solución contiene Domain, Telemetry, TrackData, Diagnostics, App, Domain.Tests y Adapters.LMU.
+- La solución contiene Domain, Telemetry, TrackData, Diagnostics, App, Domain.Tests y adaptadores LMU, ACC, F1, AC1 y EVO.
 - El dominio conserva marca, modelo, equipo y clase como campos separados. Añade identidad estable de participante, fase/sesión, posición tipada y gap con semántica/unidad explícitas.
 - `TelemetrySnapshotValidator` valida frescura, IDs/posiciones duplicados, vueltas y tiempos, coordenadas y gaps.
 - `LatestSnapshotStore` conserva la última muestra válida por simulador, rechaza muestras inválidas o fuera de orden y deja de servir muestras caducadas.
+- `TelemetryCoordinator` inicia y consulta cada adaptador fuera del hilo UI, publica snapshots validados cada 33 ms y expone estados/detalles de conexión.
+- `MainWindow` consulta el coordinador mediante `DispatcherTimer` a 33 ms, muestra DataGrid de clasificación, estados de adaptadores y marcadores relativos; no representa geometría de pista inexistente.
 - `TrackMapProjection` interpola progreso sobre una centerline y proyecta coordenadas mundiales mediante calibración afín de tres puntos, con selección de los dos ejes horizontales del simulador.
 - `TReS.Adapters.LMU` parsea ScoringInfoV01/ScoringVehicles, reúne chunks de una misma secuencia, mapea la parrilla completa y escucha UDP.
 - `AdapterDiagnostics` sigue siendo un modelo de datos; aún no existe un recolector/logging de diagnóstico conectado.
-- `MainWindow.xaml` sigue siendo una shell estática. No hay DataContext, bindings, render de mapa, leaderboard ni temporizador de 30 Hz.
-- EVO expone posición de todos los coches, pero no nombres, clase, posición oficial, vueltas o gaps de cada rival. AC1 depende de que el puente Python esté instalado y escribiendo `telemetry.json`.
+- `MainWindow.xaml` ya contiene dashboard WPF enlazado por ItemsSource a snapshots: leaderboard, panel de adaptadores y render de mapa/progreso. Aún no hay MVVM separado, carga de track definitions ni calibración visual por circuito.
+- AC1 depende del puente Python instalado y de la ruta `ac1SnapshotPath`. EVO ofrece coordenadas XYZ de todos los coches; el log de servidor dedicado opcional puede aportar nombres/modelos y vueltas, con orden provisional en práctica/clasificación. Las categorías/colores y posiciones oficiales de rivales en carrera siguen sin estar disponibles.
 
 ### Brechas pendientes antes de cerrar arquitectura e integración
 
@@ -117,10 +119,10 @@ Revisión de la solución y sus ampliaciones en la rama actual (solo GitHub y ru
 3. Completar catálogos/calibraciones de circuitos por simulador y comprobar que las unidades/ejes corresponden a cada fuente.
 4. Ampliar validaciones para reinicios de sesión, entradas que desaparecen, relevos, parrillas parciales y reconexiones.
 5. Ampliar fixtures para cambios de sesión/driver swap y ejecutar pruebas de integración reales de LMU, ACC, F1, AC1 y EVO cuando el PC esté disponible.
-6. Conectar diagnósticos y configuración persistente en la aplicación, manteniendo los datos mutables fuera de Program Files.
+6. Conectar el recolector de diagnósticos y mejorar la gestión/validación de errores de configuración; la configuración persistente ya se lee desde `%LOCALAPPDATA%\\T-ReS-MS\\settings.json`.
 7. Definir firma, versionado y publicación estable del instalador.
 
-**Conclusión:** hay una base común y adaptadores iniciales para los seis simuladores solicitados. LMU/ACC/F1/AC1 tienen mapeadores funcionales; EVO ya puede aportar coordenadas de toda la parrilla, pero no datos completos de clasificación. La WPF sigue estática y ninguna integración se ha probado en una sesión real. La aceptación y la distribución siguen pendientes.
+**Conclusión:** hay adaptadores iniciales para los seis objetivos (LMU, ACC, F1 25/2026, AC1 y EVO), un coordinador común y un dashboard WPF conectado. CI valida 66 tests, regresiones Python y la generación del instalador. No se ha probado ninguna sesión real ni el arranque en Windows local; el mapa aún no usa geometría calibrada y EVO sigue incompleto en clasificación/categorías.
 
 ## 6. Contrato, mapa y primera integración de LMU
 
@@ -177,3 +179,12 @@ Consulta [ac1-integration.md](ac1-integration.md). El adaptador C# lee el `telem
 ## 11. Integración experimental Assetto Corsa EVO
 
 Consulta [evo-integration.md](evo-integration.md). El adaptador lee `Local\\acevo_pmf_graphics` y `Local\\acevo_pmf_static`, usa `active_cars`, `car_coordinates[60][3]` y el campo comunitariamente documentado `car_ids[60][2]` para dibujar todos los coches activos y reconocer el jugador por GUID. Opcionalmente puede leer el log de un servidor dedicado para enriquecer nombres/modelos, vueltas y best/last lap; en práctica/clasificación deriva un orden provisional por mejor vuelta. En carrera no inventa posiciones ni gaps a partir de cruces de línea. La categoría y el color siguen sin estar disponibles por rival. Los offsets y la extensión `car_ids` requieren confirmación en el build instalado.
+
+
+## 12. Coordinación y dashboard WPF
+
+- `TelemetryCoordinator` inicia todos los adaptadores configurados y los consulta cada 33 ms en tareas separadas. Publica únicamente snapshots validados en `LatestSnapshotStore` y expone estado/detalle por simulador.
+- `MainWindow` consume snapshots a través de un `DispatcherTimer` de 33 ms. La tabla muestra solo posiciones que aporta la fuente; no ordena artificialmente entradas sin posición.
+- El mapa dibuja XYZ/TrackLocal2D en coordenadas relativas o TrackProgress en una banda lineal. La geometría real del circuito y la calibración siguen pendientes; no se inventa una silueta de pista.
+- Configuración de puertos, rutas y simulador preferido: [application-configuration.md](application-configuration.md), con ejemplo en `settings.example.json`. El fichero real se lee desde `%LOCALAPPDATA%\\T-ReS-MS\\settings.json`.
+- CI runs 100/101: 66/66 tests C#, build Release, publish, Inno Setup y artefacto completados; regresión Python también superada. El render a 30 Hz es el objetivo de diseño, no una medición de rendimiento real.
