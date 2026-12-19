@@ -36,7 +36,7 @@ No portar literalmente la interfaz Python a C#: reutilizar el comportamiento y l
 
 ### Auditoría de T-ReS MS en la rama actual
 
-El PR #3 contiene 66 archivos modificados en la comparación actual con main (69 commits por delante, 0 por detrás): solución .NET 10, dominio, telemetría, cinco adaptadores, dashboard WPF, tests, documentación, configuración, instalador y workflows.
+El PR #3 contiene 66 archivos modificados en la comparación actual con main (70 commits por delante, 0 por detrás): solución .NET 10, dominio, telemetría, cinco adaptadores, dashboard WPF, tests, documentación, configuración, instalador y workflows.
 
 Estado comprobado:
 - GitHub Actions run 6: restore, build Release, publish self-contained win-x64, Inno Setup y subida del artefacto finalizaron correctamente.
