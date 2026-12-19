@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using TReS.Domain;
+using TReS.Diagnostics;
 using TReS.Telemetry;
 using Xunit;
 
@@ -24,6 +25,10 @@ public sealed class TelemetryCoordinatorTests
 
         Assert.Equal("Driver", Assert.Single(snapshot.Cars).Driver.DisplayName);
         Assert.Equal(AdapterConnectionState.Connected, Assert.Single(coordinator.GetAdapterStatuses()).State);
+        var diagnostics = Assert.Single(new TelemetryDiagnosticsCollector(coordinator, new[] { adapter }).GetSnapshot());
+        Assert.True(diagnostics.PollCount > 0);
+        Assert.True(diagnostics.SnapshotsPublished > 0);
+        Assert.Equal(AdapterConnectionState.Connected, diagnostics.State);
 
         await coordinator.StopAsync();
         Assert.True(adapter.WasStopped);
