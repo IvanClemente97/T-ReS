@@ -66,8 +66,8 @@ public sealed class AccUdpTelemetryAdapter : ITelemetryAdapter
     public string SimulatorId => "acc";
     public string DisplayName => "Assetto Corsa Competizione";
     public AdapterConnectionState State { get; private set; } = AdapterConnectionState.Disconnected;
-    public int PacketsReceived => Volatile.Read(ref _packetsReceived);
-    public int PacketsRejected => Volatile.Read(ref _packetsRejected);
+    public long PacketsReceived => Volatile.Read(ref _packetsReceived);
+    public long PacketsRejected => Volatile.Read(ref _packetsRejected);
     public string? LastError => Volatile.Read(ref _lastError);
     public DateTimeOffset? LastPacketAt => ReadTimestamp(ref _lastPacketAtTicks);
 

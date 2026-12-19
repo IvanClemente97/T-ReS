@@ -56,6 +56,9 @@ public sealed class Ac1JsonTelemetryAdapter : ITelemetryAdapter
     private readonly string _snapshotPath;
     private readonly TimeSpan _maximumAge;
     private string? _lastError;
+    private long _samplesRead;
+    private long _samplesRejected;
+    private long _lastSampleTicks;
 
     public Ac1JsonTelemetryAdapter(string snapshotPath, TimeSpan? maximumAge = null)
     {
@@ -71,6 +74,9 @@ public sealed class Ac1JsonTelemetryAdapter : ITelemetryAdapter
     public string DisplayName => "Assetto Corsa (2014)";
     public AdapterConnectionState State { get; private set; } = AdapterConnectionState.Disconnected;
     public string? LastError => _lastError;
+    public long SamplesRead => Interlocked.Read(ref _samplesRead);
+    public long SamplesRejected => Interlocked.Read(ref _samplesRejected);
+    public DateTimeOffset? LastSampleAt => ReadTimestamp(ref _lastSampleTicks);
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
@@ -115,6 +121,7 @@ public sealed class Ac1JsonTelemetryAdapter : ITelemetryAdapter
             var now = DateTimeOffset.UtcNow;
             if (!TelemetryFreshness.IsFresh(timestamp, now, _maximumAge))
             {
+                Interlocked.Increment(ref _samplesRejected);
                 _lastError = "AC1 bridge snapshot is stale.";
                 State = AdapterConnectionState.Connected;
                 return null;
@@ -168,11 +175,14 @@ public sealed class Ac1JsonTelemetryAdapter : ITelemetryAdapter
                 throw new InvalidDataException(string.Join("; ", issues.Select(issue => issue.Message)));
 
             _lastError = null;
+            Interlocked.Increment(ref _samplesRead);
+            Interlocked.Exchange(ref _lastSampleTicks, timestamp.UtcDateTime.Ticks);
             State = AdapterConnectionState.Connected;
             return snapshot;
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or ArgumentException or OverflowException)
         {
+            Interlocked.Increment(ref _samplesRejected);
             _lastError = ex.Message;
             State = AdapterConnectionState.Faulted;
             return null;
@@ -190,6 +200,12 @@ public sealed class Ac1JsonTelemetryAdapter : ITelemetryAdapter
     {
         State = AdapterConnectionState.Disconnected;
         return ValueTask.CompletedTask;
+    }
+
+    private static DateTimeOffset? ReadTimestamp(ref long ticks)
+    {
+        var value = Interlocked.Read(ref ticks);
+        return value == 0 ? null : new DateTimeOffset(value, TimeSpan.Zero);
     }
 
     private static TelemetryPosition? CreatePosition(Ac1BridgeCarDto car)

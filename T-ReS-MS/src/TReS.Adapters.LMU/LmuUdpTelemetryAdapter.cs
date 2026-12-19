@@ -46,8 +46,8 @@ public sealed class LmuUdpTelemetryAdapter : ITelemetryAdapter
     public string SimulatorId => "lmu";
     public string DisplayName => "Le Mans Ultimate";
     public AdapterConnectionState State { get; private set; } = AdapterConnectionState.Disconnected;
-    public int PacketsReceived => Volatile.Read(ref _packetsReceived);
-    public int PacketsRejected => Volatile.Read(ref _packetsRejected);
+    public long PacketsReceived => Volatile.Read(ref _packetsReceived);
+    public long PacketsRejected => Volatile.Read(ref _packetsRejected);
     public string? LastError => Volatile.Read(ref _lastError);
     public DateTimeOffset? LastPacketAt => ReadTimestamp(ref _lastPacketAtTicks);
 

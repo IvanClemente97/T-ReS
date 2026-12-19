@@ -27,6 +27,9 @@ public sealed class EvoSharedMemoryTelemetryAdapter : ITelemetryAdapter
     private MemoryMappedViewAccessor? _graphicsView;
     private MemoryMappedViewAccessor? _staticView;
     private string? _lastError;
+    private long _samplesRead;
+    private long _samplesRejected;
+    private long _lastSampleTicks;
 
     public EvoSharedMemoryTelemetryAdapter(TimeSpan? maximumAge = null, string? serverLogPath = null, TimeSpan? logMaximumAge = null)
     {
@@ -41,6 +44,9 @@ public sealed class EvoSharedMemoryTelemetryAdapter : ITelemetryAdapter
     public string DisplayName => "Assetto Corsa EVO";
     public AdapterConnectionState State { get; private set; } = AdapterConnectionState.Disconnected;
     public string? LastError => _lastError;
+    public long SamplesRead => Interlocked.Read(ref _samplesRead);
+    public long SamplesRejected => Interlocked.Read(ref _samplesRejected);
+    public DateTimeOffset? LastSampleAt => ReadTimestamp(ref _lastSampleTicks);
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
@@ -89,12 +95,15 @@ public sealed class EvoSharedMemoryTelemetryAdapter : ITelemetryAdapter
         var validation = TelemetrySnapshotValidator.Validate(snapshot, now, _maximumAge);
         if (validation.Count > 0)
         {
+            Interlocked.Increment(ref _samplesRejected);
             _lastError = string.Join("; ", validation.Select(issue => issue.Message));
             State = AdapterConnectionState.Faulted;
             return ValueTask.FromResult<SessionSnapshot?>(null);
         }
 
         _lastError = null;
+        Interlocked.Increment(ref _samplesRead);
+        Interlocked.Exchange(ref _lastSampleTicks, snapshot.SourceTimestamp.UtcDateTime.Ticks);
         State = AdapterConnectionState.Connected;
         return ValueTask.FromResult<SessionSnapshot?>(snapshot);
     }
@@ -112,6 +121,12 @@ public sealed class EvoSharedMemoryTelemetryAdapter : ITelemetryAdapter
         CloseMaps();
         State = AdapterConnectionState.Disconnected;
         return ValueTask.CompletedTask;
+    }
+
+    private static DateTimeOffset? ReadTimestamp(ref long ticks)
+    {
+        var value = Interlocked.Read(ref ticks);
+        return value == 0 ? null : new DateTimeOffset(value, TimeSpan.Zero);
     }
 
     private bool TryOpenMaps()
