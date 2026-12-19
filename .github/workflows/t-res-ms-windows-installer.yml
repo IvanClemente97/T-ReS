@@ -1,0 +1,41 @@
+name: T-ReS MS Windows installer
+on:
+  push:
+    branches: [main, "feature/**"]
+    paths: ["T-ReS-MS/**", ".github/workflows/t-res-ms-windows-installer.yml"]
+  pull_request:
+    paths: ["T-ReS-MS/**", ".github/workflows/t-res-ms-windows-installer.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Restore
+        run: dotnet restore T-ReS-MS/T-ReS-MS.sln
+      - name: Build Release
+        run: dotnet build T-ReS-MS/T-ReS-MS.sln -c Release --no-restore
+      - name: Publish self-contained Windows x64
+        run: dotnet publish T-ReS-MS/src/TReS.App/TReS.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o T-ReS-MS/publish/win-x64
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = "$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { throw "Inno Setup compiler not found: $iscc" }
+          & $iscc "/DMyAppVersion=0.1.${{ github.run_number }}" "T-ReS-MS/installer/TReS-MS.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: T-ReS-MS-Windows-Installer
+          path: T-ReS-MS/artifacts/*.exe
+          if-no-files-found: error
+          retention-days: 30
