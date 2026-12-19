@@ -171,7 +171,7 @@ public sealed class Ac1JsonTelemetryAdapter : ITelemetryAdapter
             State = AdapterConnectionState.Connected;
             return snapshot;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or OverflowException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or ArgumentException or OverflowException)
         {
             _lastError = ex.Message;
             State = AdapterConnectionState.Faulted;
