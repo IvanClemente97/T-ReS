@@ -67,9 +67,23 @@ public sealed class EvoSharedMemoryTelemetryAdapter : ITelemetryAdapter
             {
                 var graphics = new byte[GraphicsMapSize];
                 var staticPage = new byte[StaticMapSize];
-                if (_graphicsView.ReadArray(0, graphics, 0, graphics.Length) >= EvoSnapshotMapper.GraphicsMinimumSize &&
-                    _staticView.ReadArray(0, staticPage, 0, staticPage.Length) >= EvoSnapshotMapper.StaticMinimumSize)
-                    EvoSnapshotMapper.TryCreateSnapshot(graphics, staticPage, now, out graphicsSnapshot);
+                var graphicsBytes = _graphicsView.ReadArray(0, graphics, 0, graphics.Length);
+                var staticBytes = _staticView.ReadArray(0, staticPage, 0, staticPage.Length);
+                if (graphicsBytes >= EvoSnapshotMapper.GraphicsMinimumSize &&
+                    staticBytes >= EvoSnapshotMapper.StaticMinimumSize)
+                {
+                    if (graphics[3852] > 0 &&
+                        !EvoSnapshotMapper.TryCreateSnapshot(graphics, staticPage, now, out graphicsSnapshot))
+                    {
+                        Interlocked.Increment(ref _samplesRejected);
+                        _lastError = "AC EVO graphics shared-memory data failed snapshot validation.";
+                    }
+                }
+                else
+                {
+                    Interlocked.Increment(ref _samplesRejected);
+                    _lastError = "AC EVO shared-memory page is smaller than the supported layout.";
+                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException)
             {
