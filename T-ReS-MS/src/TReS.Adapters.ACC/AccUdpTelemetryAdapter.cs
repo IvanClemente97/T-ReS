@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Net.Sockets;
 using System.Threading;
@@ -111,7 +112,7 @@ public sealed class AccUdpTelemetryAdapter : ITelemetryAdapter
         {
             var unregister = new byte[5];
             unregister[0] = 9;
-            BitConverter.GetBytes(_connectionId).CopyTo(unregister, 1);
+            BinaryPrimitives.WriteInt32LittleEndian(unregister.AsSpan(1), _connectionId);
             try
             {
                 await udp.SendAsync(unregister, unregister.Length).ConfigureAwait(false);
@@ -248,12 +249,19 @@ public sealed class AccUdpTelemetryAdapter : ITelemetryAdapter
 
     private void TryPublishSnapshot()
     {
-        if (_session is null || _expectedCarCount <= 0 ||
+        var session = _session;
+        if (session is null || _expectedCarCount <= 0 ||
             _entries.Count < _expectedCarCount || _samples.Count < _expectedCarCount)
             return;
 
+        foreach (var entry in _entries.Values)
+        {
+            if (entry.CupCategory == byte.MaxValue)
+                return; // Entry-list indexes arrived, but detailed car metadata is not ready yet.
+        }
+
         var now = DateTimeOffset.UtcNow;
-        if (!AccSnapshotMapper.TryCreateSnapshot(_track, _session, _entries, _samples,
+        if (!AccSnapshotMapper.TryCreateSnapshot(_track, session, _entries, _samples,
                 now, _maximumAge, out var snapshot) || snapshot is null)
             return;
 
