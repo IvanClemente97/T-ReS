@@ -86,7 +86,7 @@ public sealed class TelemetryCoordinatorTests
         public string DisplayName => _simulatorId;
         public AdapterConnectionState State { get; private set; } = AdapterConnectionState.Disconnected;
         public string? LastError => _failStart ? "Synthetic startup failure" : null;
-        public TaskCompletionSource ReadCalled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<bool> ReadCalled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool WasStopped { get; private set; }
 
         public Task StartAsync(CancellationToken cancellationToken)
@@ -103,7 +103,7 @@ public sealed class TelemetryCoordinatorTests
 
         public ValueTask<SessionSnapshot?> ReadLatestAsync(CancellationToken cancellationToken)
         {
-            ReadCalled.TrySetResult();
+            ReadCalled.TrySetResult(true);
             return ValueTask.FromResult<SessionSnapshot?>(_snapshot);
         }
 
