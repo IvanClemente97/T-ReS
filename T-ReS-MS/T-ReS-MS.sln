@@ -22,6 +22,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TReS.Adapters.F1", "src\TRe
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TReS.Adapters.AC1", "src\TReS.Adapters.AC1\TReS.Adapters.AC1.csproj", "{8EFC36A1-7B7B-4A39-A6A9-5A9F01000010}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TReS.Adapters.EVO", "src\TReS.Adapters.EVO\TReS.Adapters.EVO.csproj", "{8EFC36A1-7B7B-4A39-A6A9-5A9F01000011}"
+EndProject
 Global
  GlobalSection(SolutionConfigurationPlatforms) = preSolution
   Debug|Any CPU = Debug|Any CPU
@@ -68,5 +70,9 @@ Global
   {8EFC36A1-7B7B-4A39-A6A9-5A9F01000010}.Debug|Any CPU.Build.0 = Debug|Any CPU
   {8EFC36A1-7B7B-4A39-A6A9-5A9F01000010}.Release|Any CPU.ActiveCfg = Release|Any CPU
   {8EFC36A1-7B7B-4A39-A6A9-5A9F01000010}.Release|Any CPU.Build.0 = Release|Any CPU
+  {8EFC36A1-7B7B-4A39-A6A9-5A9F01000011}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+  {8EFC36A1-7B7B-4A39-A6A9-5A9F01000011}.Debug|Any CPU.Build.0 = Debug|Any CPU
+  {8EFC36A1-7B7B-4A39-A6A9-5A9F01000011}.Release|Any CPU.ActiveCfg = Release|Any CPU
+  {8EFC36A1-7B7B-4A39-A6A9-5A9F01000011}.Release|Any CPU.Build.0 = Release|Any CPU
  EndGlobalSection
 EndGlobal

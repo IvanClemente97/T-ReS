@@ -22,5 +22,6 @@
     <ProjectReference Include="../../src/TReS.Adapters.ACC/TReS.Adapters.ACC.csproj" />
     <ProjectReference Include="../../src/TReS.Adapters.F1/TReS.Adapters.F1.csproj" />
     <ProjectReference Include="../../src/TReS.Adapters.AC1/TReS.Adapters.AC1.csproj" />
+    <ProjectReference Include="../../src/TReS.Adapters.EVO/TReS.Adapters.EVO.csproj" />
   </ItemGroup>
 </Project>
