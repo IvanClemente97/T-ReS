@@ -26,6 +26,7 @@ public sealed class LmuUdpTelemetryAdapter : ITelemetryAdapter
     private int _packetsReceived;
     private int _packetsRejected;
     private string? _lastError;
+    private long _lastPacketAtTicks;
 
     public LmuUdpTelemetryAdapter(
         int port = 5000,
@@ -48,6 +49,7 @@ public sealed class LmuUdpTelemetryAdapter : ITelemetryAdapter
     public int PacketsReceived => Volatile.Read(ref _packetsReceived);
     public int PacketsRejected => Volatile.Read(ref _packetsRejected);
     public string? LastError => Volatile.Read(ref _lastError);
+    public DateTimeOffset? LastPacketAt => ReadTimestamp(ref _lastPacketAtTicks);
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
@@ -111,6 +113,7 @@ public sealed class LmuUdpTelemetryAdapter : ITelemetryAdapter
             {
                 var datagram = await udp.ReceiveAsync(cancellationToken).ConfigureAwait(false);
                 Interlocked.Increment(ref _packetsReceived);
+                Interlocked.Exchange(ref _lastPacketAtTicks, DateTimeOffset.UtcNow.UtcDateTime.Ticks);
                 ProcessDatagram(datagram.Buffer);
             }
         }
@@ -128,6 +131,12 @@ public sealed class LmuUdpTelemetryAdapter : ITelemetryAdapter
             Volatile.Write(ref _lastError, ex.Message);
             State = AdapterConnectionState.Faulted;
         }
+    }
+
+    private static DateTimeOffset? ReadTimestamp(ref long ticks)
+    {
+        var value = Interlocked.Read(ref ticks);
+        return value == 0 ? null : new DateTimeOffset(value, TimeSpan.Zero);
     }
 
     private void ProcessDatagram(byte[] payload)

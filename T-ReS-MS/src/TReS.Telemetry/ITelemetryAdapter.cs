@@ -6,6 +6,12 @@ public interface ITelemetryAdapter : IAsyncDisposable
  string DisplayName { get; }
  AdapterConnectionState State { get; }
  string? LastError => null;
+ long PacketsReceived => 0;
+ long PacketsRejected => 0;
+ long SamplesRead => 0;
+ long SamplesRejected => 0;
+ DateTimeOffset? LastPacketAt => null;
+ DateTimeOffset? LastSampleAt => null;
  Task StartAsync(CancellationToken cancellationToken);
  ValueTask<SessionSnapshot?> ReadLatestAsync(CancellationToken cancellationToken);
  Task StopAsync(CancellationToken cancellationToken);

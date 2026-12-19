@@ -34,6 +34,7 @@ public sealed class AccUdpTelemetryAdapter : ITelemetryAdapter
     private int _packetsReceived;
     private int _packetsRejected;
     private string? _lastError;
+    private long _lastPacketAtTicks;
 
     public AccUdpTelemetryAdapter(
         string host = "127.0.0.1",
@@ -68,6 +69,7 @@ public sealed class AccUdpTelemetryAdapter : ITelemetryAdapter
     public int PacketsReceived => Volatile.Read(ref _packetsReceived);
     public int PacketsRejected => Volatile.Read(ref _packetsRejected);
     public string? LastError => Volatile.Read(ref _lastError);
+    public DateTimeOffset? LastPacketAt => ReadTimestamp(ref _lastPacketAtTicks);
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -149,6 +151,7 @@ public sealed class AccUdpTelemetryAdapter : ITelemetryAdapter
             {
                 var datagram = await udp.ReceiveAsync(cancellationToken).ConfigureAwait(false);
                 Interlocked.Increment(ref _packetsReceived);
+                Interlocked.Exchange(ref _lastPacketAtTicks, DateTimeOffset.UtcNow.UtcDateTime.Ticks);
                 await HandlePacketAsync(datagram.Buffer).ConfigureAwait(false);
             }
         }
@@ -166,6 +169,12 @@ public sealed class AccUdpTelemetryAdapter : ITelemetryAdapter
             Volatile.Write(ref _lastError, ex.Message);
             State = AdapterConnectionState.Faulted;
         }
+    }
+
+    private static DateTimeOffset? ReadTimestamp(ref long ticks)
+    {
+        var value = Interlocked.Read(ref ticks);
+        return value == 0 ? null : new DateTimeOffset(value, TimeSpan.Zero);
     }
 
     private async Task HandlePacketAsync(byte[] payload)
