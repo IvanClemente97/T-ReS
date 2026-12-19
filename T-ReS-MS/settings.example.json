@@ -1,0 +1,13 @@
+{
+  "lmuPort": 5000,
+  "accHost": "127.0.0.1",
+  "accPort": 9000,
+  "accDisplayName": "T-ReS Multi-Sim",
+  "accConnectionPassword": "",
+  "accCommandPassword": "",
+  "accRealtimeIntervalMilliseconds": 100,
+  "f1Port": 20777,
+  "ac1SnapshotPath": "C:/Games/Assetto Corsa/assettocorsa/apps/python/T-ReS/telemetry.json",
+  "evoServerLogPath": null,
+  "preferredSimulator": null
+}

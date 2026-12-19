@@ -1,4 +1,23 @@
 <Project Sdk="Microsoft.NET.Sdk">
-<PropertyGroup><OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework><UseWPF>true</UseWPF><AssemblyName>TReS-MS</AssemblyName><RootNamespace>TReS.App</RootNamespace><ApplicationManifest>app.manifest</ApplicationManifest></PropertyGroup>
-<ItemGroup><ProjectReference Include="..\TReS.Domain\TReS.Domain.csproj" /><ProjectReference Include="..\TReS.Telemetry\TReS.Telemetry.csproj" /><ProjectReference Include="..\TReS.TrackData\TReS.TrackData.csproj" /><ProjectReference Include="..\TReS.Diagnostics\TReS.Diagnostics.csproj" /></ItemGroup>
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>TReS-MS</AssemblyName>
+    <RootNamespace>TReS.App</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../TReS.Domain/TReS.Domain.csproj" />
+    <ProjectReference Include="../TReS.Telemetry/TReS.Telemetry.csproj" />
+    <ProjectReference Include="../TReS.TrackData/TReS.TrackData.csproj" />
+    <ProjectReference Include="../TReS.Diagnostics/TReS.Diagnostics.csproj" />
+    <ProjectReference Include="../TReS.Adapters.LMU/TReS.Adapters.LMU.csproj" />
+    <ProjectReference Include="../TReS.Adapters.ACC/TReS.Adapters.ACC.csproj" />
+    <ProjectReference Include="../TReS.Adapters.F1/TReS.Adapters.F1.csproj" />
+    <ProjectReference Include="../TReS.Adapters.AC1/TReS.Adapters.AC1.csproj" />
+    <ProjectReference Include="../TReS.Adapters.EVO/TReS.Adapters.EVO.csproj" />
+  </ItemGroup>
 </Project>

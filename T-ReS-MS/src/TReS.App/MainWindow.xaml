@@ -1,10 +1,156 @@
-<Window x:Class="TReS.App.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="T-ReS Multi-Sim" Height="820" Width="1440" MinHeight="650" MinWidth="1080" Background="#FF0D1118" Foreground="#FFEAF0F6" WindowStartupLocation="CenterScreen">
-<Grid Margin="22"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="12"/><RowDefinition Height="Auto"/><RowDefinition Height="12"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-<DockPanel Grid.Row="0"><StackPanel><TextBlock Text="T-ReS MS" FontSize="30" FontWeight="Bold"/><TextBlock Text="MULTI-SIM RACE TELEMETRY" Foreground="#FF8D9BAD" FontSize="11" Margin="1,2,0,0"/></StackPanel><Border DockPanel.Dock="Right" Background="#FF26313E" CornerRadius="7" Padding="14,8" VerticalAlignment="Center"><TextBlock x:Name="ConnectionLabel" Text="SIN SIMULADOR CONECTADO" Foreground="#FFFFD27A" FontWeight="SemiBold"/></Border></DockPanel>
-<Grid Grid.Row="2"><Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<Border Grid.Column="0" Background="#FF171D27" CornerRadius="8" Padding="16"><StackPanel><TextBlock Text="SESIÓN" Foreground="#FF8D9BAD" FontSize="11"/><TextBlock x:Name="TrackLabel" Text="Esperando datos del circuito" FontSize="19" FontWeight="SemiBold" Margin="0,6,0,0"/></StackPanel></Border>
-<Border Grid.Column="2" Background="#FF171D27" CornerRadius="8" Padding="16"><StackPanel><TextBlock Text="PARTICIPANTES" Foreground="#FF8D9BAD" FontSize="11"/><TextBlock x:Name="CarCountLabel" Text="—" FontSize="19" FontWeight="SemiBold" Margin="0,6,0,0"/></StackPanel></Border>
-<Border Grid.Column="4" Background="#FF171D27" CornerRadius="8" Padding="16"><StackPanel><TextBlock Text="ACTUALIZACIÓN" Foreground="#FF8D9BAD" FontSize="11"/><TextBlock Text="Objetivo visual: 30 Hz" FontSize="19" FontWeight="SemiBold" Margin="0,6,0,0"/></StackPanel></Border></Grid>
-<Grid Grid.Row="4"><Grid.ColumnDefinitions><ColumnDefinition Width="1.6*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="1*"/></Grid.ColumnDefinitions>
-<Border Grid.Column="0" Background="#FF171D27" CornerRadius="8" Padding="18"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions><TextBlock Text="MAPA DE CARRERA" FontWeight="SemiBold" FontSize="14"/><TextBlock Grid.Row="1" Text="El mapa aparecerá cuando un adaptador proporcione&#10;coordenadas válidas de los participantes." Foreground="#FF8D9BAD" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="15"/></Grid></Border>
-<Border Grid.Column="2" Background="#FF171D27" CornerRadius="8" Padding="18"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions><TextBlock Text="CLASIFICACIÓN" FontWeight="SemiBold" FontSize="14"/><TextBlock Grid.Row="1" Text="Sin clasificación disponible.&#10;&#10;Los datos se mostrarán únicamente cuando&#10;el simulador los proporcione." Foreground="#FF8D9BAD" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid></Border></Grid></Grid></Window>
+<Window x:Class="TReS.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="T-ReS Multi-Sim"
+        Height="900" Width="1600" MinHeight="700" MinWidth="1180"
+        Background="#FF0D1118" Foreground="#FFEAF0F6"
+        WindowStartupLocation="CenterScreen">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="12"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="12"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="12"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="8"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <DockPanel Grid.Row="0">
+            <StackPanel>
+                <TextBlock Text="T-ReS MS" FontSize="28" FontWeight="Bold"/>
+                <TextBlock Text="MULTI-SIM RACE TELEMETRY" Foreground="#FF8D9BAD" FontSize="11" Margin="1,2,0,0"/>
+            </StackPanel>
+            <Border DockPanel.Dock="Right" Background="#FF26313E" CornerRadius="7" Padding="14,8" VerticalAlignment="Center">
+                <TextBlock x:Name="ConnectionLabel" Text="INICIANDO ADAPTADORES" Foreground="#FFFFD27A" FontWeight="SemiBold"/>
+            </Border>
+        </DockPanel>
+
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="2*"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Border Grid.Column="0" Background="#FF171D27" CornerRadius="8" Padding="14">
+                <StackPanel>
+                    <TextBlock Text="SESIÓN / CIRCUITO" Foreground="#FF8D9BAD" FontSize="11"/>
+                    <TextBlock x:Name="TrackLabel" Text="Esperando datos del circuito" FontSize="18" FontWeight="SemiBold" Margin="0,5,0,0"/>
+                    <TextBlock x:Name="SessionPhaseLabel" Text="Sesión desconocida" Foreground="#FF8D9BAD" FontSize="11" Margin="0,3,0,0"/>
+                </StackPanel>
+            </Border>
+            <Border Grid.Column="2" Background="#FF171D27" CornerRadius="8" Padding="14">
+                <StackPanel>
+                    <TextBlock Text="PARTICIPANTES" Foreground="#FF8D9BAD" FontSize="11"/>
+                    <TextBlock x:Name="CarCountLabel" Text="—" FontSize="18" FontWeight="SemiBold" Margin="0,5,0,0"/>
+                </StackPanel>
+            </Border>
+            <Border Grid.Column="4" Background="#FF171D27" CornerRadius="8" Padding="14">
+                <StackPanel>
+                    <TextBlock Text="ACTUALIZACIÓN VISUAL" Foreground="#FF8D9BAD" FontSize="11"/>
+                    <TextBlock Text="Objetivo: 30 Hz" FontSize="18" FontWeight="SemiBold" Margin="0,5,0,0"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <Grid Grid.Row="4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.15*"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="1.85*"/>
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" Background="#FF171D27" CornerRadius="8" Padding="14">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <DockPanel>
+                        <TextBlock Text="POSICIONES EN PISTA" FontWeight="SemiBold" FontSize="14"/>
+                        <TextBlock x:Name="MapModeLabel" DockPanel.Dock="Right" Text="" Foreground="#FF8D9BAD" FontSize="10"/>
+                    </DockPanel>
+                    <Grid Grid.Row="1" Margin="0,10,0,0">
+                        <Canvas x:Name="MapCanvas" Background="#FF111822" ClipToBounds="True"/>
+                        <TextBlock x:Name="MapMessage"
+                                   Text="Esperando coordenadas válidas."
+                                   Foreground="#FF8D9BAD"
+                                   FontSize="13"
+                                   TextAlignment="Center"
+                                   TextWrapping="Wrap"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   IsHitTestVisible="False"
+                                   Margin="18"/>
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <Border Grid.Column="2" Background="#FF171D27" CornerRadius="8" Padding="14">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <DockPanel>
+                        <TextBlock Text="CLASIFICACIÓN" FontWeight="SemiBold" FontSize="14"/>
+                        <TextBlock x:Name="ProvisionalLabel" DockPanel.Dock="Right" Text="" Foreground="#FFFFD27A" FontSize="10" FontWeight="SemiBold"/>
+                    </DockPanel>
+                    <DataGrid x:Name="ClassificationGrid" Grid.Row="1" Margin="0,10,0,0"
+                              AutoGenerateColumns="False" IsReadOnly="True"
+                              CanUserAddRows="False" CanUserDeleteRows="False"
+                              CanUserReorderColumns="True" CanUserResizeRows="False"
+                              HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                              Background="#FF111822" Foreground="#FFEAF0F6"
+                              RowBackground="#FF151D28" AlternatingRowBackground="#FF192330"
+                              BorderThickness="0" HorizontalGridLinesBrush="#FF293544"
+                              VerticalGridLinesBrush="#FF293544"
+                              FontSize="11">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Pos." Binding="{Binding Position}" Width="42"/>
+                            <DataGridTextColumn Header="Cat." Binding="{Binding ClassPosition}" Width="42"/>
+                            <DataGridTextColumn Header="Nº" Binding="{Binding RaceNumber}" Width="38"/>
+                            <DataGridTextColumn Header="Piloto" Binding="{Binding Driver}" Width="1.25*"/>
+                            <DataGridTextColumn Header="Coche" Binding="{Binding Car}" Width="1.2*"/>
+                            <DataGridTextColumn Header="Equipo" Binding="{Binding Team}" Width="1*"/>
+                            <DataGridTextColumn Header="Clase" Binding="{Binding Category}" Width="65"/>
+                            <DataGridTextColumn Header="Vueltas" Binding="{Binding Laps}" Width="52"/>
+                            <DataGridTextColumn Header="Última" Binding="{Binding LastLap}" Width="72"/>
+                            <DataGridTextColumn Header="Mejor" Binding="{Binding BestLap}" Width="72"/>
+                            <DataGridTextColumn Header="Gap" Binding="{Binding Gap}" Width="82"/>
+                            <DataGridTextColumn Header="Actualizado" Binding="{Binding Updated}" Width="72"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <Border Grid.Row="6" Background="#FF171D27" CornerRadius="8" Padding="12">
+            <StackPanel>
+                <TextBlock Text="ESTADO DE ADAPTADORES" Foreground="#FF8D9BAD" FontSize="10" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                <ItemsControl x:Name="AdapterStatusItems">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Background="#FF202A37" CornerRadius="5" Padding="10,6" Margin="0,0,8,0">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding DisplayName}" FontSize="11" FontWeight="SemiBold"/>
+                                    <TextBlock Text="{Binding State}" FontSize="10" Foreground="#FF55D6BE"/>
+                                    <TextBlock Text="{Binding Detail}" FontSize="9" Foreground="#FF8D9BAD" MaxWidth="220" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
+        <TextBlock x:Name="ConfigHintLabel" Grid.Row="8" Text="Configuración local" Foreground="#FF718096" FontSize="10" TextTrimming="CharacterEllipsis"/>
+    </Grid>
+</Window>
