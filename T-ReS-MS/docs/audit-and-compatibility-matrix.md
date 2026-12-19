@@ -36,7 +36,7 @@ No portar literalmente la interfaz Python a C#: reutilizar el comportamiento y l
 
 ### Auditoría de T-ReS MS en la rama actual
 
-El PR #3 contiene 21 archivos modificados, 344 líneas añadidas y ninguna eliminación (consulta GitHub del 19/12/2026): solución .NET 10, proyectos Domain/Telemetry/TrackData/Diagnostics/App, shell WPF, modelo inicial, contrato de adaptador, script Inno Setup, documentación y workflow Windows.
+El PR #3 contiene 34 archivos modificados en el último estado comprobado antes de esta actualización: solución .NET 10, proyectos Domain/Telemetry/TrackData/Diagnostics/App y Adapter LMU, shell WPF, modelo, validadores, caché de snapshots, proyección de mapa, parser/adapter LMU, tests, instalador y workflow Windows.
 
 Estado comprobado:
 - GitHub Actions run 6: restore, build Release, publish self-contained win-x64, Inno Setup y subida del artefacto finalizaron correctamente.
@@ -45,8 +45,9 @@ Estado comprobado:
 - Runs 14/15 (commit 8992ab7) y 16/17 (commit 52334aa) completaron correctamente tanto legacy-regression como build-installer. En cada pareja se superaron los 33 tests de T-ReS Python y los 28 de LedsFanatecLinux, compileall de ambos proyectos, .NET 10 restore/build Release/publish self-contained win-x64, Inno Setup y subida del artefacto. Los artefactos de las ejecuciones PR están disponibles en Actions (runs 15 y 17).
 - Build Release: 0 errores y 0 advertencias en el run 12/13 (según la ejecución CI).
 - PR #3 sigue abierto en borrador, sin fusionar.
-- No hay adaptadores de simulador implementados en C#; la ventana es todavía un shell estático.
-- No hay pruebas unitarias C# en esta primera base.
+- Se ha añadido `TReS.Adapters.LMU`: parser de datagramas JSON LMU-Socket, ensamblador de fragmentos ScoringVehicles, mapper de dominio y receptor UDP. El adaptador solo publica una parrilla cuando ha reunido todos los IDs esperados.
+- Se han añadido 36 pruebas C# (dominio, frescura/almacenamiento, proyección de mapa, parser/ensamblador LMU y recepción UDP por loopback). En el run 44: 36/36 superadas, 0 errores y 0 advertencias de compilación; el run 45 de pull_request también terminó correctamente.
+- La shell WPF sigue siendo estática. ACC, F1 25/2026, AC1 y EVO aún no tienen adaptadores C#.
 - No se ha comprobado instalación ni arranque en el PC del usuario porque el dispositivo remoto PC_IVAN está offline.
 
 ### Hallazgos y acciones requeridas antes de cerrar la auditoría
@@ -55,8 +56,9 @@ Estado comprobado:
 2. Ejecutar los tests Python existentes para establecer baseline; revisar los tests C# cuando se añadan.
 3. Verificar instalación, desinstalación, actualización y arranque del instalador en Windows 10/11 x64.
 4. Definir estrategia de persistencia de configuración/logs y ubicación de datos de usuario (no escribir datos mutables en Program Files).
-5. Añadir tests unitarios al modelo/normalización C# antes de introducir adaptadores.
+5. Ampliar tests unitarios de normalización y adaptadores; ya existe una base inicial de 36 pruebas C#.
 6. Confirmar política de versiones, firma de instalador y retención/publicación de releases.
+7. Validar LMU-Socket en una sesión real; el parser y el receptor solo se han comprobado con fixtures y UDP loopback de CI.
 
 **Estado del paso 1:** auditoría documental y de estructura remota completada; auditoría local, ejecución de tests y prueba de instalación pendientes por PC_IVAN offline. No se considera cerrada al 100 %.
 
@@ -148,3 +150,8 @@ Se ha iniciado la fase de endurecimiento del dominio antes de implementar transp
 - rFactor2/LMU shared memory plugin reference: https://github.com/TheIronWolfModding/rF2SharedMemoryMapPlugin
 
 Las fuentes comunitarias se usan como referencias de implementación, no como garantía contractual del fabricante del juego. La compatibilidad final requiere pruebas con las versiones concretas instaladas.
+
+
+## 7. Integración inicial LMU
+
+Consulta [lmu-integration.md](lmu-integration.md) para el protocolo, configuración externa, campos normalizados, ensamblado de parrilla y limitaciones. El parser, el adaptador UDP y sus pruebas están implementados, pero la sesión real de LMU queda pendiente de PC.

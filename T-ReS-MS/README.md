@@ -23,6 +23,6 @@ Crear instalador con Inno Setup 6:
 El instalador se genera en `T-ReS-MS/artifacts/` y no requiere .NET instalado en el equipo destino. El workflow de GitHub Actions restaura, compila, publica self-contained win-x64, crea el instalador y lo publica como artefacto descargable.
 
 ## Auditoría y compatibilidad
-Consulta [la auditoría del repositorio y la matriz técnica por simulador](docs/audit-and-compatibility-matrix.md). Distingue las interfaces que entregan telemetría del jugador de aquellas que exponen toda la parrilla y registra las limitaciones conocidas, especialmente Assetto Corsa EVO.
+Consulta [la auditoría del repositorio y la matriz técnica por simulador](docs/audit-and-compatibility-matrix.md) y la [guía de integración LMU](docs/lmu-integration.md). La guía documenta el plugin externo requerido, el protocolo UDP, la normalización de campos y las limitaciones conocidas.
 
-Estado inicial: solución, proyectos base, modelo normalizado, contrato de adaptador, shell WPF e instalador. Aún no incluye adaptadores funcionales de simuladores. No se muestran datos ficticios; la compatibilidad en vivo se declarará tras validar cada juego.
+Estado: contrato de dominio validado con tests, caché de snapshots, proyección de mapa y primer adaptador de scoring LMU por UDP implementados. ACC, F1, AC1 y EVO siguen pendientes. La shell WPF aún no muestra telemetría. No se muestran datos ficticios; la compatibilidad en vivo se declarará tras validar cada juego en una sesión real.
