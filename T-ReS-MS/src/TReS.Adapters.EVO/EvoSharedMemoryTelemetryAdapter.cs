@@ -20,15 +20,19 @@ public sealed class EvoSharedMemoryTelemetryAdapter : ITelemetryAdapter
     private const int StaticMapSize = 2048;
 
     private readonly TimeSpan _maximumAge;
+    private readonly string? _serverLogPath;
+    private readonly TimeSpan _logMaximumAge;
     private MemoryMappedFile? _graphicsMap;
     private MemoryMappedFile? _staticMap;
     private MemoryMappedViewAccessor? _graphicsView;
     private MemoryMappedViewAccessor? _staticView;
     private string? _lastError;
 
-    public EvoSharedMemoryTelemetryAdapter(TimeSpan? maximumAge = null)
+    public EvoSharedMemoryTelemetryAdapter(TimeSpan? maximumAge = null, string? serverLogPath = null, TimeSpan? logMaximumAge = null)
     {
         _maximumAge = maximumAge ?? TimeSpan.FromSeconds(1);
+        _serverLogPath = string.IsNullOrWhiteSpace(serverLogPath) ? null : Path.GetFullPath(serverLogPath);
+        _logMaximumAge = logMaximumAge ?? TimeSpan.FromSeconds(45);
         if (_maximumAge <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(maximumAge));
     }
@@ -48,44 +52,51 @@ public sealed class EvoSharedMemoryTelemetryAdapter : ITelemetryAdapter
     public ValueTask<SessionSnapshot?> ReadLatestAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!TryOpenMaps() || _graphicsView is null || _staticView is null)
-            return ValueTask.FromResult<SessionSnapshot?>(null);
+        var now = DateTimeOffset.UtcNow;
+        SessionSnapshot? graphicsSnapshot = null;
 
-        try
+        if (TryOpenMaps() && _graphicsView is not null && _staticView is not null)
         {
-            var graphics = new byte[GraphicsMapSize];
-            var staticPage = new byte[StaticMapSize];
-            if (_graphicsView.ReadArray(0, graphics, 0, graphics.Length) < EvoSnapshotMapper.GraphicsMinimumSize ||
-                _staticView.ReadArray(0, staticPage, 0, staticPage.Length) < EvoSnapshotMapper.StaticMinimumSize)
-                throw new InvalidDataException("AC EVO shared-memory page is smaller than the documented layout.");
-
-            var now = DateTimeOffset.UtcNow;
-            if (!EvoSnapshotMapper.TryCreateSnapshot(graphics, staticPage, now, out var snapshot) ||
-                snapshot is null)
+            try
             {
-                _lastError = "AC EVO shared-memory layout or active-car data is not valid for this session.";
-                State = AdapterConnectionState.Connected;
-                return ValueTask.FromResult<SessionSnapshot?>(null);
+                var graphics = new byte[GraphicsMapSize];
+                var staticPage = new byte[StaticMapSize];
+                if (_graphicsView.ReadArray(0, graphics, 0, graphics.Length) >= EvoSnapshotMapper.GraphicsMinimumSize &&
+                    _staticView.ReadArray(0, staticPage, 0, staticPage.Length) >= EvoSnapshotMapper.StaticMinimumSize)
+                    EvoSnapshotMapper.TryCreateSnapshot(graphics, staticPage, now, out graphicsSnapshot);
             }
-
-            var validation = TelemetrySnapshotValidator.Validate(snapshot, now, _maximumAge);
-            if (validation.Count > 0)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException)
             {
-                _lastError = string.Join("; ", validation.Select(issue => issue.Message));
-                return ValueTask.FromResult<SessionSnapshot?>(null);
+                _lastError = ex.Message;
+                CloseMaps();
             }
-
-            _lastError = null;
-            State = AdapterConnectionState.Connected;
-            return ValueTask.FromResult<SessionSnapshot?>(snapshot);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException)
+
+        EvoServerLogSnapshot? logSnapshot = null;
+        if (_serverLogPath is not null)
+            EvoServerLogParser.TryReadFile(_serverLogPath, now, _logMaximumAge, out logSnapshot);
+
+        SessionSnapshot? snapshot = graphicsSnapshot is not null && logSnapshot is not null
+            ? EvoSnapshotEnricher.Merge(graphicsSnapshot, logSnapshot)
+            : graphicsSnapshot ?? (logSnapshot is not null ? EvoSnapshotEnricher.ToSnapshot(logSnapshot) : null);
+
+        if (snapshot is null)
         {
-            _lastError = ex.Message;
-            CloseMaps();
-            State = AdapterConnectionState.Connecting;
+            State = _lastError is null ? AdapterConnectionState.Connecting : State;
             return ValueTask.FromResult<SessionSnapshot?>(null);
         }
+
+        var validation = TelemetrySnapshotValidator.Validate(snapshot, now, _maximumAge);
+        if (validation.Count > 0)
+        {
+            _lastError = string.Join("; ", validation.Select(issue => issue.Message));
+            State = AdapterConnectionState.Faulted;
+            return ValueTask.FromResult<SessionSnapshot?>(null);
+        }
+
+        _lastError = null;
+        State = AdapterConnectionState.Connected;
+        return ValueTask.FromResult<SessionSnapshot?>(snapshot);
     }
 
     public Task StopAsync(CancellationToken cancellationToken)
