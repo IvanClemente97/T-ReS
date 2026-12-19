@@ -47,6 +47,20 @@ public sealed record LmuScoringAssembly(
 /// <summary>Parses LMU-Socket JSON datagrams. No sockets or simulator process access are required.</summary>
 public static class LmuJsonPacketParser
 {
+    public static bool TryGetPacketType(ReadOnlyMemory<byte> utf8Json, out string packetType)
+    {
+        packetType = string.Empty;
+        try
+        {
+            using var document = JsonDocument.Parse(utf8Json);
+            return TryGetString(document.RootElement, "Type", out packetType);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     public static bool TryParseSessionInfo(ReadOnlyMemory<byte> utf8Json, out LmuSessionInfo? session)
     {
         session = null;
@@ -181,6 +195,24 @@ public sealed class LmuScoringChunkAssembler
     private readonly Dictionary<int, LmuScoringVehicle> _vehicles = new();
     private int? _activeSequence;
     private int _expectedVehicles;
+
+    public void SetExpectedVehicleCount(int expectedVehicles)
+    {
+        if (expectedVehicles < 0)
+            throw new ArgumentOutOfRangeException(nameof(expectedVehicles));
+
+        if (_expectedVehicles != expectedVehicles)
+        {
+            Reset();
+            _expectedVehicles = expectedVehicles;
+        }
+    }
+
+    public void Reset()
+    {
+        _vehicles.Clear();
+        _activeSequence = null;
+    }
 
     public void BeginSequence(int scoringSequence, int expectedVehicles)
     {
