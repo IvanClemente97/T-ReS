@@ -220,7 +220,7 @@ public static class AccBroadcastingPacketParser
 
     private static AccTrackData ReadTrackData(BinaryReader reader)
     {
-        var connectionId = reader.ReadInt32();
+        _ = reader.ReadInt32();
         var trackName = ReadString(reader);
         var trackId = reader.ReadInt32();
         var trackMeters = reader.ReadInt32();
