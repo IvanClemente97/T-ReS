@@ -20,9 +20,9 @@ public sealed class TelemetryCoordinatorTests
 
         await coordinator.StartAsync();
         await adapter.ReadCalled.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        var snapshot = await WaitForSnapshotAsync(coordinator);
 
-        Assert.True(coordinator.TryGetLatestSnapshot("test-sim", out var snapshot));
-        Assert.Equal("Driver", Assert.Single(snapshot!.Cars).Driver.DisplayName);
+        Assert.Equal("Driver", Assert.Single(snapshot.Cars).Driver.DisplayName);
         Assert.Equal(AdapterConnectionState.Connected, Assert.Single(coordinator.GetAdapterStatuses()).State);
 
         await coordinator.StopAsync();
@@ -43,6 +43,19 @@ public sealed class TelemetryCoordinatorTests
         var statuses = coordinator.GetAdapterStatuses();
         Assert.Equal(AdapterConnectionState.Faulted, statuses.Single(status => status.SimulatorId == "test-sim").State);
         Assert.Equal(AdapterConnectionState.Connected, statuses.Single(status => status.SimulatorId == "healthy").State);
+    }
+
+    private static async Task<SessionSnapshot> WaitForSnapshotAsync(TelemetryCoordinator coordinator)
+    {
+        for (var attempt = 0; attempt < 100; attempt++)
+        {
+            var snapshots = coordinator.GetLatestSnapshots();
+            if (snapshots.Count > 0)
+                return snapshots[0];
+            await Task.Delay(10);
+        }
+
+        throw new TimeoutException("Coordinator did not publish the test snapshot.");
     }
 
     private static SessionSnapshot CreateSnapshot(DateTimeOffset timestamp) =>
