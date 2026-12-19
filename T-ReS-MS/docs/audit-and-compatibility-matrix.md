@@ -98,43 +98,43 @@ La clasificación separa datos del coche del jugador, datos de parrilla, identid
 
 ## 5. Auditoría estática ampliada de la base C#/.NET
 
-Revisión de los archivos fuente y proyectos de T-ReS-MS en el commit 38bb4a4 (sin ejecutar ni modificar el PC local):
+Revisión de la solución y sus ampliaciones en la rama actual (solo GitHub y runners alojados; sin acceso al PC):
 
-- La solución y las referencias entre los cinco proyectos están separadas de forma coherente: Domain no depende de UI; Telemetry referencia Domain; App referencia los cuatro proyectos. El workflow confirma restore/build/publish e Inno Setup en Windows hosted.
-- TelemetryModels.cs define DriverIdentity, CarTelemetry, SessionSnapshot y estados de adaptador. El contrato inicial conserva marca, equipo y clase como campos distintos, así como posiciones, vueltas, tiempos, gaps, XYZ y color de equipo.
-- ITelemetryAdapter define ciclo asíncrono Start/ReadLatest/Stop y TelemetryFreshness rechaza muestras futuras o antiguas. No existe todavía un pipeline que coordine adaptadores, recepción, cancelación, agregación o publicación hacia la UI.
-- TrackCoordinate y TrackDefinition son modelos mínimos; no especifican sistema de coordenadas, unidades, origen, orientación, escala, calibración ni transformación entre coordenadas mundiales y mapa.
-- AdapterDiagnostics es solo un record de datos: no hay recolector, logger, contadores conectados ni panel de diagnóstico implementado.
-- MainWindow.xaml es una shell estática con placeholders. MainWindow.xaml.cs solo inicializa la ventana; no hay DataContext, binding de snapshots, render de mapa, leaderboard ni temporizador de 30 Hz.
-- No hay adaptadores C# para LMU, ACC, F1 2025/2026, AC1 o EVO, ni proyecto de tests C# en la solución actual.
+- La solución contiene Domain, Telemetry, TrackData, Diagnostics, App, Domain.Tests y Adapters.LMU.
+- El dominio conserva marca, modelo, equipo y clase como campos separados. Añade identidad estable de participante, fase/sesión, posición tipada y gap con semántica/unidad explícitas.
+- `TelemetrySnapshotValidator` valida frescura, IDs/posiciones duplicados, vueltas y tiempos, coordenadas y gaps.
+- `LatestSnapshotStore` conserva la última muestra válida por simulador, rechaza muestras inválidas o fuera de orden y deja de servir muestras caducadas.
+- `TrackMapProjection` interpola progreso sobre una centerline y proyecta coordenadas mundiales mediante calibración afín de tres puntos, con selección de los dos ejes horizontales del simulador.
+- `TReS.Adapters.LMU` parsea ScoringInfoV01/ScoringVehicles, reúne chunks de una misma secuencia, mapea la parrilla completa y escucha UDP.
+- `AdapterDiagnostics` sigue siendo un modelo de datos; aún no existe un recolector/logging de diagnóstico conectado.
+- `MainWindow.xaml` sigue siendo una shell estática. No hay DataContext, bindings, render de mapa, leaderboard ni temporizador de 30 Hz.
+- No hay adaptadores C# para ACC, F1 2025/2026, AC1 o EVO.
 
-### Brechas de diseño que deben resolverse antes de integrar simuladores
+### Brechas pendientes antes de cerrar arquitectura e integración
 
-1. Añadir identidad de sesión y de participante estable, incluyendo cambios de piloto/entry swaps y reconexiones.
-2. Incorporar disponibilidad por campo, procedencia por campo y timestamp de captura/recepción; SessionSnapshot.SourceTimestamp por sí solo no permite distinguir campos con fuentes o frecuencias distintas.
-3. Declarar unidades y semántica de GapToLeader (tiempo, distancia o progreso), LastLap/BestLap, posiciones generales y de clase.
-4. Modelar tipo de coordenadas (XYZ mundial, spline/progreso proyectado, local de pista), unidades y transformación a coordenadas de mapa; nunca mezclar posiciones medidas con posiciones inferidas.
-5. Definir invariantes y validadores: IDs duplicados, posiciones duplicadas, tiempos fuera de rango, NaN/infinito, muestras futuras/caducadas, parrillas parciales y reinicios de sesión.
-6. Crear proyecto TReS.Tests con tests de dominio, frescura, normalización, coordenadas y contratos de adaptador antes de escribir parsers.
-7. Concretar la política de configuración/logs y persistencia de usuario fuera de Program Files, además de firma y publicación de instalador.
+1. Integrar procedencia por campo y timestamps de captura/recepción en los valores que publiquen los adaptadores; `FieldProvenance` y `TelemetryField<T>` ya están definidos, pero todavía no se aplican de forma general.
+2. Mantener semántica explícita para gaps, vueltas, posiciones y coordenadas; los campos legacy `GapToLeader` y `WorldX/Y/Z` siguen existiendo por compatibilidad y no deben ser la fuente preferida de adaptadores nuevos.
+3. Completar catálogos/calibraciones de circuitos por simulador y comprobar que las unidades/ejes corresponden a cada fuente.
+4. Ampliar validaciones para reinicios de sesión, entradas que desaparecen, relevos, parrillas parciales y reconexiones.
+5. Extender los 36 tests C# actuales con fixtures de ACC, F1 y AC1 cuando se implementen esos parsers.
+6. Conectar diagnósticos y configuración persistente en la aplicación, manteniendo los datos mutables fuera de Program Files.
+7. Definir firma, versionado y publicación estable del instalador.
 
-**Conclusión estática:** la base compila y empaqueta en el runner Windows, pero aún es un scaffold arquitectónico; no es una aplicación de telemetría funcional. La compatibilidad real depende de adaptadores, contrato enriquecido, pruebas automatizadas y sesiones reales.
+**Conclusión:** el dominio, el almacenamiento de snapshots, la proyección cartográfica y el primer adaptador de scoring LMU están implementados y pasan CI. T-ReS MS todavía no es una aplicación funcional de telemetría: falta integrar la UI, implementar ACC/F1/AC1/EVO y validar sesiones reales. LMU se ha probado con fixtures y UDP loopback, no contra el juego.
 
+## 6. Contrato, mapa y primera integración de LMU
 
-## 6. Contrato de dominio y validación automatizada (commit a60581a)
+- `TelemetryPosition` distingue `World3D`, `TrackLocal2D` y `TrackProgress`.
+- `GapMeasurement` declara semántica y unidad.
+- `ParticipantId` separa la identidad del coche/entrada de `DriverId`.
+- `TelemetrySnapshotValidator` y `LatestSnapshotStore` impiden publicar muestras inválidas, antiguas o fuera de orden.
+- `TrackMapProjection` interpola progreso y aplica una transformación afín calibrada con tres puntos; los ejes horizontales se pueden seleccionar como X/Y/Z según cada simulador.
+- `LmuScoringChunkAssembler` reúne datagramas por `mScoringSeq` y publica únicamente cuando están presentes todos los IDs esperados.
+- `LmuUdpTelemetryAdapter` escucha el puerto UDP configurable (por defecto 5000) y mapea clasificación/posición al dominio común.
+- El workflow ejecuta `dotnet test` antes del build Release. En el run 44 se superaron 36/36 pruebas C#, con 0 errores y 0 advertencias; el run 45 (`pull_request`) también terminó correctamente. Ambos runs completaron el build, publish e instalador.
+- CI detectó y permitió corregir errores reales durante el desarrollo: la selección de ejes en la proyección, el tipo de memoria del parser JSON y la referencia del proyecto Telemetry desde el adaptador LMU. Los runs finales del commit de integración pasaron.
 
-Se ha iniciado la fase de endurecimiento del dominio antes de implementar transportes y parsers:
-
-- `TelemetryPosition` distingue `World3D`, `TrackLocal2D` y `TrackProgress`. Las coordenadas mundiales y el progreso proyectado no se deben mezclar.
-- `GapMeasurement` exige semántica (`TimeToLeader`, `DistanceToCarAhead`, etc.) y unidad explícita (segundos, metros, kilómetros, vueltas o progreso).
-- `ParticipantId` separa la identidad estable del coche/entrada de `DriverId`, que puede cambiar con relevos o swaps.
-- Se incorporan `SessionId`, `SessionPhase`, `FieldProvenance` y `TelemetryField<T>` para preparar la trazabilidad temporal y la disponibilidad de datos por campo.
-- `TelemetrySnapshotValidator` comprueba frescura, timestamps futuros, IDs duplicados, posiciones duplicadas, vueltas/tiempos inválidos, coordenadas parciales/no finitas, progreso fuera de rango y unidades incompatibles de gaps.
-- Se añade `TReS.Domain.Tests` con 11 pruebas unitarias iniciales y se conecta `dotnet test` al workflow Windows antes del build Release.
-
-**Compatibilidad transitoria:** se conservan los campos posicionales legacy `WorldX/Y/Z` y `GapToLeader` para no romper el scaffold inicial. Los adaptadores nuevos deben poblar los campos tipados y no interpretar los legacy sin documentar unidades/semántica.
-
-**Pendiente de CI:** el commit `a60581a` ha disparado el run 20 (`push`). No se declara compilado ni probado el nuevo proyecto hasta que terminen `dotnet test` y el workflow completo.
+**Limitación:** no se ha instalado el plugin externo ni probado una sesión real de LMU. La integración depende de LMU-Socket 0.2.2, que no se redistribuye con el instalador. Consulta [lmu-integration.md](lmu-integration.md) para configuración, campos y límites.
 
 ## Fuentes técnicas consultadas
 
