@@ -25,7 +25,7 @@ public sealed class TelemetryCoordinatorTests
 
         Assert.Equal("Driver", Assert.Single(snapshot.Cars).Driver.DisplayName);
         Assert.Equal(AdapterConnectionState.Connected, Assert.Single(coordinator.GetAdapterStatuses()).State);
-        var diagnostics = Assert.Single(new TelemetryDiagnosticsCollector(coordinator, new[] { adapter }).GetSnapshot());
+        var diagnostics = await WaitForDiagnosticsAsync(coordinator, adapter);
         Assert.True(diagnostics.PollCount > 0);
         Assert.True(diagnostics.SnapshotsPublished > 0);
         Assert.Equal(AdapterConnectionState.Connected, diagnostics.State);
@@ -48,6 +48,20 @@ public sealed class TelemetryCoordinatorTests
         var statuses = coordinator.GetAdapterStatuses();
         Assert.Equal(AdapterConnectionState.Faulted, statuses.Single(status => status.SimulatorId == "test-sim").State);
         Assert.Equal(AdapterConnectionState.Connected, statuses.Single(status => status.SimulatorId == "healthy").State);
+    }
+
+    private static async Task<AdapterDiagnostics> WaitForDiagnosticsAsync(TelemetryCoordinator coordinator, ITelemetryAdapter adapter)
+    {
+        var collector = new TelemetryDiagnosticsCollector(coordinator, new[] { adapter });
+        for (var attempt = 0; attempt < 100; attempt++)
+        {
+            var diagnostics = Assert.Single(collector.GetSnapshot());
+            if (diagnostics.PollCount > 0 && diagnostics.SnapshotsPublished > 0)
+                return diagnostics;
+            await Task.Delay(10);
+        }
+
+        throw new TimeoutException("Coordinator did not record diagnostic metrics.");
     }
 
     private static async Task<SessionSnapshot> WaitForSnapshotAsync(TelemetryCoordinator coordinator)
