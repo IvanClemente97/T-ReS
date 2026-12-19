@@ -47,7 +47,7 @@ public sealed record LmuScoringAssembly(
 /// <summary>Parses LMU-Socket JSON datagrams. No sockets or simulator process access are required.</summary>
 public static class LmuJsonPacketParser
 {
-    public static bool TryParseSessionInfo(ReadOnlySpan<byte> utf8Json, out LmuSessionInfo? session)
+    public static bool TryParseSessionInfo(ReadOnlyMemory<byte> utf8Json, out LmuSessionInfo? session)
     {
         session = null;
         try
@@ -78,7 +78,7 @@ public static class LmuJsonPacketParser
         }
     }
 
-    public static bool TryParseScoringChunk(ReadOnlySpan<byte> utf8Json, out LmuScoringChunk? chunk)
+    public static bool TryParseScoringChunk(ReadOnlyMemory<byte> utf8Json, out LmuScoringChunk? chunk)
     {
         chunk = null;
         try
