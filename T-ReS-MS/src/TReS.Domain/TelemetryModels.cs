@@ -32,6 +32,8 @@ public sealed record CarTelemetry(
 
     public bool IsPlayer { get; init; }
 
+    public DateTimeOffset? LastUpdatedAt { get; init; }
+
     /// <summary>Explicit, typed position. Prefer this over the legacy WorldX/Y/Z fields.</summary>
     public TelemetryPosition? Position { get; init; }
 
@@ -48,6 +50,7 @@ public sealed record SessionSnapshot(
 {
     public string? SessionId { get; init; }
     public string? TrackId { get; init; }
+    public bool IsProvisional { get; init; }
     public SessionPhase Phase { get; init; } = SessionPhase.Unknown;
 }
 
