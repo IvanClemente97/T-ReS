@@ -19,6 +19,7 @@ using TReS.Adapters.LMU;
 using TReS.Domain;
 using TReS.Diagnostics;
 using TReS.Telemetry;
+using TReS.TrackData;
 
 namespace TReS.App;
 
@@ -29,6 +30,8 @@ public partial class MainWindow : Window
     private readonly TelemetryCoordinator _coordinator;
     private readonly IReadOnlyList<ITelemetryAdapter> _adapters;
     private readonly TelemetryDiagnosticsCollector _diagnosticsCollector;
+    private readonly TrackDefinitionCatalog _trackCatalog;
+    private readonly string _trackDirectory;
     private readonly DispatcherTimer _renderTimer;
     private bool _isClosing;
     private string _lastAdapterSignature = string.Empty;
@@ -43,6 +46,8 @@ public partial class MainWindow : Window
             TimeSpan.FromMilliseconds(33),
             TimeSpan.FromSeconds(2));
         _diagnosticsCollector = new TelemetryDiagnosticsCollector(_coordinator, _adapters);
+        _trackDirectory = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "T-ReS-MS", "tracks");
+        _trackCatalog = TrackDefinitionCatalog.Load(_trackDirectory);
         ClassificationGrid.ItemsSource = _carRows;
 
         _renderTimer = new DispatcherTimer(DispatcherPriority.Render)
@@ -135,7 +140,9 @@ public partial class MainWindow : Window
 
         ConnectionLabel.Text = $"{active.SimulatorId.ToUpperInvariant()} · DATOS RECIBIDOS";
         ConnectionLabel.Foreground = new SolidColorBrush(Color.FromRgb(85, 214, 190));
-        TrackLabel.Text = BuildTrackLabel(active);
+        TrackLabel.Text = _trackCatalog.TryGet(active.SimulatorId, active.TrackId, active.TrackName, active.TrackLayout, out var trackDefinition) && trackDefinition is not null
+            ? string.IsNullOrWhiteSpace(trackDefinition.Layout) ? trackDefinition.DisplayName : $"{trackDefinition.DisplayName} · {trackDefinition.Layout}"
+            : BuildTrackLabel(active);
         SessionPhaseLabel.Text = active.Phase.ToString();
         CarCountLabel.Text = active.Cars.Count.ToString(CultureInfo.InvariantCulture);
         ProvisionalLabel.Text = active.IsProvisional ? "CLASIFICACIÓN PROVISIONAL" : string.Empty;
@@ -280,6 +287,7 @@ public partial class MainWindow : Window
             hints.Add("AC1: configura ac1SnapshotPath para activar el puente JSON");
         if (string.IsNullOrWhiteSpace(settings.EvoServerLogPath))
             hints.Add("EVO: log dedicado opcional");
+        hints.Add($"Pistas: {_trackDirectory}");
         if (!string.IsNullOrWhiteSpace(error))
             hints.Add($"Error settings.json: {error}");
         return string.Join("  ·  ", hints);
@@ -288,6 +296,13 @@ public partial class MainWindow : Window
     private void RenderMap(SessionSnapshot snapshot)
     {
         MapCanvas.Children.Clear();
+        if (_trackCatalog.TryGet(snapshot.SimulatorId, snapshot.TrackId, snapshot.TrackName, snapshot.TrackLayout, out var track) &&
+            track is not null)
+        {
+            RenderTrackDefinition(snapshot, track);
+            return;
+        }
+
         var worldPoints = snapshot.Cars
             .Select((car, index) => new { Car = car, Index = index, Point = GetWorldPoint(car.Position) })
             .Where(item => item.Point is not null)
@@ -325,6 +340,106 @@ public partial class MainWindow : Window
 
         MapModeLabel.Text = "SIN COORDENADAS";
         RenderEmptyMap("La fuente no proporciona coordenadas válidas para dibujar los coches.");
+    }
+
+    private void RenderTrackDefinition(SessionSnapshot snapshot, TrackDefinition track)
+    {
+        TrackMapTransform? transform = null;
+        if (track.Calibration is not null)
+            TrackMapTransform.TryCreate(track.Calibration, out transform);
+
+        var projected = new List<MapPoint>();
+        for (var index = 0; index < snapshot.Cars.Count; index++)
+        {
+            var car = snapshot.Cars[index];
+            var position = car.Position;
+            if (position is null)
+                continue;
+
+            TrackCoordinate coordinate;
+            var success = false;
+            if (position.Kind == PositionKind.TrackProgress && position.Progress is double progress)
+            {
+                success = TrackMapProjection.TryProjectProgress(track, progress, out coordinate);
+            }
+            else if (transform is not null && position.Kind == PositionKind.World3D &&
+                     position.X is double worldX && position.Y is double worldY && position.Z is double worldZ)
+            {
+                success = transform.TryProject(worldX, worldY, worldZ, out coordinate);
+            }
+            else if (transform is not null && position.Kind == PositionKind.TrackLocal2D &&
+                     position.X is double localX && position.Y is double localY)
+            {
+                success = transform.TryProject(localX, 0, localY, out coordinate);
+            }
+            else
+            {
+                coordinate = default;
+            }
+
+            if (success)
+                projected.Add(new MapPoint(car, index, coordinate.X, coordinate.Y));
+        }
+
+        RenderTrackGeometry(track.Centerline, projected);
+        if (projected.Count == 0)
+        {
+            MapModeLabel.Text = "GEOMETRÍA CARGADA";
+            MapMessage.Text = track.Calibration is null
+                ? "Circuito cargado. XYZ/2D requiere una calibración de tres puntos; TrackProgress se proyecta automáticamente."
+                : "Circuito calibrado. Esperando posiciones compatibles.";
+            MapMessage.HorizontalAlignment = HorizontalAlignment.Center;
+            MapMessage.VerticalAlignment = VerticalAlignment.Center;
+            MapMessage.Margin = new Thickness(18);
+            MapMessage.Visibility = Visibility.Visible;
+            return;
+        }
+
+        MapModeLabel.Text = transform is null ? "GEOMETRÍA / PROGRESO" : "MAPA CALIBRADO";
+        MapMessage.Text = "CIRCUITO CARGADO · POSICIONES PROYECTADAS";
+        MapMessage.HorizontalAlignment = HorizontalAlignment.Left;
+        MapMessage.VerticalAlignment = VerticalAlignment.Top;
+        MapMessage.Margin = new Thickness(10, 8, 0, 0);
+        MapMessage.Visibility = Visibility.Visible;
+    }
+
+    private void RenderTrackGeometry(
+        IReadOnlyList<TrackCoordinate> centerline,
+        IReadOnlyList<MapPoint> markers)
+    {
+        var width = MapCanvas.ActualWidth;
+        var height = MapCanvas.ActualHeight;
+        if (width < 80 || height < 80 || centerline.Count < 2)
+            return;
+
+        const double margin = 30;
+        var minX = Math.Min(centerline.Min(point => point.X), markers.Count == 0 ? double.MaxValue : markers.Min(point => point.X));
+        var maxX = Math.Max(centerline.Max(point => point.X), markers.Count == 0 ? double.MinValue : markers.Max(point => point.X));
+        var minY = Math.Min(centerline.Min(point => point.Y), markers.Count == 0 ? double.MaxValue : markers.Min(point => point.Y));
+        var maxY = Math.Max(centerline.Max(point => point.Y), markers.Count == 0 ? double.MinValue : markers.Max(point => point.Y));
+        var rangeX = Math.Max(1, maxX - minX);
+        var rangeY = Math.Max(1, maxY - minY);
+        var scale = Math.Min((width - 2 * margin) / rangeX, (height - 2 * margin) / rangeY);
+        var offsetX = (width - rangeX * scale) / 2;
+        var offsetY = (height - rangeY * scale) / 2;
+
+        var mapLine = new Polyline
+        {
+            Stroke = new SolidColorBrush(Color.FromRgb(74, 91, 110)),
+            StrokeThickness = 4,
+            StrokeLineJoin = PenLineJoin.Round,
+            Points = new PointCollection(centerline.Select(point => new Point(
+                offsetX + (point.X - minX) * scale,
+                height - offsetY - (point.Y - minY) * scale)))
+        };
+        MapCanvas.Children.Add(mapLine);
+
+        foreach (var marker in markers)
+        {
+            var x = offsetX + (marker.X - minX) * scale;
+            var y = height - offsetY - (marker.Y - minY) * scale;
+            AddMapMarker(marker, x, y);
+        }
     }
 
     private void RenderWorldPoints(IReadOnlyList<MapPoint> points)
