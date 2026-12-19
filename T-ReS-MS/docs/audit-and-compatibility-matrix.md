@@ -118,6 +118,22 @@ Revisión de los archivos fuente y proyectos de T-ReS-MS en el commit 38bb4a4 (s
 
 **Conclusión estática:** la base compila y empaqueta en el runner Windows, pero aún es un scaffold arquitectónico; no es una aplicación de telemetría funcional. La compatibilidad real depende de adaptadores, contrato enriquecido, pruebas automatizadas y sesiones reales.
 
+
+## 6. Contrato de dominio y validación automatizada (commit a60581a)
+
+Se ha iniciado la fase de endurecimiento del dominio antes de implementar transportes y parsers:
+
+- `TelemetryPosition` distingue `World3D`, `TrackLocal2D` y `TrackProgress`. Las coordenadas mundiales y el progreso proyectado no se deben mezclar.
+- `GapMeasurement` exige semántica (`TimeToLeader`, `DistanceToCarAhead`, etc.) y unidad explícita (segundos, metros, kilómetros, vueltas o progreso).
+- `ParticipantId` separa la identidad estable del coche/entrada de `DriverId`, que puede cambiar con relevos o swaps.
+- Se incorporan `SessionId`, `SessionPhase`, `FieldProvenance` y `TelemetryField<T>` para preparar la trazabilidad temporal y la disponibilidad de datos por campo.
+- `TelemetrySnapshotValidator` comprueba frescura, timestamps futuros, IDs duplicados, posiciones duplicadas, vueltas/tiempos inválidos, coordenadas parciales/no finitas, progreso fuera de rango y unidades incompatibles de gaps.
+- Se añade `TReS.Domain.Tests` con 11 pruebas unitarias iniciales y se conecta `dotnet test` al workflow Windows antes del build Release.
+
+**Compatibilidad transitoria:** se conservan los campos posicionales legacy `WorldX/Y/Z` y `GapToLeader` para no romper el scaffold inicial. Los adaptadores nuevos deben poblar los campos tipados y no interpretar los legacy sin documentar unidades/semántica.
+
+**Pendiente de CI:** el commit `a60581a` ha disparado el run 20 (`push`). No se declara compilado ni probado el nuevo proyecto hasta que terminen `dotnet test` y el workflow completo.
+
 ## Fuentes técnicas consultadas
 
 - EA — F1 25 / 2026 Season Pack UDP specification: https://forums.ea.com/blog/f1-games-game-info-hub-en/ea-sports%E2%84%A2-f1%C2%AE25-2026-season-pack-udp-specification/12187347
