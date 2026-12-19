@@ -236,10 +236,24 @@ public static class LmuSnapshotMapper
                 : vehicle.DriverName.Trim();
 
             var hasWorldPosition = vehicle.WorldX.HasValue && vehicle.WorldY.HasValue && vehicle.WorldZ.HasValue;
-            var position = hasWorldPosition
+            TelemetryPosition? position = hasWorldPosition
                 ? new TelemetryPosition(PositionKind.World3D, vehicle.WorldX, vehicle.WorldY, vehicle.WorldZ,
                     null, DistanceUnit.Meter, "LMU-world")
                 : null;
+
+            if (position is null && session.TrackLengthMeters > 0 &&
+                vehicle.LapDistanceMeters is double lapDistance &&
+                double.IsFinite(lapDistance) && lapDistance >= 0)
+            {
+                var progress = lapDistance / session.TrackLengthMeters;
+                if (double.IsFinite(progress) && progress is >= 0 and <= 1)
+                    position = new TelemetryPosition(PositionKind.TrackProgress, null, null, null,
+                        progress, null, "LMU-track-progress");
+            }
+
+            var stableDriverId = string.IsNullOrWhiteSpace(vehicle.DriverName)
+                ? $"lmu-driver-unknown:{vehicle.Id}"
+                : $"lmu-driver:{vehicle.DriverName.Trim().ToUpperInvariant()}";
 
             GapMeasurement? gap = null;
             if (vehicle.TimeBehindLeaderSeconds is double seconds &&
@@ -249,7 +263,7 @@ public static class LmuSnapshotMapper
                 gap = new GapMeasurement(laps, GapKind.LapsToLeader, GapUnit.Laps);
 
             return new CarTelemetry(
-                new DriverIdentity($"lmu-driver:{vehicle.Id}", driverId, vehicle.VehicleName,
+                new DriverIdentity(stableDriverId, driverId, vehicle.VehicleName,
                     null, null, vehicle.VehicleClass),
                 vehicle.Place > 0 ? vehicle.Place : null,
                 null,

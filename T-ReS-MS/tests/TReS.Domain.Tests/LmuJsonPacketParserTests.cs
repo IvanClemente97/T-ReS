@@ -113,6 +113,27 @@ public sealed class LmuJsonPacketParserTests
             DateTimeOffset.UtcNow, out _));
     }
 
+    [Fact]
+    public void Mapper_uses_track_progress_when_world_position_is_unavailable()
+    {
+        var session = new LmuSessionInfo("Spa", 1, 7000, 100, 3600, 10, 5);
+        var vehicle = Vehicle(7, 1) with
+        {
+            DriverName = "Driver A",
+            LapDistanceMeters = 3500,
+            WorldX = null,
+            WorldY = null,
+            WorldZ = null
+        };
+        var assembly = new LmuScoringAssembly(44, 1, new[] { vehicle });
+
+        Assert.True(LmuSnapshotMapper.TryCreateSnapshot(session, assembly, DateTimeOffset.UtcNow, out var snapshot));
+        var car = Assert.Single(snapshot!.Cars);
+        Assert.Equal("lmu-driver:DRIVER A", car.Driver.DriverId);
+        Assert.Equal(PositionKind.TrackProgress, car.Position!.Kind);
+        Assert.Equal(0.5, car.Position.Progress);
+    }
+
     private static LmuScoringVehicle Vehicle(int id, int place) =>
         new(id, $"Driver {id}", $"Car {id}", "GT3", place, 1,
             120, 121, 2, 0, 1000, null, null, null);
