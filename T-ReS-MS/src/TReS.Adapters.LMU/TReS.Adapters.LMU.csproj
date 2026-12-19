@@ -6,5 +6,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../TReS.Domain/TReS.Domain.csproj" />
+    <ProjectReference Include="../TReS.Telemetry/TReS.Telemetry.csproj" />
   </ItemGroup>
 </Project>
