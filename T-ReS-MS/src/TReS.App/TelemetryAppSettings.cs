@@ -66,7 +66,7 @@ public sealed class TelemetryAppSettings
 
         var ac1Path = NormalizeOptionalPath(Ac1SnapshotPath, "ac1SnapshotPath", warnings);
         var evoLogPath = NormalizeOptionalPath(EvoServerLogPath, "evoServerLogPath", warnings);
-        var preferred = PreferredSimulator?.Trim();
+        var preferred = PreferredSimulator?.Trim().ToLowerInvariant();
         if (!string.IsNullOrWhiteSpace(preferred) &&
             preferred is not ("lmu" or "acc" or "f1" or "assetto_corsa_2014" or "assetto_corsa_evo"))
         {
