@@ -30,6 +30,8 @@ public sealed record CarTelemetry(
     /// <summary>Competition number printed on the car, when the simulator exposes it.</summary>
     public int? RaceNumber { get; init; }
 
+    public bool IsPlayer { get; init; }
+
     /// <summary>Explicit, typed position. Prefer this over the legacy WorldX/Y/Z fields.</summary>
     public TelemetryPosition? Position { get; init; }
 

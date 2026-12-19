@@ -93,6 +93,7 @@ public static class F1SnapshotMapper
             {
                 ParticipantId = $"f1-car:{participant.Index}",
                 RaceNumber = participant.RaceNumber,
+                IsPlayer = participant.Index == header.PlayerCarIndex,
                 Position = position,
                 Gap = gap
             });
