@@ -127,3 +127,23 @@ Sin instalar ni abrir un simulador:
 PYTHONPATH=src python -m unittest discover -s tests -v
 python -m compileall -q src integrations/assetto_corsa
 ```
+
+## Windows portable build
+
+The Windows portable package is built by GitHub Actions on a Windows runner.
+It is distributed as a ZIP containing the complete `T-ReS` application folder;
+extract the folder and run `T-ReS.exe`. Python does not need to be installed.
+
+The frozen Windows build stores its QSettings configuration in a `config`
+folder beside the executable, so the application folder can be moved or copied
+as a unit. Keep that folder writable (do not run the application from a
+read-only location such as a protected Program Files directory).
+
+The package is an onedir build, not a single-file executable: all files in the
+extracted application folder must remain together. GitHub Actions publishes a
+`T-ReS-Windows-x64` artifact for each successful workflow run. The build must
+run on Windows; it cannot be produced as a valid Windows binary on Linux.
+
+The package does not bundle Assetto Corsa or its track data. Live opponents,
+classification and map data still require the in-game T-ReS bridge and the
+user-selected game tracks folder, as described above.
