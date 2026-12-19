@@ -41,7 +41,8 @@ El PR #3 contiene 21 archivos modificados, 344 líneas añadidas y ninguna elimi
 Estado comprobado:
 - GitHub Actions run 6: restore, build Release, publish self-contained win-x64, Inno Setup y subida del artefacto finalizaron correctamente.
 - En runs 12 y 13 (commit 38bb4a4) el job build-installer volvió a completar correctamente; legacy-regression falló al importar PySide6 porque el runner Ubuntu no tenía libEGL.so.1. Los tests de T-ReS que no dependían de Qt sí arrancaron; dos módulos Qt no pudieron importarse y las etapas posteriores (compileall y LedsFanatecLinux) quedaron omitidas.
-- Corrección aplicada en commit 8992ab7: instalar libegl1 y libgl1 en el runner Ubuntu antes de los tests. Runs 14 y 15 quedaron en cola al registrar esta revisión; su resultado debe verificarse antes de declarar verde la regresión.
+- Corrección aplicada en commit 8992ab7: instalar libegl1 y libgl1 en el runner Ubuntu antes de los tests.
+- Runs 14/15 (commit 8992ab7) y 16/17 (commit 52334aa) completaron correctamente tanto legacy-regression como build-installer. En cada pareja se superaron los 33 tests de T-ReS Python y los 28 de LedsFanatecLinux, compileall de ambos proyectos, .NET 10 restore/build Release/publish self-contained win-x64, Inno Setup y subida del artefacto. Los artefactos de las ejecuciones PR están disponibles en Actions (runs 15 y 17).
 - Build Release: 0 errores y 0 advertencias en el run 12/13 (según la ejecución CI).
 - PR #3 sigue abierto en borrador, sin fusionar.
 - No hay adaptadores de simulador implementados en C#; la ventana es todavía un shell estático.
