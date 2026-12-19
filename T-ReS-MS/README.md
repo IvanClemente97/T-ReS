@@ -23,6 +23,6 @@ Crear instalador con Inno Setup 6:
 El instalador se genera en `T-ReS-MS/artifacts/` y no requiere .NET instalado en el equipo destino. El workflow de GitHub Actions restaura, compila, publica self-contained win-x64, crea el instalador y lo publica como artefacto descargable.
 
 ## Auditoría y compatibilidad
-Consulta [la auditoría del repositorio y la matriz técnica por simulador](docs/audit-and-compatibility-matrix.md), la [guía LMU](docs/lmu-integration.md) y la [guía ACC](docs/acc-integration.md).
+Consulta [la auditoría y matriz técnica](docs/audit-and-compatibility-matrix.md) y las guías de [LMU](docs/lmu-integration.md), [ACC](docs/acc-integration.md) y [F1 25/2026](docs/f1-integration.md).
 
-Estado: contrato de dominio validado con tests, caché de snapshots, proyección de mapa y adaptadores iniciales de scoring LMU por UDP y ACC Broadcasting API v2 implementados. F1, AC1 y EVO siguen pendientes. La shell WPF aún no muestra telemetría. No se muestran datos ficticios; la compatibilidad en vivo se declarará tras validar cada juego en una sesión real.
+Estado: contrato de dominio validado con tests, caché de snapshots, proyección de mapa y adaptadores iniciales LMU, ACC Broadcasting API v2 y F1 25/2026 UDP implementados. AC1 y EVO siguen pendientes. La shell WPF aún no muestra telemetría. No se muestran datos ficticios; la compatibilidad en vivo se declarará tras validar cada juego en una sesión real.

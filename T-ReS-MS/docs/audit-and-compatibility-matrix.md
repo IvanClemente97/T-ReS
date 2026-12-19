@@ -108,7 +108,7 @@ Revisión de la solución y sus ampliaciones en la rama actual (solo GitHub y ru
 - `TReS.Adapters.LMU` parsea ScoringInfoV01/ScoringVehicles, reúne chunks de una misma secuencia, mapea la parrilla completa y escucha UDP.
 - `AdapterDiagnostics` sigue siendo un modelo de datos; aún no existe un recolector/logging de diagnóstico conectado.
 - `MainWindow.xaml` sigue siendo una shell estática. No hay DataContext, bindings, render de mapa, leaderboard ni temporizador de 30 Hz.
-- No hay adaptadores C# para F1 2025/2026, AC1 o EVO.
+- No hay adaptadores C# para AC1 o EVO.
 
 ### Brechas pendientes antes de cerrar arquitectura e integración
 
@@ -116,7 +116,7 @@ Revisión de la solución y sus ampliaciones en la rama actual (solo GitHub y ru
 2. Mantener semántica explícita para gaps, vueltas, posiciones y coordenadas; los campos legacy `GapToLeader` y `WorldX/Y/Z` siguen existiendo por compatibilidad y no deben ser la fuente preferida de adaptadores nuevos.
 3. Completar catálogos/calibraciones de circuitos por simulador y comprobar que las unidades/ejes corresponden a cada fuente.
 4. Ampliar validaciones para reinicios de sesión, entradas que desaparecen, relevos, parrillas parciales y reconexiones.
-5. Extender los 44 tests C# actuales con fixtures de F1 y AC1, y pruebas de integración de ACC/LMU en simuladores reales.
+5. Extender los 53 tests C# actuales con fixtures de AC1/EVO y pruebas de integración de ACC/LMU/F1 en simuladores reales.
 6. Conectar diagnósticos y configuración persistente en la aplicación, manteniendo los datos mutables fuera de Program Files.
 7. Definir firma, versionado y publicación estable del instalador.
 
@@ -133,7 +133,8 @@ Revisión de la solución y sus ampliaciones en la rama actual (solo GitHub y ru
 - `LmuUdpTelemetryAdapter` escucha el puerto UDP configurable (por defecto 5000) y mapea clasificación/posición al dominio común.
 - `AccBroadcastingPacketParser` interpreta mensajes binarios de protocolo v2; `AccUdpTelemetryAdapter` registra el cliente, solicita Entry List/Track Data y espera metadatos completos y muestras recientes de toda la parrilla antes de publicar.
 - `AccSnapshotMapper` normaliza posiciones oficiales y de categoría, vueltas, tiempos, equipo, modelo y categoría. No inventa manufacturer ni gaps no expuestos por el protocolo.
-- El workflow ejecuta `dotnet test` antes del build Release. En el run 59 se superaron 44/44 pruebas C#, con 0 errores y 0 advertencias; `legacy-regression` también pasó y el build/publish/instalador completaron correctamente.
+- `TReS.Adapters.F1` admite cabeceras/paquetes F1 25 (formato 2025) y F1 25: 2026 Season Pack (formato 2026), 22/24 coches, Participants, LapData, posición por progreso, delta a líder y evento FTLP para identificar al piloto con la vuelta rápida.
+- El workflow ejecuta `dotnet test` antes del build Release. En runs 70/71, la suite C# se ejecutó correctamente con 53 pruebas (incluyendo ambos formatos F1), y el build Release también terminó correctamente; el empaquetado está en curso al registrar esta revisión.
 - CI detectó y permitió corregir errores reales durante el desarrollo: la selección de ejes en la proyección, el tipo de memoria del parser JSON y la referencia del proyecto Telemetry desde el adaptador LMU. Los runs finales del commit de integración pasaron.
 
 **Limitación:** no se ha instalado el plugin externo ni probado una sesión real de LMU. La integración depende de LMU-Socket 0.2.2, que no se redistribuye con el instalador. Consulta [lmu-integration.md](lmu-integration.md) para configuración, campos y límites.
@@ -162,3 +163,8 @@ Consulta [lmu-integration.md](lmu-integration.md) para el protocolo, configuraci
 ## 8. Integración inicial ACC
 
 Consulta [acc-integration.md](acc-integration.md) para el protocolo Broadcasting API v2, la configuración de `broadcasting.json`, la reconciliación de Entry List/RealtimeCarUpdate, los campos normalizados y las limitaciones. El parser y mapper pasan fixtures de CI; no se ha conectado a una sesión real de ACC.
+
+
+## 9. Integración inicial F1 25 / 2026 Season Pack
+
+Consulta [f1-integration.md](f1-integration.md) para el formato UDP 2025/2026, el uso de Participants/LapData/FTLP, la proyección por progreso y las limitaciones. El adaptador escucha UDP en el puerto 20777 y no necesita handshake. No se ha probado una sesión real.
