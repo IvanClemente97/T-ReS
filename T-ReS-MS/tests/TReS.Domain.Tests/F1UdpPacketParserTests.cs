@@ -10,9 +10,9 @@ namespace TReS.Domain.Tests;
 public sealed class F1UdpPacketParserTests
 {
     [Theory]
-    [InlineData(2025, 25, 22)]
-    [InlineData(2026, 26, 24)]
-    public void Parses_session_header_and_session_packet(ushort format, byte year, int maxCars)
+    [InlineData(2025, 25)]
+    [InlineData(2026, 26)]
+    public void Parses_session_header_and_session_packet(ushort format, byte year)
     {
         var packet = BuildSessionPacket(format, year);
 
