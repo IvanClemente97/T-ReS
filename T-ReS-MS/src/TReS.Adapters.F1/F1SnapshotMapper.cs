@@ -12,6 +12,15 @@ public static class F1SnapshotMapper
         F1ParticipantsPacket participants,
         F1LapDataPacket lapData,
         DateTimeOffset sourceTimestamp,
+        out SessionSnapshot? snapshot) =>
+        TryCreateSnapshot(session, participants, lapData, null, sourceTimestamp, out snapshot);
+
+    public static bool TryCreateSnapshot(
+        F1SessionPacket session,
+        F1ParticipantsPacket participants,
+        F1LapDataPacket lapData,
+        F1FastestLapEventPacket? fastestLap,
+        DateTimeOffset sourceTimestamp,
         out SessionSnapshot? snapshot)
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -73,7 +82,9 @@ public static class F1SnapshotMapper
                 null,
                 lap.CurrentLapNumber > 0 ? lap.CurrentLapNumber - 1 : 0,
                 ToLapTime(lap.LastLapTimeMilliseconds),
-                null,
+                fastestLap?.EventCode == "FTLP" && fastestLap.VehicleIndex == participant.Index && fastestLap.LapTimeSeconds is > 0
+                    ? TimeSpan.FromSeconds(fastestLap.LapTimeSeconds.Value)
+                    : null,
                 null,
                 null,
                 null,

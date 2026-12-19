@@ -20,6 +20,8 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
     private F1SessionPacket? _session;
     private F1ParticipantsPacket? _participants;
     private F1LapDataPacket? _lapData;
+    private F1FastestLapEventPacket? _fastestLap;
+    private DateTimeOffset _fastestLapReceived;
     private DateTimeOffset _sessionReceived;
     private DateTimeOffset _participantsReceived;
     private DateTimeOffset _lapDataReceived;
@@ -135,7 +137,7 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
             return;
         }
 
-        if (packetId is not (1 or 2 or 4))
+        if (packetId is not (1 or 2 or 3 or 4))
             return;
 
         if (!F1UdpPacketParser.TryParse(payload, out var packet) || packet is null)
@@ -159,6 +161,10 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
             case F1LapDataPacket lapData:
                 _lapData = lapData;
                 _lapDataReceived = now;
+                break;
+            case F1FastestLapEventPacket fastestLap when fastestLap.EventCode == "FTLP" && fastestLap.LapTimeSeconds is > 0:
+                _fastestLap = fastestLap;
+                _fastestLapReceived = now;
                 break;
         }
 
@@ -194,7 +200,8 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
             now - _lapDataReceived > _maximumAge)
             return;
 
-        if (!F1SnapshotMapper.TryCreateSnapshot(session, participants, lapData, now, out var snapshot) ||
+        var fastestLap = _fastestLap is not null && now - _fastestLapReceived <= _maximumAge ? _fastestLap : null;
+        if (!F1SnapshotMapper.TryCreateSnapshot(session, participants, lapData, fastestLap, now, out var snapshot) ||
             snapshot is null)
             return;
 

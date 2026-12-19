@@ -23,6 +23,7 @@ public sealed record F1PacketHeader(
 }
 
 public abstract record F1Packet(F1PacketHeader Header);
+public sealed record F1FastestLapEventPacket(F1PacketHeader Header, string EventCode, byte? VehicleIndex, float? LapTimeSeconds) : F1Packet(Header);
 public sealed record F1SessionPacket(
     F1PacketHeader Header,
     byte Weather,
@@ -109,6 +110,7 @@ public static class F1UdpPacketParser
             {
                 1 => ReadSession(reader, header),
                 2 => ReadLapData(reader, header),
+                3 => ReadEvent(reader, header),
                 4 => ReadParticipants(reader, header),
                 _ => null
             };
@@ -135,6 +137,21 @@ public static class F1UdpPacketParser
             reader.ReadUInt32(),
             reader.ReadByte(),
             reader.ReadByte());
+
+    private static F1FastestLapEventPacket ReadEvent(BinaryReader reader, F1PacketHeader header)
+    {
+        var codeBytes = reader.ReadBytes(4);
+        if (codeBytes.Length != 4)
+            throw new EndOfStreamException("F1 event code is truncated.");
+        var eventCode = Encoding.ASCII.GetString(codeBytes);
+        if (eventCode != "FTLP")
+            return new F1FastestLapEventPacket(header, eventCode, null, null);
+        var vehicleIndex = reader.ReadByte();
+        var lapTime = reader.ReadSingle();
+        if (!float.IsFinite(lapTime) || lapTime <= 0)
+            return new F1FastestLapEventPacket(header, eventCode, vehicleIndex, null);
+        return new F1FastestLapEventPacket(header, eventCode, vehicleIndex, lapTime);
+    }
 
     private static F1SessionPacket ReadSession(BinaryReader reader, F1PacketHeader header)
     {

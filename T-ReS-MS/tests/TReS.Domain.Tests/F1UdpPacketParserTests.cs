@@ -93,6 +93,30 @@ public sealed class F1UdpPacketParserTests
     }
 
     [Fact]
+    public void Parses_fastest_lap_event_and_maps_it_to_the_matching_driver()
+    {
+        var eventPacket = Build(writer =>
+        {
+            WriteHeader(writer, 2025, 25, 3);
+            writer.Write(Encoding.ASCII.GetBytes("FTLP"));
+            writer.Write((byte)0);
+            writer.Write(89.5f);
+        });
+
+        Assert.True(F1UdpPacketParser.TryParse(eventPacket, out var parsedEvent));
+        var fastest = Assert.IsType<F1FastestLapEventPacket>(parsedEvent);
+        Assert.Equal((byte)0, fastest.VehicleIndex);
+        Assert.Equal(89.5f, fastest.LapTimeSeconds);
+
+        var session = Assert.IsType<F1SessionPacket>(Parse(BuildSessionPacket(2025, 25)));
+        var participants = Assert.IsType<F1ParticipantsPacket>(Parse(BuildParticipantsPacket(2025, 25)));
+        var lapData = Assert.IsType<F1LapDataPacket>(Parse(BuildLapPacket(2025, 25)));
+        Assert.True(F1SnapshotMapper.TryCreateSnapshot(session, participants, lapData, fastest,
+            DateTimeOffset.UtcNow, out var snapshot));
+        Assert.Equal(TimeSpan.FromSeconds(89.5), Assert.Single(snapshot!.Cars).BestLap);
+    }
+
+    [Fact]
     public void Rejects_unsupported_packet_format_and_truncated_data()
     {
         var packet = BuildSessionPacket(2025, 25);
