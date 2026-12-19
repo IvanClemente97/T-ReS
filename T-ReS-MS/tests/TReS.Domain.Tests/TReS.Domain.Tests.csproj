@@ -16,5 +16,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/TReS.Domain/TReS.Domain.csproj" />
+    <ProjectReference Include="../../src/TReS.Telemetry/TReS.Telemetry.csproj" />
   </ItemGroup>
 </Project>
