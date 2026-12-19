@@ -104,8 +104,9 @@ Revisión de la solución y sus ampliaciones en la rama actual (solo GitHub y ru
 - El dominio conserva marca, modelo, equipo y clase como campos separados. Añade identidad estable de participante, fase/sesión, posición tipada y gap con semántica/unidad explícitas.
 - `TelemetrySnapshotValidator` valida frescura, IDs/posiciones duplicados, vueltas y tiempos, coordenadas y gaps.
 - `LatestSnapshotStore` conserva la última muestra válida por simulador, rechaza muestras inválidas o fuera de orden y deja de servir muestras caducadas.
-- `TelemetryCoordinator` inicia y consulta cada adaptador fuera del hilo UI, publica snapshots validados cada 33 ms y expone estados/detalles de conexión.
-- `MainWindow` consulta el coordinador mediante `DispatcherTimer` a 33 ms, muestra DataGrid de clasificación, estados de adaptadores y marcadores relativos; no representa geometría de pista inexistente.
+- `TelemetryCoordinator` inicia y consulta cada adaptador fuera del hilo UI, publica snapshots validados cada 33 ms y expone estados/detalles de conexión, recuento de polls, snapshots aceptados/invalidos y duración media de lectura.
+- `TelemetryDiagnosticsCollector` agrega paquetes recibidos/rechazados para UDP, lecturas/muestras para AC1/EVO, último timestamp, errores y métricas de polling.
+- `MainWindow` consulta el coordinador mediante `DispatcherTimer` a 33 ms, muestra DataGrid de clasificación, métricas/estados de adaptadores y marcadores relativos; la tabla evita rebinding si las filas no cambian y el mapa no representa geometría de pista inexistente.
 - `TrackMapProjection` interpola progreso sobre una centerline y proyecta coordenadas mundiales mediante calibración afín de tres puntos, con selección de los dos ejes horizontales del simulador.
 - `TReS.Adapters.LMU` parsea ScoringInfoV01/ScoringVehicles, reúne chunks de una misma secuencia, mapea la parrilla completa y escucha UDP.
 - `AdapterDiagnostics` sigue siendo un modelo de datos; aún no existe un recolector/logging de diagnóstico conectado.
@@ -119,7 +120,7 @@ Revisión de la solución y sus ampliaciones en la rama actual (solo GitHub y ru
 3. Completar catálogos/calibraciones de circuitos por simulador y comprobar que las unidades/ejes corresponden a cada fuente.
 4. Ampliar validaciones para reinicios de sesión, entradas que desaparecen, relevos, parrillas parciales y reconexiones.
 5. Ampliar fixtures para cambios de sesión/driver swap y ejecutar pruebas de integración reales de LMU, ACC, F1, AC1 y EVO cuando el PC esté disponible.
-6. Conectar el recolector de diagnósticos y mejorar la gestión/validación de errores de configuración; la configuración persistente ya se lee desde `%LOCALAPPDATA%\\T-ReS-MS\\settings.json`.
+6. Añadir exportación/retención de diagnósticos y una pantalla de edición de configuración; ya hay recolector conectado y validación/saneado de settings al inicio.
 7. Definir firma, versionado y publicación estable del instalador.
 
 **Conclusión:** hay adaptadores iniciales para los seis objetivos (LMU, ACC, F1 25/2026, AC1 y EVO), un coordinador común y un dashboard WPF conectado. CI valida 66 tests, regresiones Python y la generación del instalador. No se ha probado ninguna sesión real ni el arranque en Windows local; el mapa aún no usa geometría calibrada y EVO sigue incompleto en clasificación/categorías.
@@ -186,5 +187,5 @@ Consulta [evo-integration.md](evo-integration.md). El adaptador lee `Local\\acev
 - `TelemetryCoordinator` inicia todos los adaptadores configurados y los consulta cada 33 ms en tareas separadas. Publica únicamente snapshots validados en `LatestSnapshotStore` y expone estado/detalle por simulador.
 - `MainWindow` consume snapshots a través de un `DispatcherTimer` de 33 ms. La tabla muestra solo posiciones que aporta la fuente; no ordena artificialmente entradas sin posición.
 - El mapa dibuja XYZ/TrackLocal2D en coordenadas relativas o TrackProgress en una banda lineal. La geometría real del circuito y la calibración siguen pendientes; no se inventa una silueta de pista.
-- Configuración de puertos, rutas y simulador preferido: [application-configuration.md](application-configuration.md), con ejemplo en `settings.example.json`. El fichero real se lee desde `%LOCALAPPDATA%\\T-ReS-MS\\settings.json`.
-- CI runs 100/101: 66/66 tests C#, build Release, publish, Inno Setup y artefacto completados; regresión Python también superada. El render a 30 Hz es el objetivo de diseño, no una medición de rendimiento real.
+- Configuración de puertos, rutas y simulador preferido: [application-configuration.md](application-configuration.md), con ejemplo en `settings.example.json`. El fichero real se lee desde `%LOCALAPPDATA%\\T-ReS-MS\\settings.json`; puertos, intervalos, rutas y simulador preferido se validan y se normalizan al iniciar.
+- CI runs 126/127 (commit `58b8dd3`): 66/66 tests C#, build Release, publish, Inno Setup y artefacto completados; regresión Python también superada. En run 135 (commit `b383494`) los 66 tests también pasan; el empaquetado estaba en curso al actualizar. El render a 30 Hz es el objetivo de diseño, no una medición de rendimiento real.
