@@ -20,5 +20,6 @@
     <ProjectReference Include="../../src/TReS.TrackData/TReS.TrackData.csproj" />
     <ProjectReference Include="../../src/TReS.Adapters.LMU/TReS.Adapters.LMU.csproj" />
     <ProjectReference Include="../../src/TReS.Adapters.ACC/TReS.Adapters.ACC.csproj" />
+    <ProjectReference Include="../../src/TReS.Adapters.F1/TReS.Adapters.F1.csproj" />
   </ItemGroup>
 </Project>
