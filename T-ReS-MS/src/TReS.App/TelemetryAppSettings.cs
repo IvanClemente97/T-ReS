@@ -37,13 +37,83 @@ public sealed class TelemetryAppSettings
 
         try
         {
-            return JsonSerializer.Deserialize<TelemetryAppSettings>(
+            var loaded = JsonSerializer.Deserialize<TelemetryAppSettings>(
                 File.ReadAllText(SettingsPath), JsonOptions) ?? new TelemetryAppSettings();
+            return loaded.Sanitize(out error);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
             error = ex.Message;
             return new TelemetryAppSettings();
+        }
+    }
+
+    private TelemetryAppSettings Sanitize(out string? warning)
+    {
+        var warnings = new System.Collections.Generic.List<string>();
+        var lmuPort = ValidPort(LmuPort, 5000, "lmuPort", warnings);
+        var accPort = ValidPort(AccPort, 9000, "accPort", warnings);
+        var f1Port = ValidPort(F1Port, 20777, "f1Port", warnings);
+        var accHost = string.IsNullOrWhiteSpace(AccHost) ? "127.0.0.1" : AccHost.Trim();
+        if (string.IsNullOrWhiteSpace(AccHost))
+            warnings.Add("accHost vacío; se usa 127.0.0.1.");
+        var interval = AccRealtimeIntervalMilliseconds;
+        if (interval is < 20 or > 2000)
+        {
+            warnings.Add("accRealtimeIntervalMilliseconds fuera de 20-2000; se usa 100.");
+            interval = 100;
+        }
+
+        var ac1Path = NormalizeOptionalPath(Ac1SnapshotPath, "ac1SnapshotPath", warnings);
+        var evoLogPath = NormalizeOptionalPath(EvoServerLogPath, "evoServerLogPath", warnings);
+        var preferred = PreferredSimulator?.Trim();
+        if (!string.IsNullOrWhiteSpace(preferred) &&
+            preferred is not ("le_mans_ultimate" or "assetto_corsa_competizione" or "f1_25" or "f1_26" or "assetto_corsa_2014" or "assetto_corsa_evo"))
+        {
+            warnings.Add($"preferredSimulator '{preferred}' no reconocido; se ignora.");
+            preferred = null;
+        }
+
+        warning = warnings.Count == 0 ? null : string.Join(" ", warnings);
+        return new TelemetryAppSettings
+        {
+            LmuPort = lmuPort,
+            AccHost = accHost,
+            AccPort = accPort,
+            AccDisplayName = string.IsNullOrWhiteSpace(AccDisplayName) ? "T-ReS Multi-Sim" : AccDisplayName.Trim(),
+            AccConnectionPassword = AccConnectionPassword ?? string.Empty,
+            AccCommandPassword = AccCommandPassword ?? string.Empty,
+            AccRealtimeIntervalMilliseconds = interval,
+            F1Port = f1Port,
+            Ac1SnapshotPath = ac1Path,
+            EvoServerLogPath = evoLogPath,
+            PreferredSimulator = preferred
+        };
+    }
+
+    private static int ValidPort(int value, int fallback, string name, System.Collections.Generic.List<string> warnings)
+    {
+        if (value is >= 1 and <= 65535)
+            return value;
+        warnings.Add($"{name} inválido; se usa {fallback}.");
+        return fallback;
+    }
+
+    private static string? NormalizeOptionalPath(
+        string? value,
+        string name,
+        System.Collections.Generic.List<string> warnings)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+        try
+        {
+            return Path.GetFullPath(value.Trim());
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            warnings.Add($"{name} no es una ruta válida y se ignora.");
+            return null;
         }
     }
 }
