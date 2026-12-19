@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,6 +20,7 @@ public sealed class TelemetryCoordinator : IAsyncDisposable
     private readonly LatestSnapshotStore _store = new();
     private readonly object _statusLock = new();
     private readonly Dictionary<string, AdapterStatus> _statuses = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, PollMetrics> _pollMetrics = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<Task> _pollTasks = new();
     private CancellationTokenSource? _lifetime;
     private int _started;
@@ -44,6 +46,7 @@ public sealed class TelemetryCoordinator : IAsyncDisposable
         foreach (var adapter in _adapters)
             _statuses[adapter.SimulatorId] = new AdapterStatus(
                 adapter.SimulatorId, adapter.DisplayName, AdapterConnectionState.Disconnected, "Not started");
+            _pollMetrics[adapter.SimulatorId] = new PollMetrics();
     }
 
     public TimeSpan PollInterval => _pollInterval;
@@ -72,6 +75,7 @@ public sealed class TelemetryCoordinator : IAsyncDisposable
             }
             catch (Exception ex)
             {
+                RecordPoll(adapter, startedAt, null, null);
                 SetStatus(adapter, AdapterConnectionState.Faulted, ex.Message);
             }
         }
@@ -93,6 +97,12 @@ public sealed class TelemetryCoordinator : IAsyncDisposable
 
     public bool TryGetLatestSnapshot(string simulatorId, out SessionSnapshot? snapshot, DateTimeOffset? now = null) =>
         _store.TryGetLatest(simulatorId, now ?? DateTimeOffset.UtcNow, _maximumAge, out snapshot);
+
+    public IReadOnlyList<AdapterPollDiagnostics> GetPollDiagnostics()
+    {
+        lock (_statusLock)
+            return _adapters.Select(adapter => _pollMetrics[adapter.SimulatorId].ToSnapshot(adapter.SimulatorId)).ToArray();
+    }
 
     public IReadOnlyList<AdapterStatus> GetAdapterStatuses()
     {
@@ -160,12 +170,14 @@ public sealed class TelemetryCoordinator : IAsyncDisposable
     {
         while (!cancellationToken.IsCancellationRequested)
         {
+            var startedAt = Stopwatch.GetTimestamp();
             try
             {
                 var snapshot = await adapter.ReadLatestAsync(cancellationToken).ConfigureAwait(false);
                 if (snapshot is not null)
                 {
                     var result = _store.Publish(snapshot, DateTimeOffset.UtcNow, _maximumAge);
+                    RecordPoll(adapter, startedAt, snapshot, result.Status);
                     if (result.Status == SnapshotPublishStatus.Invalid)
                     {
                         SetStatus(adapter, AdapterConnectionState.Faulted,
@@ -178,6 +190,7 @@ public sealed class TelemetryCoordinator : IAsyncDisposable
                 }
                 else
                 {
+                    RecordPoll(adapter, startedAt, null, null);
                     var detail = adapter.LastError ??
                         (adapter.State == AdapterConnectionState.Connected ? "Waiting for telemetry data" : null);
                     SetStatus(adapter, adapter.State, detail);
@@ -203,9 +216,56 @@ public sealed class TelemetryCoordinator : IAsyncDisposable
         }
     }
 
+    private void RecordPoll(
+        ITelemetryAdapter adapter,
+        long startedAt,
+        SessionSnapshot? snapshot,
+        SnapshotPublishStatus? publishStatus)
+    {
+        var duration = Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds;
+        lock (_statusLock)
+        {
+            var metrics = _pollMetrics[adapter.SimulatorId];
+            metrics.PollCount++;
+            metrics.TotalPollDurationMilliseconds += duration;
+            metrics.LastPollAt = DateTimeOffset.UtcNow;
+            if (snapshot is not null)
+                metrics.LastSnapshotAt = snapshot.SourceTimestamp;
+            if (publishStatus == SnapshotPublishStatus.Accepted && snapshot is not null)
+            {
+                metrics.SnapshotsPublished++;
+                metrics.LastAcceptedAt = snapshot.SourceTimestamp;
+            }
+            else if (publishStatus == SnapshotPublishStatus.Invalid)
+            {
+                metrics.InvalidSnapshots++;
+            }
+        }
+    }
+
     private void SetStatus(ITelemetryAdapter adapter, AdapterConnectionState state, string? detail)
     {
         lock (_statusLock)
             _statuses[adapter.SimulatorId] = new AdapterStatus(adapter.SimulatorId, adapter.DisplayName, state, detail);
+    }
+    private sealed class PollMetrics
+    {
+        public long PollCount { get; set; }
+        public long SnapshotsPublished { get; set; }
+        public long InvalidSnapshots { get; set; }
+        public double TotalPollDurationMilliseconds { get; set; }
+        public DateTimeOffset? LastPollAt { get; set; }
+        public DateTimeOffset? LastSnapshotAt { get; set; }
+        public DateTimeOffset? LastAcceptedAt { get; set; }
+
+        public AdapterPollDiagnostics ToSnapshot(string simulatorId) => new(
+            simulatorId,
+            PollCount,
+            SnapshotsPublished,
+            InvalidSnapshots,
+            PollCount == 0 ? null : TotalPollDurationMilliseconds / PollCount,
+            LastPollAt,
+            LastSnapshotAt,
+            LastAcceptedAt);
     }
 }
