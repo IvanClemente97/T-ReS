@@ -29,8 +29,10 @@ public sealed class TrackMapTransform
     private readonly double _d;
     private readonly double _e;
     private readonly double _f;
+    private readonly WorldCoordinateAxis _axisA;
+    private readonly WorldCoordinateAxis _axisB;
 
-    private TrackMapTransform(double a, double b, double c, double d, double e, double f)
+    private TrackMapTransform(double a, double b, double c, double d, double e, double f, WorldCoordinateAxis axisA, WorldCoordinateAxis axisB)
     {
         _a = a;
         _b = b;
@@ -38,6 +40,8 @@ public sealed class TrackMapTransform
         _d = d;
         _e = e;
         _f = f;
+        _axisA = axisA;
+        _axisB = axisB;
     }
 
     public static bool TryCreate(TrackMapCalibration calibration, out TrackMapTransform? transform)
@@ -98,7 +102,7 @@ public sealed class TrackMapTransform
             !double.IsFinite(d) || !double.IsFinite(e) || !double.IsFinite(f))
             return false;
 
-        transform = new TrackMapTransform(a, b, c, d, e, f);
+        transform = new TrackMapTransform(a, b, c, d, e, f, calibration.HorizontalAxisA, calibration.HorizontalAxisB);
         return true;
     }
 
@@ -108,8 +112,10 @@ public sealed class TrackMapTransform
         if (!double.IsFinite(worldX) || !double.IsFinite(worldY) || !double.IsFinite(worldZ))
             return false;
 
-        var x = _a * worldX + _b * worldZ + _c;
-        var y = _d * worldX + _e * worldZ + _f;
+        var axisA = GetAxis(worldX, worldY, worldZ, _axisA);
+        var axisB = GetAxis(worldX, worldY, worldZ, _axisB);
+        var x = _a * axisA + _b * axisB + _c;
+        var y = _d * axisA + _e * axisB + _f;
         if (!double.IsFinite(x) || !double.IsFinite(y))
             return false;
 
@@ -117,11 +123,13 @@ public sealed class TrackMapTransform
         return true;
     }
 
-    private static double GetAxis(WorldMapAnchor anchor, WorldCoordinateAxis axis) => axis switch
+    private static double GetAxis(WorldMapAnchor anchor, WorldCoordinateAxis axis) => GetAxis(anchor.WorldX, anchor.WorldY, anchor.WorldZ, axis);
+
+    private static double GetAxis(double worldX, double worldY, double worldZ, WorldCoordinateAxis axis) => axis switch
     {
-        WorldCoordinateAxis.X => anchor.WorldX,
-        WorldCoordinateAxis.Y => anchor.WorldY,
-        WorldCoordinateAxis.Z => anchor.WorldZ,
+        WorldCoordinateAxis.X => worldX,
+        WorldCoordinateAxis.Y => worldY,
+        WorldCoordinateAxis.Z => worldZ,
         _ => double.NaN
     };
 
