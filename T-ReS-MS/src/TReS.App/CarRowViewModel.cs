@@ -17,4 +17,6 @@ public sealed record CarRowViewModel(
 public sealed record AdapterStatusRowViewModel(
     string DisplayName,
     string State,
+    string Traffic,
+    string LastSample,
     string Detail);

@@ -16,6 +16,7 @@ using TReS.Adapters.EVO;
 using TReS.Adapters.F1;
 using TReS.Adapters.LMU;
 using TReS.Domain;
+using TReS.Diagnostics;
 using TReS.Telemetry;
 
 namespace TReS.App;
@@ -24,6 +25,8 @@ public partial class MainWindow : Window
 {
     private readonly TelemetryAppSettings _settings;
     private readonly TelemetryCoordinator _coordinator;
+    private readonly IReadOnlyList<ITelemetryAdapter> _adapters;
+    private readonly TelemetryDiagnosticsCollector _diagnosticsCollector;
     private readonly DispatcherTimer _renderTimer;
     private bool _isClosing;
     private string _lastAdapterSignature = string.Empty;
@@ -32,10 +35,12 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         _settings = TelemetryAppSettings.Load(out var settingsError);
+        _adapters = CreateAdapters(_settings);
         _coordinator = new TelemetryCoordinator(
-            CreateAdapters(_settings),
+            _adapters,
             TimeSpan.FromMilliseconds(33),
             TimeSpan.FromSeconds(2));
+        _diagnosticsCollector = new TelemetryDiagnosticsCollector(_coordinator, _adapters);
 
         _renderTimer = new DispatcherTimer(DispatcherPriority.Render)
         {
@@ -223,17 +228,28 @@ public partial class MainWindow : Window
 
     private void RefreshAdapterStatuses()
     {
-        var statuses = _coordinator.GetAdapterStatuses();
-        var signature = string.Join("|", statuses.Select(status =>
-            $"{status.SimulatorId}:{status.State}:{status.Detail}"));
+        var diagnostics = _diagnosticsCollector.GetSnapshot();
+        var signature = string.Join("|", diagnostics.Select(item =>
+            $"{item.SimulatorId}:{item.State}:{item.PacketsReceived}:{item.PacketsRejected}:{item.SamplesRead}:{item.SamplesRejected}:{item.PollCount}:{item.StatusDetail}"));
         if (signature == _lastAdapterSignature)
             return;
 
         _lastAdapterSignature = signature;
-        AdapterStatusItems.ItemsSource = statuses.Select(status => new AdapterStatusRowViewModel(
-            status.DisplayName,
-            FormatAdapterState(status.State),
-            status.Detail ?? string.Empty)).ToArray();
+        AdapterStatusItems.ItemsSource = diagnostics.Select(item => new AdapterStatusRowViewModel(
+            item.DisplayName,
+            FormatAdapterState(item.State),
+            FormatTraffic(item),
+            FormatAge(item.LastPacketAt ?? item.LastSampleAt ?? item.LastSnapshotAt),
+            item.StatusDetail ?? item.LastError ?? string.Empty)).ToArray();
+    }
+
+    private static string FormatTraffic(AdapterDiagnostics diagnostics)
+    {
+        var source = diagnostics.PacketsReceived > 0
+            ? $"RX {diagnostics.PacketsReceived} · descartados {diagnostics.PacketsRejected}"
+            : $"muestras {diagnostics.SamplesRead} · rechazadas {diagnostics.SamplesRejected}";
+        var average = diagnostics.AverageLatencyMilliseconds is double ms ? $"{ms:0.0} ms" : "— ms";
+        return $"{source} · snapshots {diagnostics.SnapshotsPublished} · poll {average}";
     }
 
     private static string FormatAdapterState(AdapterConnectionState state) => state switch
