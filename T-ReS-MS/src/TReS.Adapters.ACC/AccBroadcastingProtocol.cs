@@ -250,7 +250,7 @@ public static class AccBroadcastingPacketParser
         if (splitCount > 16)
             throw new InvalidDataException("ACC lap packet contains an unreasonable split count.");
 
-        var splits = new List<int?>(Math.Max(3, splitCount));
+        var splits = new List<int?>(Math.Max(3, (int)splitCount));
         for (var i = 0; i < splitCount; i++)
         {
             var split = reader.ReadInt32();
