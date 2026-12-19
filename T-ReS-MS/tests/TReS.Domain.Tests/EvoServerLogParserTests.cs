@@ -46,7 +46,7 @@ public sealed class EvoServerLogParserTests
     public void Rejects_stale_server_log()
     {
         var now = new DateTimeOffset(2026, 12, 19, 20, 5, 0, TimeSpan.Zero);
-        var log = BuildLog(now.AddMinutes(-5), "QualifyingRemote session created", includeRace: false);
+        var log = BuildLog(now.AddMinutes(-5), "QualifyingRemote session created");
         Assert.False(EvoServerLogParser.TryParse(log, now, TimeSpan.FromSeconds(45), out _));
     }
 
