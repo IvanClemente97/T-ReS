@@ -63,14 +63,29 @@ public sealed class TrackMapProjectionTests
     {
         var calibration = new TrackMapCalibration("acc", "spa", "GP", new[]
         {
-            new WorldMapAnchor(0, 0, new TrackCoordinate(0, 0)),
-            new WorldMapAnchor(1, 0, new TrackCoordinate(2, 0)),
-            new WorldMapAnchor(0, 1, new TrackCoordinate(0, 3))
+            new WorldMapAnchor(0, 0, 0, new TrackCoordinate(0, 0)),
+            new WorldMapAnchor(1, 0, 0, new TrackCoordinate(2, 0)),
+            new WorldMapAnchor(0, 0, 1, new TrackCoordinate(0, 3))
         });
 
         Assert.True(TrackMapTransform.TryCreate(calibration, out var transform));
-        Assert.True(transform!.TryProject(4, 2, out var projected));
+        Assert.True(transform!.TryProject(4, 99, 2, out var projected));
         Assert.Equal(new TrackCoordinate(8, 6), projected);
+    }
+
+    [Fact]
+    public void Calibration_can_use_y_and_z_as_horizontal_axes()
+    {
+        var calibration = new TrackMapCalibration("sim", "track", null, new[]
+        {
+            new WorldMapAnchor(0, 0, 0, new TrackCoordinate(0, 0)),
+            new WorldMapAnchor(0, 1, 0, new TrackCoordinate(5, 0)),
+            new WorldMapAnchor(0, 0, 1, new TrackCoordinate(0, 7))
+        }, WorldCoordinateAxis.Y, WorldCoordinateAxis.Z);
+
+        Assert.True(TrackMapTransform.TryCreate(calibration, out var transform));
+        Assert.True(transform!.TryProject(100, 2, 3, out var projected));
+        Assert.Equal(new TrackCoordinate(10, 21), projected);
     }
 
     [Fact]
@@ -78,9 +93,9 @@ public sealed class TrackMapProjectionTests
     {
         var calibration = new TrackMapCalibration("acc", "spa", "GP", new[]
         {
-            new WorldMapAnchor(0, 0, new TrackCoordinate(0, 0)),
-            new WorldMapAnchor(1, 1, new TrackCoordinate(1, 1)),
-            new WorldMapAnchor(2, 2, new TrackCoordinate(2, 2))
+            new WorldMapAnchor(0, 0, 0, new TrackCoordinate(0, 0)),
+            new WorldMapAnchor(1, 0, 1, new TrackCoordinate(1, 1)),
+            new WorldMapAnchor(2, 0, 2, new TrackCoordinate(2, 2))
         });
 
         Assert.False(TrackMapTransform.TryCreate(calibration, out _));

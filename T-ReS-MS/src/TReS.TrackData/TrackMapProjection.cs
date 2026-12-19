@@ -2,15 +2,24 @@ using System;
 
 namespace TReS.TrackData;
 
-/// <summary>A calibration point linking simulator world X/Z coordinates to a track-map coordinate.</summary>
-public sealed record WorldMapAnchor(double WorldX, double WorldZ, TrackCoordinate MapCoordinate);
+public enum WorldCoordinateAxis
+{
+    X,
+    Y,
+    Z
+}
 
-/// <summary>Three non-collinear anchors define an affine world-to-map transform for one simulator/track/layout.</summary>
+/// <summary>A calibration point linking three-dimensional simulator coordinates to a track-map coordinate.</summary>
+public sealed record WorldMapAnchor(double WorldX, double WorldY, double WorldZ, TrackCoordinate MapCoordinate);
+
+/// <summary>Three non-collinear anchors define an affine transform for one simulator/track/layout.</summary>
 public sealed record TrackMapCalibration(
     string SimulatorId,
     string TrackId,
     string? Layout,
-    IReadOnlyList<WorldMapAnchor> Anchors);
+    IReadOnlyList<WorldMapAnchor> Anchors,
+    WorldCoordinateAxis HorizontalAxisA = WorldCoordinateAxis.X,
+    WorldCoordinateAxis HorizontalAxisB = WorldCoordinateAxis.Z);
 
 public sealed class TrackMapTransform
 {
@@ -39,48 +48,51 @@ public sealed class TrackMapTransform
         if (string.IsNullOrWhiteSpace(calibration.SimulatorId) ||
             string.IsNullOrWhiteSpace(calibration.TrackId) ||
             calibration.Anchors is null ||
-            calibration.Anchors.Count != 3)
+            calibration.Anchors.Count != 3 ||
+            calibration.HorizontalAxisA == calibration.HorizontalAxisB)
             return false;
 
         var p1 = calibration.Anchors[0];
         var p2 = calibration.Anchors[1];
         var p3 = calibration.Anchors[2];
 
-        if (!double.IsFinite(p1.WorldX) || !double.IsFinite(p1.WorldZ) ||
-            !double.IsFinite(p2.WorldX) || !double.IsFinite(p2.WorldZ) ||
-            !double.IsFinite(p3.WorldX) || !double.IsFinite(p3.WorldZ) ||
-            !double.IsFinite(p1.MapCoordinate.X) || !double.IsFinite(p1.MapCoordinate.Y) ||
-            !double.IsFinite(p2.MapCoordinate.X) || !double.IsFinite(p2.MapCoordinate.Y) ||
-            !double.IsFinite(p3.MapCoordinate.X) || !double.IsFinite(p3.MapCoordinate.Y))
+        if (!IsFinite(p1) || !IsFinite(p2) || !IsFinite(p3))
             return false;
 
+        var x1 = GetAxis(p1, calibration.HorizontalAxisA);
+        var x2 = GetAxis(p2, calibration.HorizontalAxisA);
+        var x3 = GetAxis(p3, calibration.HorizontalAxisA);
+        var z1 = GetAxis(p1, calibration.HorizontalAxisB);
+        var z2 = GetAxis(p2, calibration.HorizontalAxisB);
+        var z3 = GetAxis(p3, calibration.HorizontalAxisB);
+
         var determinant =
-            p1.WorldX * (p2.WorldZ - p3.WorldZ) +
-            p2.WorldX * (p3.WorldZ - p1.WorldZ) +
-            p3.WorldX * (p1.WorldZ - p2.WorldZ);
+            x1 * (z2 - z3) +
+            x2 * (z3 - z1) +
+            x3 * (z1 - z2);
 
         if (!double.IsFinite(determinant) || Math.Abs(determinant) < 1e-10)
             return false;
 
-        var a = (p1.MapCoordinate.X * (p2.WorldZ - p3.WorldZ) +
-                 p2.MapCoordinate.X * (p3.WorldZ - p1.WorldZ) +
-                 p3.MapCoordinate.X * (p1.WorldZ - p2.WorldZ)) / determinant;
-        var b = (p1.WorldX * (p2.MapCoordinate.X - p3.MapCoordinate.X) +
-                 p2.WorldX * (p3.MapCoordinate.X - p1.MapCoordinate.X) +
-                 p3.WorldX * (p1.MapCoordinate.X - p2.MapCoordinate.X)) / determinant;
-        var c = (p1.MapCoordinate.X * (p2.WorldX * p3.WorldZ - p3.WorldX * p2.WorldZ) +
-                 p2.MapCoordinate.X * (p3.WorldX * p1.WorldZ - p1.WorldX * p3.WorldZ) +
-                 p3.MapCoordinate.X * (p1.WorldX * p2.WorldZ - p2.WorldX * p1.WorldZ)) / determinant;
+        var a = (p1.MapCoordinate.X * (z2 - z3) +
+                 p2.MapCoordinate.X * (z3 - z1) +
+                 p3.MapCoordinate.X * (z1 - z2)) / determinant;
+        var b = (x1 * (p2.MapCoordinate.X - p3.MapCoordinate.X) +
+                 x2 * (p3.MapCoordinate.X - p1.MapCoordinate.X) +
+                 x3 * (p1.MapCoordinate.X - p2.MapCoordinate.X)) / determinant;
+        var c = (p1.MapCoordinate.X * (x2 * z3 - x3 * z2) +
+                 p2.MapCoordinate.X * (x3 * z1 - x1 * z3) +
+                 p3.MapCoordinate.X * (x1 * z2 - x2 * z1)) / determinant;
 
-        var d = (p1.MapCoordinate.Y * (p2.WorldZ - p3.WorldZ) +
-                 p2.MapCoordinate.Y * (p3.WorldZ - p1.WorldZ) +
-                 p3.MapCoordinate.Y * (p1.WorldZ - p2.WorldZ)) / determinant;
-        var e = (p1.WorldX * (p2.MapCoordinate.Y - p3.MapCoordinate.Y) +
-                 p2.WorldX * (p3.MapCoordinate.Y - p1.MapCoordinate.Y) +
-                 p3.WorldX * (p1.MapCoordinate.Y - p2.MapCoordinate.Y)) / determinant;
-        var f = (p1.MapCoordinate.Y * (p2.WorldX * p3.WorldZ - p3.WorldX * p2.WorldZ) +
-                 p2.MapCoordinate.Y * (p3.WorldX * p1.WorldZ - p1.WorldX * p3.WorldZ) +
-                 p3.MapCoordinate.Y * (p1.WorldX * p2.WorldZ - p2.WorldX * p1.WorldZ)) / determinant;
+        var d = (p1.MapCoordinate.Y * (z2 - z3) +
+                 p2.MapCoordinate.Y * (z3 - z1) +
+                 p3.MapCoordinate.Y * (z1 - z2)) / determinant;
+        var e = (x1 * (p2.MapCoordinate.Y - p3.MapCoordinate.Y) +
+                 x2 * (p3.MapCoordinate.Y - p1.MapCoordinate.Y) +
+                 x3 * (p1.MapCoordinate.Y - p2.MapCoordinate.Y)) / determinant;
+        var f = (p1.MapCoordinate.Y * (x2 * z3 - x3 * z2) +
+                 p2.MapCoordinate.Y * (x3 * z1 - x1 * z3) +
+                 p3.MapCoordinate.Y * (x1 * z2 - x2 * z1)) / determinant;
 
         if (!double.IsFinite(a) || !double.IsFinite(b) || !double.IsFinite(c) ||
             !double.IsFinite(d) || !double.IsFinite(e) || !double.IsFinite(f))
@@ -90,10 +102,10 @@ public sealed class TrackMapTransform
         return true;
     }
 
-    public bool TryProject(double worldX, double worldZ, out TrackCoordinate coordinate)
+    public bool TryProject(double worldX, double worldY, double worldZ, out TrackCoordinate coordinate)
     {
         coordinate = default;
-        if (!double.IsFinite(worldX) || !double.IsFinite(worldZ))
+        if (!double.IsFinite(worldX) || !double.IsFinite(worldY) || !double.IsFinite(worldZ))
             return false;
 
         var x = _a * worldX + _b * worldZ + _c;
@@ -104,6 +116,21 @@ public sealed class TrackMapTransform
         coordinate = new TrackCoordinate(x, y);
         return true;
     }
+
+    private static double GetAxis(WorldMapAnchor anchor, WorldCoordinateAxis axis) => axis switch
+    {
+        WorldCoordinateAxis.X => anchor.WorldX,
+        WorldCoordinateAxis.Y => anchor.WorldY,
+        WorldCoordinateAxis.Z => anchor.WorldZ,
+        _ => double.NaN
+    };
+
+    private static bool IsFinite(WorldMapAnchor anchor) =>
+        double.IsFinite(anchor.WorldX) &&
+        double.IsFinite(anchor.WorldY) &&
+        double.IsFinite(anchor.WorldZ) &&
+        double.IsFinite(anchor.MapCoordinate.X) &&
+        double.IsFinite(anchor.MapCoordinate.Y);
 }
 
 public static class TrackMapProjection
