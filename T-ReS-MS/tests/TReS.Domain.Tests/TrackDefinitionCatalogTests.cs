@@ -31,8 +31,8 @@ public sealed class TrackDefinitionCatalogTests
             Assert.Equal(1, catalog.Count);
             Assert.True(catalog.TryGet("acc", "spa", "Spa", "Grand Prix", out var track));
             Assert.True(TrackMapProjection.TryProjectProgress(track!, 0.5, out var coordinate));
-            Assert.Equal(50, coordinate.X);
-            Assert.Equal(100, coordinate.Y);
+            Assert.Equal(50d, coordinate.X);
+            Assert.Equal(100d, coordinate.Y);
         }
         finally
         {
