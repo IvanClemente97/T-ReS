@@ -79,9 +79,10 @@ public sealed class TrackDefinitionCatalog
             : candidates.FirstOrDefault(item =>
                 string.Equals(item.TrackId, id, StringComparison.OrdinalIgnoreCase));
 
-        if (match is null && id is not null && id.Contains(':', StringComparison.Ordinal))
+        if (match is null && id is not null && id.Contains(':'))
         {
-            var baseId = id.Split(':', 2)[0];
+            var separator = id.IndexOf(':');
+            var baseId = id[..separator];
             match = candidates.FirstOrDefault(item =>
                 string.Equals(item.TrackId, baseId, StringComparison.OrdinalIgnoreCase));
         }
