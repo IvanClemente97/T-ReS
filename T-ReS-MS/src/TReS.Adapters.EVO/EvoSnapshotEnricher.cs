@@ -57,8 +57,9 @@ public static class EvoSnapshotEnricher
                 ? participant[4..]
                 : string.Empty;
             id = EvoServerLogParser.NormalizeCarId(id);
+            var timingOrder = log.Phase is SessionPhase.Practice or SessionPhase.Qualifying or SessionPhase.TimeAttack;
             if (id.Length == 0 || !logCars.TryGetValue(id, out var entry))
-                return car;
+                return timingOrder ? car with { OverallPosition = null, Gap = null } : car;
 
             var driver = car.Driver with
             {
@@ -69,11 +70,11 @@ public static class EvoSnapshotEnricher
             return car with
             {
                 Driver = driver,
-                OverallPosition = entry.OverallPosition ?? car.OverallPosition,
+                OverallPosition = timingOrder ? entry.OverallPosition : entry.OverallPosition ?? car.OverallPosition,
                 CompletedLaps = entry.CompletedLaps,
                 LastLap = entry.LastLap ?? car.LastLap,
                 BestLap = entry.BestLap ?? car.BestLap,
-                Gap = entry.Gap ?? car.Gap,
+                Gap = timingOrder ? entry.Gap : entry.Gap ?? car.Gap,
                 LastUpdatedAt = entry.LastUpdatedAt
             };
         }).ToArray();

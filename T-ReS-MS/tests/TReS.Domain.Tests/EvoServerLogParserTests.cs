@@ -12,7 +12,7 @@ public sealed class EvoServerLogParserTests
     public void Builds_provisional_practice_standings_from_dedicated_server_laps()
     {
         var now = new DateTimeOffset(2026, 12, 19, 20, 0, 10, TimeSpan.Zero);
-        var log = BuildLog(now, "QualifyingRemote session created", includeRace: false);
+        var log = BuildLog(now, "QualifyingRemote session created");
 
         Assert.True(EvoServerLogParser.TryParse(log, now, TimeSpan.FromSeconds(45), out var parsed));
         var snapshot = parsed!;
@@ -31,7 +31,7 @@ public sealed class EvoServerLogParserTests
     public void Does_not_fabricate_race_positions_from_lap_crossings()
     {
         var now = new DateTimeOffset(2026, 12, 19, 20, 0, 10, TimeSpan.Zero);
-        var log = BuildLog(now, "RaceRemote session created", includeRace: true);
+        var log = BuildLog(now, "RaceRemote session created");
 
         Assert.True(EvoServerLogParser.TryParse(log, now, TimeSpan.FromSeconds(45), out var parsed));
         Assert.Equal(SessionPhase.Race, parsed!.Phase);
@@ -66,7 +66,7 @@ public sealed class EvoServerLogParserTests
         WriteUInt64(graphics, 3948, 2);
         Assert.True(EvoSnapshotMapper.TryCreateSnapshot(graphics, staticPage, now, out var baseSnapshot));
 
-        var log = BuildLog(now, "QualifyingRemote session created", includeRace: false);
+        var log = BuildLog(now, "QualifyingRemote session created");
         Assert.True(EvoServerLogParser.TryParse(log, now, TimeSpan.FromSeconds(45), out var logSnapshot));
         var merged = EvoSnapshotEnricher.Merge(baseSnapshot!, logSnapshot!);
 
@@ -80,7 +80,7 @@ public sealed class EvoServerLogParserTests
         Assert.True(merged.IsProvisional);
     }
 
-    private static string BuildLog(DateTimeOffset timestamp, string sessionMarker, bool includeRace)
+    private static string BuildLog(DateTimeOffset timestamp, string sessionMarker)
     {
         var t0 = timestamp.AddSeconds(-10);
         var id1 = "00000000000000020000000000000001";
@@ -92,8 +92,8 @@ public sealed class EvoServerLogParserTests
         Add(sb, t0.AddSeconds(3), $"76561198000000002 connected (true) on car ks_ferrari_296_gt3, with new carId {id2}");
         Add(sb, t0.AddSeconds(4), $"Car [{id2}] assigned for driver Driver Two [");
         Add(sb, t0.AddSeconds(5), "Server updated: 2 players");
-        Add(sb, t0.AddSeconds(6), $"New lap carId {id1}: 01:32.500");
-        Add(sb, t0.AddSeconds(7), $"New lap carId {id2}: 01:30.000");
+        Add(sb, t0.AddSeconds(6), $"New lap carId {id1}: 01:30.000");
+        Add(sb, t0.AddSeconds(7), $"New lap carId {id2}: 01:32.500");
         Add(sb, t0.AddSeconds(8), $"New lap carId {id1}: 01:35.000");
         return sb.ToString();
     }
