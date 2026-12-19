@@ -1,0 +1,67 @@
+name: Windows portable build
+
+on:
+  push:
+    branches:
+      - main
+      - feature/windows-portable-exe
+  pull_request:
+    paths:
+      - "T-ReS/**"
+      - ".github/workflows/windows-portable.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install T-ReS and build dependencies
+        working-directory: T-ReS
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[build]"
+
+      - name: Build portable application
+        working-directory: T-ReS
+        run: |
+          python -m PyInstaller --noconfirm --clean --windowed --onedir --name T-ReS --paths src src/t_res/__main__.py
+
+      - name: Include portable usage instructions
+        shell: pwsh
+        run: |
+          @'
+          T-ReS portable for Windows
+
+          1. Extract the complete T-ReS folder.
+          2. Run T-ReS.exe.
+          3. Keep the config folder beside T-ReS.exe; settings are stored there.
+          4. No Python installation is required.
+
+          Assetto Corsa telemetry still requires the in-game T-ReS bridge for
+          opponents, classification and track map data. Select the telemetry
+          JSON and the game's content/tracks folder in the application.
+          '@ | Set-Content T-ReS/dist/T-ReS/PORTABLE-README.txt
+
+      - name: Create portable ZIP
+        shell: pwsh
+        run: |
+          Compress-Archive -Path T-ReS/dist/T-ReS -DestinationPath T-ReS/dist/T-ReS-Windows-x64.zip -Force
+
+      - name: Upload portable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: T-ReS-Windows-x64
+          path: T-ReS/dist/T-ReS-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 30
