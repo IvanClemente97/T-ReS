@@ -106,6 +106,7 @@ public static class AccSnapshotMapper
         snapshot = new SessionSnapshot("acc", track?.TrackName, null, oldestSample, cars)
         {
             SessionId = $"{session.EventIndex}:{session.SessionIndex}",
+            TrackId = track?.TrackId.ToString(),
             Phase = phase
         };
         return true;

@@ -215,7 +215,7 @@ public static class F1UdpPacketParser
     private static F1LapData ReadCarLapData(BinaryReader reader, byte index)
     {
         var lastLap = reader.ReadUInt32();
-        _ = reader.ReadUInt32(); // Current lap time
+        var currentLapTime = reader.ReadUInt32(); // Current lap time
         _ = reader.ReadUInt16(); // Sector 1 milliseconds
         _ = reader.ReadByte();   // Sector 1 minutes
         _ = reader.ReadUInt16(); // Sector 2 milliseconds
@@ -251,7 +251,7 @@ public static class F1UdpPacketParser
         return new F1LapData(
             index,
             lastLap,
-            0,
+            currentLapTime,
             lapDistance,
             totalDistance,
             CombineDelta(deltaAheadMs, deltaAheadMinutes),

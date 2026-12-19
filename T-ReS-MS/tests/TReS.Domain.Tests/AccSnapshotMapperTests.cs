@@ -37,6 +37,7 @@ public sealed class AccSnapshotMapperTests
         var car = Assert.Single(snapshot!.Cars);
         Assert.Equal("Nick", car.Driver.DisplayName);
         Assert.Equal("BMW M4 GT3", car.Driver.CarModel);
+        Assert.Equal(42, car.RaceNumber);
         Assert.Equal("Team One", car.Driver.TeamName);
         Assert.Equal("Silver", car.Driver.VehicleClass);
         Assert.Null(car.Driver.Manufacturer);

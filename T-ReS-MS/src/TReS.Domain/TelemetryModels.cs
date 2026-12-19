@@ -45,6 +45,7 @@ public sealed record SessionSnapshot(
     IReadOnlyList<CarTelemetry> Cars)
 {
     public string? SessionId { get; init; }
+    public string? TrackId { get; init; }
     public SessionPhase Phase { get; init; } = SessionPhase.Unknown;
 }
 

@@ -87,9 +87,10 @@ public static class F1SnapshotMapper
             });
         }
 
-        snapshot = new SessionSnapshot("f1", null, $"Track ID {session.TrackId}", sourceTimestamp, cars)
+        snapshot = new SessionSnapshot("f1", null, null, sourceTimestamp, cars)
         {
             SessionId = $"{header.PacketFormat}:{header.SessionUid:X16}",
+            TrackId = session.TrackId >= 0 ? session.TrackId.ToString() : null,
             Phase = MapSessionPhase(session.SessionType)
         };
         return true;

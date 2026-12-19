@@ -64,6 +64,7 @@ public sealed class F1UdpPacketParserTests
         var lapData = Assert.IsType<F1LapDataPacket>(parsed);
         Assert.Equal(maxCars, lapData.Cars.Count);
         Assert.Equal(1, lapData.Cars[0].CarPosition);
+        Assert.Equal(60000u, lapData.Cars[0].CurrentLapTimeMilliseconds);
         Assert.Equal(3500, lapData.Cars[0].LapDistanceMeters);
         Assert.Equal(2500, lapData.Cars[0].DeltaToLeaderMilliseconds);
     }
