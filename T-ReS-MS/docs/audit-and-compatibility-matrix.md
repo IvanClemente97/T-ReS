@@ -108,7 +108,7 @@ Revisión de la solución y sus ampliaciones en la rama actual (solo GitHub y ru
 - `TReS.Adapters.LMU` parsea ScoringInfoV01/ScoringVehicles, reúne chunks de una misma secuencia, mapea la parrilla completa y escucha UDP.
 - `AdapterDiagnostics` sigue siendo un modelo de datos; aún no existe un recolector/logging de diagnóstico conectado.
 - `MainWindow.xaml` sigue siendo una shell estática. No hay DataContext, bindings, render de mapa, leaderboard ni temporizador de 30 Hz.
-- No hay adaptadores C# para ACC, F1 2025/2026, AC1 o EVO.
+- No hay adaptadores C# para F1 2025/2026, AC1 o EVO.
 
 ### Brechas pendientes antes de cerrar arquitectura e integración
 
@@ -116,7 +116,7 @@ Revisión de la solución y sus ampliaciones en la rama actual (solo GitHub y ru
 2. Mantener semántica explícita para gaps, vueltas, posiciones y coordenadas; los campos legacy `GapToLeader` y `WorldX/Y/Z` siguen existiendo por compatibilidad y no deben ser la fuente preferida de adaptadores nuevos.
 3. Completar catálogos/calibraciones de circuitos por simulador y comprobar que las unidades/ejes corresponden a cada fuente.
 4. Ampliar validaciones para reinicios de sesión, entradas que desaparecen, relevos, parrillas parciales y reconexiones.
-5. Extender los 36 tests C# actuales con fixtures de ACC, F1 y AC1 cuando se implementen esos parsers.
+5. Extender los 44 tests C# actuales con fixtures de F1 y AC1, y pruebas de integración de ACC/LMU en simuladores reales.
 6. Conectar diagnósticos y configuración persistente en la aplicación, manteniendo los datos mutables fuera de Program Files.
 7. Definir firma, versionado y publicación estable del instalador.
 
@@ -131,7 +131,9 @@ Revisión de la solución y sus ampliaciones en la rama actual (solo GitHub y ru
 - `TrackMapProjection` interpola progreso y aplica una transformación afín calibrada con tres puntos; los ejes horizontales se pueden seleccionar como X/Y/Z según cada simulador.
 - `LmuScoringChunkAssembler` reúne datagramas por `mScoringSeq` y publica únicamente cuando están presentes todos los IDs esperados.
 - `LmuUdpTelemetryAdapter` escucha el puerto UDP configurable (por defecto 5000) y mapea clasificación/posición al dominio común.
-- El workflow ejecuta `dotnet test` antes del build Release. En el run 44 se superaron 36/36 pruebas C#, con 0 errores y 0 advertencias; el run 45 (`pull_request`) también terminó correctamente. Ambos runs completaron el build, publish e instalador.
+- `AccBroadcastingPacketParser` interpreta mensajes binarios de protocolo v2; `AccUdpTelemetryAdapter` registra el cliente, solicita Entry List/Track Data y espera metadatos completos y muestras recientes de toda la parrilla antes de publicar.
+- `AccSnapshotMapper` normaliza posiciones oficiales y de categoría, vueltas, tiempos, equipo, modelo y categoría. No inventa manufacturer ni gaps no expuestos por el protocolo.
+- El workflow ejecuta `dotnet test` antes del build Release. En el run 59 se superaron 44/44 pruebas C#, con 0 errores y 0 advertencias; `legacy-regression` también pasó y el build/publish/instalador completaron correctamente.
 - CI detectó y permitió corregir errores reales durante el desarrollo: la selección de ejes en la proyección, el tipo de memoria del parser JSON y la referencia del proyecto Telemetry desde el adaptador LMU. Los runs finales del commit de integración pasaron.
 
 **Limitación:** no se ha instalado el plugin externo ni probado una sesión real de LMU. La integración depende de LMU-Socket 0.2.2, que no se redistribuye con el instalador. Consulta [lmu-integration.md](lmu-integration.md) para configuración, campos y límites.
@@ -155,3 +157,8 @@ Las fuentes comunitarias se usan como referencias de implementación, no como ga
 ## 7. Integración inicial LMU
 
 Consulta [lmu-integration.md](lmu-integration.md) para el protocolo, configuración externa, campos normalizados, ensamblado de parrilla y limitaciones. El parser, el adaptador UDP y sus pruebas están implementados, pero la sesión real de LMU queda pendiente de PC.
+
+
+## 8. Integración inicial ACC
+
+Consulta [acc-integration.md](acc-integration.md) para el protocolo Broadcasting API v2, la configuración de `broadcasting.json`, la reconciliación de Entry List/RealtimeCarUpdate, los campos normalizados y las limitaciones. El parser y mapper pasan fixtures de CI; no se ha conectado a una sesión real de ACC.
