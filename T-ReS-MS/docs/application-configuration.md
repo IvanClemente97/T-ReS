@@ -31,3 +31,8 @@ Shared Memory se detecta automáticamente. `evoServerLogPath` es opcional y solo
 ## Coordinación y render
 
 La aplicación consulta adaptadores en segundo plano cada 33 ms y renderiza la vista WPF con DispatcherTimer a un objetivo de 30 Hz. Las fuentes conservan sus propios timestamps; los snapshots repetidos no reemplazan muestras más recientes. Las posiciones XYZ/2D se muestran como coordenadas relativas hasta que exista geometría de circuito calibrada; TrackProgress se muestra como progreso lineal y no se representa como un mapa de pista inventado.
+
+
+## Catálogo de circuitos
+
+Las definiciones de geometría/calibración se leen desde `%LOCALAPPDATA%\\T-ReS-MS\\tracks\\*.json`. Consulta [track-map-calibration.md](track-map-calibration.md) y `track-definition.template.json`. No se distribuyen mapas reales; hay que proporcionar datos de circuito y calibración autorizados.

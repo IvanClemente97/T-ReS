@@ -29,3 +29,6 @@ Estado: contrato de dominio, coordinador de adaptadores y dashboard WPF conectad
 
 
 Configuración local: [guía de configuración](docs/application-configuration.md) y [settings.example.json](settings.example.json). La aplicación lee `%LOCALAPPDATA%\\T-ReS-MS\\settings.json`.
+
+
+Mapas de circuito: [catálogo y calibración](docs/track-map-calibration.md) y [plantilla JSON](track-definition.template.json). No se incluyen trazados reales.
