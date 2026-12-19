@@ -18,5 +18,6 @@
     <ProjectReference Include="../../src/TReS.Domain/TReS.Domain.csproj" />
     <ProjectReference Include="../../src/TReS.Telemetry/TReS.Telemetry.csproj" />
     <ProjectReference Include="../../src/TReS.TrackData/TReS.TrackData.csproj" />
+    <ProjectReference Include="../../src/TReS.Adapters.LMU/TReS.Adapters.LMU.csproj" />
   </ItemGroup>
 </Project>
