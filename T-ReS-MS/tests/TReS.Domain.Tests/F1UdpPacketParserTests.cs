@@ -25,7 +25,7 @@ public sealed class F1UdpPacketParserTests
         Assert.Equal(format, session.Header.PacketFormat);
         Assert.Equal((ulong)123456, session.Header.SessionUid);
         Assert.Equal((ushort)7000, session.TrackLengthMeters);
-        Assert.Equal((byte)10, session.SessionType);
+        Assert.Equal((byte)15, session.SessionType); // 15 = race (2024+ appendix)
         Assert.Equal((ushort)1800, session.SessionTimeLeftSeconds);
         Assert.Equal((ushort)3600, session.SessionDurationSeconds);
     }
@@ -273,7 +273,7 @@ public sealed class F1UdpPacketParserTests
         writer.Write((sbyte)20);
         writer.Write((byte)57);
         writer.Write((ushort)7000);
-        writer.Write((byte)10);
+        writer.Write((byte)15); // session type: race, native deltas trusted
         writer.Write((sbyte)5);
         writer.Write((byte)0);
         writer.Write((ushort)1800); // sessionTimeLeft
