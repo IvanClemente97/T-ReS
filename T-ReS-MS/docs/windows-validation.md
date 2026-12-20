@@ -58,3 +58,29 @@ hueco máximo, seguidas de una fase de datos fallidos, silencio y
 recuperación sin reiniciar. Detalle, métricas y límites en
 [synthetic-telemetry-tests.md](synthetic-telemetry-tests.md). Estas pruebas
 no sustituyen la revalidación en sesión real del issue #4.
+
+## Actualización sobre una versión anterior
+
+Instalar una versión nueva pisa la anterior en el sitio, sin desinstalar
+antes y sin duplicar la entrada en Aplicaciones de Windows ni los accesos
+directos: el instalador conserva siempre el mismo `AppId` y la misma carpeta
+por defecto (`%LOCALAPPDATA%\Programs\T-ReS Multi-Sim`), reutiliza la carpeta,
+el grupo del menú Inicio y las opciones elegidas en la instalación previa, y
+antes de copiar los archivos nuevos vacía la carpeta del programa para que no
+queden ejecutables ni bibliotecas obsoletas de la versión anterior mezclados
+con la nueva. Si T-ReS MS está abierto durante la actualización, el
+instalador lo cierra limpiamente mediante el Restart Manager de Windows en
+vez de fallar por archivos en uso, y al terminar ofrece iniciar la versión
+nueva.
+
+Los datos del usuario no se tocan al actualizar: `settings.json` y los
+circuitos de `tracks\` viven en `%LOCALAPPDATA%\T-ReS-MS`, fuera de la
+carpeta del programa, así que la configuración y las calibraciones se
+conservan entre versiones. Nada propio del usuario debe guardarse dentro de
+la carpeta del programa, porque esa sí se vacía en cada actualización.
+
+Pendiente de validar en un PC real: instalar dos versiones seguidas (la
+segunda con la aplicación abierta) y comprobar que queda una sola entrada en
+Aplicaciones, que la configuración y los circuitos siguen ahí y que la
+versión nueva arranca. El CI solo compila el instalador con ISCC, lo que
+valida la sintaxis del script, no el comportamiento de la actualización.
