@@ -88,6 +88,26 @@ public static class F1SnapshotMapper
         IReadOnlyList<TimeSpan>? playerLapHistory,
         F1CarSetupsPacket? carSetups,
         DateTimeOffset sourceTimestamp,
+        out SessionSnapshot? snapshot) =>
+        TryCreateSnapshot(session, participants, lapData, fastestLap, motion,
+            bestLapMillisecondsByCar, carTelemetry, carStatus, historyByCar,
+            playerLapHistory, carSetups, null, sourceTimestamp, out snapshot);
+
+    /// <summary>Full mapping including Car Damage (tyre wear).</summary>
+    public static bool TryCreateSnapshot(
+        F1SessionPacket session,
+        F1ParticipantsPacket participants,
+        F1LapDataPacket lapData,
+        F1FastestLapEventPacket? fastestLap,
+        F1MotionPacket? motion,
+        IReadOnlyDictionary<byte, uint>? bestLapMillisecondsByCar,
+        F1CarTelemetryPacket? carTelemetry,
+        F1CarStatusPacket? carStatus,
+        IReadOnlyDictionary<byte, F1SessionHistoryPacket>? historyByCar,
+        IReadOnlyList<TimeSpan>? playerLapHistory,
+        F1CarSetupsPacket? carSetups,
+        F1CarDamagePacket? carDamage,
+        DateTimeOffset sourceTimestamp,
         out SessionSnapshot? snapshot)
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -120,6 +140,8 @@ public static class F1SnapshotMapper
             ? carTelemetry.Cars : null;
         var statusCars = carStatus is not null && Matches(carStatus.Header)
             ? carStatus.Cars : null;
+        var damageCars = carDamage is not null && Matches(carDamage.Header)
+            ? carDamage.Cars : null;
 
         // In practice/qualifying the game sends LapData deltas as the
         // 65535/255 sentinel (no race leader exists yet), so both columns
@@ -131,7 +153,8 @@ public static class F1SnapshotMapper
         var phase = MapSessionPhase(session.SessionType, header.PacketFormat);
         uint? BestLapOf(byte carIndex) =>
             bestLapMillisecondsByCar is not null &&
-            bestLapMillisecondsByCar.TryGetValue(carIndex, out var best) && best > 0
+            bestLapMillisecondsByCar.TryGetValue(carIndex, out var best) &&
+            best is >= 20_000 and <= 600_000
                 ? best
                 : null;
         var bestByPosition = activeParticipants
@@ -161,11 +184,19 @@ public static class F1SnapshotMapper
             // Both deltas are native in LapData: to the race leader and to the
             // car in front. The leader has no car ahead, so its interval stays
             // empty instead of showing a misleading 0.000.
-            GapMeasurement? leaderGap = lap.DeltaToLeaderMilliseconds is int delta && delta >= 0
+            // Native deltas are only meaningful in a race. In practice and
+            // qualifying the game sends 0 or garbage minutes parts there
+            // (seen live: +0.000 for the whole field and +15163 s for two
+            // cars), so those phases derive gaps from best laps below and
+            // never trust the native fields.
+            var racePhase = phase == SessionPhase.Race;
+            GapMeasurement? leaderGap = racePhase &&
+                    lap.DeltaToLeaderMilliseconds is int delta && delta is >= 0 and <= 600_000
                 ? new GapMeasurement(delta / 1000.0, GapKind.TimeToLeader, GapUnit.Seconds)
                 : null;
-            GapMeasurement? intervalGap = lap.CarPosition > 1 &&
-                    lap.DeltaToCarAheadMilliseconds is int deltaAhead && deltaAhead >= 0
+            GapMeasurement? intervalGap = racePhase && lap.CarPosition > 1 &&
+                    lap.DeltaToCarAheadMilliseconds is int deltaAhead &&
+                    deltaAhead is >= 0 and <= 600_000
                 ? new GapMeasurement(deltaAhead / 1000.0, GapKind.TimeToCarAhead, GapUnit.Seconds)
                 : null;
 
@@ -175,7 +206,7 @@ public static class F1SnapshotMapper
                 lap.CarPosition >= 1 && lap.CarPosition <= bestByPosition.Length)
             {
                 if (leaderGap is null && bestByPosition[0] is uint leaderBestMs &&
-                    bestLapMs >= leaderBestMs)
+                    bestLapMs >= leaderBestMs && bestLapMs - leaderBestMs <= 120_000)
                 {
                     leaderGap = new GapMeasurement(
                         (bestLapMs - leaderBestMs) / 1000.0, GapKind.TimeToLeader, GapUnit.Seconds);
@@ -183,7 +214,7 @@ public static class F1SnapshotMapper
 
                 if (intervalGap is null && lap.CarPosition > 1 &&
                     bestByPosition[lap.CarPosition - 2] is uint aheadBestMs &&
-                    bestLapMs >= aheadBestMs)
+                    bestLapMs >= aheadBestMs && bestLapMs - aheadBestMs <= 120_000)
                 {
                     intervalGap = new GapMeasurement(
                         (bestLapMs - aheadBestMs) / 1000.0, GapKind.TimeToCarAhead, GapUnit.Seconds);
@@ -221,6 +252,10 @@ public static class F1SnapshotMapper
                 ? telemetryCars[participant.Index] : null;
             var status = statusCars is not null && participant.Index < statusCars.Count
                 ? statusCars[participant.Index] : null;
+            var damage = damageCars is not null && participant.Index < damageCars.Count
+                ? damageCars[participant.Index] : null;
+            var carMotionData = motion is not null && participant.Index < motion.Cars.Count
+                ? motion.Cars[participant.Index] : null;
             F1LapHistoryEntry? lastCompleted = null;
             if (historyByCar is not null &&
                 historyByCar.TryGetValue(participant.Index, out var history) &&
@@ -304,7 +339,15 @@ public static class F1SnapshotMapper
                 PitStops = lap.NumPitStops,
                 FuelInTankKg = FiniteOrNull(status?.FuelInTank),
                 FuelRemainingLaps = FiniteOrNull(status?.FuelRemainingLaps),
-                FrontBrakeBiasPercent = status is { FrontBrakeBias: > 0 } ? status.FrontBrakeBias : null
+                FrontBrakeBiasPercent = status is { FrontBrakeBias: > 0 } ? status.FrontBrakeBias : null,
+                Steering = telemetry is null ? null : telemetry.Steering,
+                GForceLateral = SignedFiniteOrNull(carMotionData?.GForceLateral),
+                GForceLongitudinal = SignedFiniteOrNull(carMotionData?.GForceLongitudinal),
+                GForceVertical = SignedFiniteOrNull(carMotionData?.GForceVertical),
+                TyreSurfaceTempsC = TempsOrNull(telemetry?.TyreSurfaceTempsC),
+                TyreInnerTempsC = TempsOrNull(telemetry?.TyreInnerTempsC),
+                BrakeTempsC = TempsOrNull(telemetry?.BrakeTempsC),
+                TyreWearPercent = WearOrNull(damage)
             });
         }
 
@@ -319,9 +362,48 @@ public static class F1SnapshotMapper
             SessionElapsed = elapsed,
             PlayerLapHistory = playerLapHistory ?? Array.Empty<TimeSpan>(),
             PlayerSetup = PlayerSetupOf(carSetups, header),
-            SessionDetail = SessionDetailName(session.SessionType, header.PacketFormat)
+            SessionDetail = SessionDetailName(session.SessionType, header.PacketFormat),
+            TrackLengthMeters = session.TrackLengthMeters,
+            WeatherLabel = WeatherName(session.Weather),
+            TrackTemperatureC = session.TrackTemperature,
+            AirTemperatureC = session.AirTemperature,
+            FlagLabel = FlagName(session)
         };
         return true;
+    }
+
+    private static string? WeatherName(byte weather) => weather switch
+    {
+        0 => "Despejado",
+        1 => "Nubes ligeras",
+        2 => "Cubierto",
+        3 => "Lluvia ligera",
+        4 => "Lluvia fuerte",
+        5 => "Tormenta",
+        _ => null
+    };
+
+    private static string? FlagName(F1SessionPacket session)
+    {
+        if (session.SafetyCarStatus is byte safetyCar && safetyCar != 0)
+        {
+            return safetyCar switch
+            {
+                1 => "Safety car",
+                2 => "Safety car virtual",
+                3 => "Vuelta de formación",
+                _ => null
+            };
+        }
+
+        return session.MarshalFlag switch
+        {
+            1 => "Bandera verde",
+            2 => "Bandera azul",
+            3 => "Bandera amarilla",
+            4 => "Bandera roja",
+            _ => null
+        };
     }
 
     private static TimeSpan? MinSector(TimeSpan? current, int? candidateMilliseconds)
@@ -334,6 +416,43 @@ public static class F1SnapshotMapper
 
     private static double? FiniteOrNull(float? value) =>
         value is float number && float.IsFinite(number) && number >= 0 ? number : null;
+
+    private static double? SignedFiniteOrNull(float? value) =>
+        value is float number && float.IsFinite(number) && Math.Abs(number) <= 20 ? number : null;
+
+    // Temperatures arrive in wire order RL, RR, FL, FR; domain is FL, FR,
+    // RL, RR. An all-zero set means "not reported" (inactive car).
+    private static IReadOnlyList<double>? TempsOrNull(IReadOnlyList<int>? temps)
+    {
+        if (temps is null || temps.Count != 4)
+            return null;
+        var any = false;
+        foreach (var value in temps)
+        {
+            if (value < 0 || value > 1500)
+                return null;
+            any |= value > 0;
+        }
+
+        return any
+            ? new double[] { temps[2], temps[3], temps[0], temps[1] }
+            : null;
+    }
+
+    private static IReadOnlyList<double>? WearOrNull(F1CarDamageData? damage)
+    {
+        if (damage is null || damage.TyreWearPercent.Count != 4)
+            return null;
+        var wear = damage.TyreWearPercent;
+        foreach (var value in wear)
+        {
+            if (!float.IsFinite(value) || value < 0 || value > 100)
+                return null;
+        }
+
+        // Wire order RL, RR, FL, FR -> domain FL, FR, RL, RR.
+        return new double[] { wear[2], wear[3], wear[0], wear[1] };
+    }
 
     // Only the player's setup is exposed: the game blanks other players'
     // setups in multiplayer, so rival values are not reliable truth. A

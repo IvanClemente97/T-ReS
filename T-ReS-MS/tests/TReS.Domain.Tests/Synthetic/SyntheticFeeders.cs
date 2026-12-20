@@ -137,11 +137,13 @@ public sealed class F1Feeder : SyntheticFeeder
                     Send(CarStatusPacket());
                     if (tick % 20 == 0)
                         Send(CarSetupsPacket());
+                    if (tick % 10 == 0)
+                        Send(CarDamagePacket());
                     Send(SessionHistoryPacket(tick % 4));
                 }
                 else if (mode == FeederMode.Garbage && tick % 4 == 0)
                 {
-                    SendGarbage(tick / 4 % 14, elapsed);
+                    SendGarbage(tick / 4 % 15, elapsed);
                 }
             }
             catch (SocketException)
@@ -201,8 +203,11 @@ public sealed class F1Feeder : SyntheticFeeder
             case 12:
                 Send(CarStatusPacket(unknownCompound: true)); // visual compound 99
                 break;
-            default:
+            case 13:
                 Send(CarSetupsPacket()[..100]); // truncated Car Setups
+                break;
+            default:
+                Send(CarDamagePacket()[..100]); // truncated Car Damage
                 break;
         }
     }
@@ -423,9 +428,12 @@ public sealed class F1Feeder : SyntheticFeeder
             writer.Write((byte)(i == 0 ? 1 : 0)); // DRS
             writer.Write((byte)90); // rev lights percent
             writer.Write((ushort)0); // rev lights bit value
-            writer.Write(new byte[8]); // brakes temperature[4] uint16
-            writer.Write(new byte[4]); // tyres surface temperature[4]
-            writer.Write(new byte[4]); // tyres inner temperature[4]
+            for (var wheel = 0; wheel < 4; wheel++)
+                writer.Write((ushort)(i < 4 ? 450 : 0)); // brakes temperature uint16
+            for (var wheel = 0; wheel < 4; wheel++)
+                writer.Write((byte)(i < 4 ? 95 : 0)); // tyre surface temperature
+            for (var wheel = 0; wheel < 4; wheel++)
+                writer.Write((byte)(i < 4 ? 100 : 0)); // tyre inner temperature
             if (_format == 2026)
                 writer.Write((byte)110); // engine temperature uint8
             else
@@ -515,6 +523,22 @@ public sealed class F1Feeder : SyntheticFeeder
         }
 
         writer.Write(33f); // next front wing value
+    });
+
+    // Car Damage (PacketId 10): 42 B/car in 2023, 46 B/car from 2024.
+    // Tyre wear percent on the wire is RL, RR, FL, FR.
+    private byte[] CarDamagePacket() => Build(writer =>
+    {
+        WriteHeader(writer, 10, SessionUid);
+        var stride = _format == 2023 ? 42 : 46;
+        for (var i = 0; i < CarSlots; i++)
+        {
+            writer.Write(i < 4 ? 12f : 0f); // RL wear %
+            writer.Write(i < 4 ? 12f : 0f); // RR
+            writer.Write(i < 4 ? 10f : 0f); // FL
+            writer.Write(i < 4 ? 10f : 0f); // FR
+            writer.Write(new byte[stride - 16]); // damage/blisters/engine wear
+        }
     });
 
     private static void WriteFixedString(BinaryWriter writer, string value, int length)

@@ -115,6 +115,30 @@ public sealed record CarTelemetry(
 
     /// <summary>Current front brake bias percent (player car in F1), when reported.</summary>
     public int? FrontBrakeBiasPercent { get; init; }
+
+    /// <summary>Steering input, -1 (full left) to 1 (full right), when reported.</summary>
+    public double? Steering { get; init; }
+
+    /// <summary>Lateral G force, when reported (F1 Motion).</summary>
+    public double? GForceLateral { get; init; }
+
+    /// <summary>Longitudinal G force (negative under braking), when reported.</summary>
+    public double? GForceLongitudinal { get; init; }
+
+    /// <summary>Vertical G force; spikes hint at kerbs/bumps. When reported.</summary>
+    public double? GForceVertical { get; init; }
+
+    /// <summary>Tyre surface temperatures °C in FL, FR, RL, RR order, when reported.</summary>
+    public IReadOnlyList<double>? TyreSurfaceTempsC { get; init; }
+
+    /// <summary>Tyre inner (carcass) temperatures °C in FL, FR, RL, RR order, when reported.</summary>
+    public IReadOnlyList<double>? TyreInnerTempsC { get; init; }
+
+    /// <summary>Brake temperatures °C in FL, FR, RL, RR order, when reported.</summary>
+    public IReadOnlyList<double>? BrakeTempsC { get; init; }
+
+    /// <summary>Tyre wear percent in FL, FR, RL, RR order (F1 Car Damage), when reported.</summary>
+    public IReadOnlyList<double>? TyreWearPercent { get; init; }
 }
 
 /// <summary>
@@ -190,6 +214,18 @@ public sealed record SessionSnapshot(
     /// source only gives the coarse phase.
     /// </summary>
     public string? SessionDetail { get; init; }
+
+    /// <summary>Track length in metres when the source reports it (F1 Session).</summary>
+    public double? TrackLengthMeters { get; init; }
+
+    /// <summary>Weather label when reported (F1 Session). F1 UDP has no wind data.</summary>
+    public string? WeatherLabel { get; init; }
+
+    public int? TrackTemperatureC { get; init; }
+    public int? AirTemperatureC { get; init; }
+
+    /// <summary>Flag/safety-car label when reported, e.g. "Bandera verde", "Safety car".</summary>
+    public string? FlagLabel { get; init; }
 }
 
 public enum AdapterConnectionState

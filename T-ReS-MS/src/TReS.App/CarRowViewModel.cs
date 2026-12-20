@@ -97,6 +97,7 @@ public sealed class EngineerRowViewModel : INotifyPropertyChanged
     private string _position = "—";
     private string _raceNumber = "—";
     private string _driver = "—";
+    private string _driverCode = "—";
     private string _main = "—";
     private string _secondary = "—";
     private string _sector1 = "—";
@@ -104,6 +105,7 @@ public sealed class EngineerRowViewModel : INotifyPropertyChanged
     private string _sector3 = "—";
     private bool _isPlayer;
     private bool _showCutLine;
+    private double _rowHeight = 38;
     private Brush _teamBrush = Brushes.Gray;
     private Brush _sector1Brush = Brushes.Gray;
     private Brush _sector2Brush = Brushes.Gray;
@@ -114,6 +116,7 @@ public sealed class EngineerRowViewModel : INotifyPropertyChanged
     public string Position { get => _position; set => Set(ref _position, value); }
     public string RaceNumber { get => _raceNumber; set => Set(ref _raceNumber, value); }
     public string Driver { get => _driver; set => Set(ref _driver, value); }
+    public string DriverCode { get => _driverCode; set => Set(ref _driverCode, value); }
     public string Main { get => _main; set => Set(ref _main, value); }
     public string Secondary { get => _secondary; set => Set(ref _secondary, value); }
     public string Sector1 { get => _sector1; set => Set(ref _sector1, value); }
@@ -121,6 +124,7 @@ public sealed class EngineerRowViewModel : INotifyPropertyChanged
     public string Sector3 { get => _sector3; set => Set(ref _sector3, value); }
     public bool IsPlayer { get => _isPlayer; set => Set(ref _isPlayer, value); }
     public bool ShowCutLine { get => _showCutLine; set => Set(ref _showCutLine, value); }
+    public double RowHeight { get => _rowHeight; set => Set(ref _rowHeight, value); }
     public Brush TeamBrush { get => _teamBrush; set => Set(ref _teamBrush, value); }
     public Brush Sector1Brush { get => _sector1Brush; set => Set(ref _sector1Brush, value); }
     public Brush Sector2Brush { get => _sector2Brush; set => Set(ref _sector2Brush, value); }

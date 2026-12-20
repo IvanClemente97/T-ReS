@@ -39,6 +39,8 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
     private DateTimeOffset _carTelemetryReceived;
     private F1CarStatusPacket? _carStatus;
     private F1CarSetupsPacket? _carSetups;
+    private F1CarDamagePacket? _carDamage;
+    private DateTimeOffset _carDamageReceived;
     private DateTimeOffset _carStatusReceived;
     private readonly Dictionary<byte, F1SessionHistoryPacket> _historyByCar = new();
     private readonly List<TimeSpan> _playerLapHistory = new();
@@ -262,6 +264,10 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
                 _carTelemetry = carTelemetry;
                 _carTelemetryReceived = now;
                 break;
+            case F1CarDamagePacket carDamage:
+                _carDamage = carDamage;
+                _carDamageReceived = now;
+                break;
             case F1CarStatusPacket carStatus:
                 _carStatus = carStatus;
                 _carStatusReceived = now;
@@ -308,7 +314,7 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
             if (_diagnostics.TrackId is sbyte trackId)
                 builder.Append(CultureInfo.InvariantCulture, $" · circuito id {trackId}");
             builder.Append(" · paquetes:");
-            foreach (var id in new byte[] { 0, 1, 2, 4, 5, 6, 7, 11 })
+            foreach (var id in new byte[] { 0, 1, 2, 4, 5, 6, 7, 10, 11 })
             {
                 var received = _diagnostics.Received.GetValueOrDefault(id);
                 var rejected = _diagnostics.Rejected.GetValueOrDefault(id);
@@ -321,6 +327,7 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
                     5 => "CarSetups",
                     6 => "CarTelemetry",
                     7 => "CarStatus",
+                    10 => "CarDamage",
                     _ => "History"
                 };
                 builder.Append(CultureInfo.InvariantCulture, $" {name} {received}");
@@ -408,6 +415,8 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
         _carStatus = null;
         _carStatusReceived = default;
         _carSetups = null;
+        _carDamage = null;
+        _carDamageReceived = default;
         _historyByCar.Clear();
         _playerLapHistory.Clear();
         _playerHistoryIndex = null;
@@ -443,9 +452,13 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
             ? _carTelemetry : null;
         var carStatus = _carStatus is not null && now - _carStatusReceived <= _maximumAge
             ? _carStatus : null;
+        // Wear changes slowly; a few seconds of age is still truthful.
+        var carDamage = _carDamage is not null &&
+                        now - _carDamageReceived <= TimeSpan.FromSeconds(5)
+            ? _carDamage : null;
         if (!F1SnapshotMapper.TryCreateSnapshot(session, participants, lapData, fastestLap, motion,
                 _bestLapMillisecondsByCar, carTelemetry, carStatus, _historyByCar,
-                _playerLapHistory.ToArray(), _carSetups, now, out var snapshot) ||
+                _playerLapHistory.ToArray(), _carSetups, carDamage, now, out var snapshot) ||
             snapshot is null)
             return;
 

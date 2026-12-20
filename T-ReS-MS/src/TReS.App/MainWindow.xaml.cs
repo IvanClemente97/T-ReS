@@ -523,7 +523,10 @@ public partial class MainWindow : Window
         if (player?.CompletedLaps is not int completed)
             return "VUELTA —";
         var current = completed + 1;
-        if (snapshot.TotalLaps is int total && total > 0)
+        // Total laps only means something in a race; in practice the game
+        // reports a lap count that produced nonsense like "VUELTA 7/7".
+        if (snapshot.Phase == SessionPhase.Race &&
+            snapshot.TotalLaps is int total && total > 0)
             return $"VUELTA {Math.Min(current, total)}/{total}";
         return $"VUELTA {current}";
     }
@@ -859,13 +862,15 @@ public partial class MainWindow : Window
         if (gap is null)
             return "—";
 
+        // Invariant culture: gaps always with a decimal point (+1.139),
+        // consistent with lap times, whatever the Windows locale is.
         return gap.Unit switch
         {
-            GapUnit.Seconds => $"+{gap.Value:0.000}",
-            GapUnit.Laps => $"+{gap.Value:0.##}v",
-            GapUnit.Meters => $"+{gap.Value:0}m",
-            GapUnit.Kilometers => $"+{gap.Value:0.000}km",
-            GapUnit.TrackProgress => $"+{gap.Value:P1}",
+            GapUnit.Seconds => "+" + gap.Value.ToString("0.000", CultureInfo.InvariantCulture),
+            GapUnit.Laps => "+" + gap.Value.ToString("0.##", CultureInfo.InvariantCulture) + "v",
+            GapUnit.Meters => "+" + gap.Value.ToString("0", CultureInfo.InvariantCulture) + "m",
+            GapUnit.Kilometers => "+" + gap.Value.ToString("0.000", CultureInfo.InvariantCulture) + "km",
+            GapUnit.TrackProgress => "+" + gap.Value.ToString("P1", CultureInfo.InvariantCulture),
             _ => "—"
         };
     }
@@ -924,15 +929,13 @@ public partial class MainWindow : Window
             {
                 AdapterConnectionState.Faulted => "error",
                 _ when live => "en vivo",
-                AdapterConnectionState.Connected => "esperando",
-                AdapterConnectionState.Connecting => "buscando",
-                _ => "no activo"
+                AdapterConnectionState.Connected or AdapterConnectionState.Connecting => "esperando",
+                _ => "esperando"
             };
             row.DotBrush = item.State switch
             {
                 AdapterConnectionState.Faulted => ErrorBrush,
                 _ when live => ConnectedBrush,
-                AdapterConnectionState.Connected or AdapterConnectionState.Connecting => WaitingBrush,
                 _ => GreyBrush
             };
             row.Traffic = FormatTraffic(item);

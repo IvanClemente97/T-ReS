@@ -30,6 +30,14 @@ telemetría retenida (ESC / fin de sesión) para revisar datos.
 
 El mapa con posiciones exactas sigue en la pestaña MAPA; el ingeniero no
 toca el mapa a 60 Hz. El texto del ingeniero se refresca como máximo a 4 Hz.
+El centro incluye el **mini-mapa** con el trazado aprendido coloreado por
+sector (verde fuerte, ámbar débil), rivales como puntos y tú marcado TÚ en
+tu progreso real de vuelta; sin trazado aprendido dice «aprendiendo
+circuito» en vez de inventar una forma. Las barras de delta son divergentes
+contra los sectores del coche de la pole: verde a la izquierda si ganas ese
+sector, rojo a la derecha si lo pierdes. En la barra de pestañas se ve la
+sesión, la bandera y la meteo que da F1 (clima y temperaturas de pista y
+aire; la UDP de F1 **no da viento**, así que no se muestra inventado).
 
 ## Setup del coche (F1)
 
@@ -49,16 +57,62 @@ sectores salen «—», nunca estimados.
 ## Recomendaciones: el ingeniero recomienda, tú aplicas
 
 Las recomendaciones son reglas deterministas sobre datos reales, cada una
-con su motivo numérico y confianza. Ejemplos: sector débil con delta y
-posición en el sector («prueba +1 de alerón delantero y compara; tú aplicas
-el ajuste en boxes»), vuelta teórica mejor que tu mejor vuelta, fuera o en
-riesgo del corte, gap a tiro de DRS, defensa, ventana de parada por edad de
-neumático, combustible justo, degradación de ritmo, presiones fuera del
-rango típico y efecto medido de tu último cambio de setup (se detecta
-comparando el setup entre salidas y se contrasta con tus mejores sectores).
+con su motivo numérico, confianza, qué comparar y cuándo revertir. Se
+muestra **una recomendación principal y 2-3 alternativas ordenadas** por
+evidencia, en parámetros distintos: método de ingeniero real, **un cambio
+cada vez**. El parámetro recomendado se marca en el panel de setup. Con
+**Lo pruebo** registras la referencia actual (sectores, punta,
+temperaturas) para que el ingeniero juzgue el ajuste cuando lo apliques en
+boxes; con **Descartar** ocultas esa recomendación hasta que cambie la
+situación; **REGISTRAR CAMBIO** marca la misma referencia a mano. El
+historial de cambios de la sesión lleva veredicto cuando un sector, la
+punta o una temperatura se mueven lo bastante para juzgar («mantén» /
+«revierte»); si no, «sin veredicto aún». No hay botón «Aplicar ajuste»:
+la telemetría UDP es solo lectura y el ajuste lo aplicas tú en boxes.
+
+### Perfil del circuito y señales (sin hardcodear circuitos)
+
+El ingeniero graba tu traza (velocidad, pedales, dirección, DRS, fuerzas G
+de Motion, temperaturas de neumático/freno y desgaste de Car Damage,
+PacketId 10) diezmada a unos 20 Hz con memoria acotada, también con el
+ingeniero apagado, y de ahí infiere el **perfil del circuito**: rectas y
+baja carga, stop&go (tracción y frenada), alta carga aerodinámica, fluido
+rápido o equilibrado, con los números que lo justifican (punta, % a fondo,
+% frenando, curvas lentas/medias/rápidas por vuelta desde los mínimos de
+velocidad, G lateral medio). Sin una vuelta completa dice «perfil
+aprendiendo» y las recomendaciones bajan de confianza. El mismo perfil
+vale para cualquier circuito que conduzcas; no hay lista de circuitos.
+
+Señales derivadas: punta con/sin DRS, tiempo a fondo y frenando,
+acelerador parcial en curva lenta (tracción), frenadas fuertes, proxy de
+bloqueo (freno a fondo a baja velocidad con la velocidad colapsando; es un
+proxy, no mide velocidad de rueda), correcciones de dirección, impactos
+verticales (proxy de pianos/baches), temperaturas por eje y desgaste por
+eje. Donde la fuente no da el dato, la señal es nula y su regla no dispara.
+
+### Catálogo de ajustes
+
+Cada familia del setup tiene regla según señales + perfil + setup actual +
+síntoma: alerón delantero y trasero (equilibrio/drag según perfil),
+diferencial con gas (tracción) y sin gas (rotación al entrar), caída y
+convergencia (temperaturas/estabilidad/drag), suspensión y barras
+estabilizadoras (equilibrio, pianos, tracción), alturas (pianos/drag),
+presión y reparto de freno y freno motor (bloqueos, temperaturas de
+freno), presiones por eje (temperaturas/desgaste) y combustible en
+clasificación. El sector débil se interpreta con el perfil: en rectas
+manda quitar drag (alerón trasero), en stop&go la tracción (diferencial),
+en alta carga el apoyo delantero. Antes la regla solo conocía «+1 alerón
+delantero» porque no tenía ni perfil ni señales; eso está corregido.
+
+Como la telemetría no siempre distingue subviraje de sobreviraje, hay
+botones de síntoma (**Subvira / Sobrevira / Patina al salir / Bloqueo al
+frenar**) que afinan la recomendación con tu palabra, como haría un
+ingeniero de verdad. El síntoma se reinicia al cambiar de sesión.
+
 Sin datos suficientes dice «sin recomendación: faltan vueltas de
-referencia», sin consejos genéricos. No conoce la geometría de las curvas:
-el consejo de sector es condicional («prueba y compara»), no una verdad.
+referencia», sin consejos genéricos. Los proxies van etiquetados como
+proxy y con confianza media/baja; ningún consejo se presenta como verdad
+sin el número que lo sostiene.
 
 En otros simuladores (LMU/ACC/AC1/EVO) el ingeniero muestra el diseño de la
 sesión con los datos que dé la fuente: setup «—» si no lo envía y

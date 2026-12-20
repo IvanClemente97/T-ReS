@@ -40,6 +40,12 @@ public sealed record F1SessionPacket(
 
     /// <summary>m_sessionDuration, seconds; null when constructed without it.</summary>
     public ushort? SessionDurationSeconds { get; init; }
+
+    /// <summary>Highest marshal-zone flag (1 green, 2 blue, 3 yellow, 4 red); null when unread.</summary>
+    public sbyte? MarshalFlag { get; init; }
+
+    /// <summary>m_safetyCarStatus: 0 none, 1 full SC, 2 virtual SC, 3 formation lap.</summary>
+    public byte? SafetyCarStatus { get; init; }
 }
 
 public sealed record F1Color(byte Red, byte Green, byte Blue)
@@ -103,7 +109,13 @@ public sealed record F1CarMotion(
     byte Index,
     float WorldPositionX,
     float WorldPositionY,
-    float WorldPositionZ);
+    float WorldPositionZ)
+{
+    /// <summary>G forces in G. Format 2026 sends them quantised int16 (divide by 1000).</summary>
+    public float? GForceLateral { get; init; }
+    public float? GForceLongitudinal { get; init; }
+    public float? GForceVertical { get; init; }
+}
 
 public sealed record F1MotionPacket(
     F1PacketHeader Header,
@@ -144,7 +156,23 @@ public sealed record F1CarTelemetryData(
     float Brake,
     sbyte Gear,
     byte Drs,
-    IReadOnlyList<float> TyrePressuresPsi);
+    IReadOnlyList<float> TyrePressuresPsi)
+{
+    /// <summary>m_steer, -1..1.</summary>
+    public float Steering { get; init; }
+
+    /// <summary>Temperatures °C in wire wheel order RL, RR, FL, FR.</summary>
+    public IReadOnlyList<int> BrakeTempsC { get; init; } = Array.Empty<int>();
+    public IReadOnlyList<int> TyreSurfaceTempsC { get; init; } = Array.Empty<int>();
+    public IReadOnlyList<int> TyreInnerTempsC { get; init; } = Array.Empty<int>();
+}
+
+/// <summary>One CarDamageData entry: only tyre wear is consumed. Wire order RL, RR, FL, FR.</summary>
+public sealed record F1CarDamageData(byte Index, IReadOnlyList<float> TyreWearPercent);
+
+public sealed record F1CarDamagePacket(
+    F1PacketHeader Header,
+    IReadOnlyList<F1CarDamageData> Cars) : F1Packet(Header);
 
 public sealed record F1CarTelemetryPacket(
     F1PacketHeader Header,
@@ -261,6 +289,7 @@ public static class F1UdpPacketParser
                 5 => ReadCarSetups(reader, header),
                 6 => ReadCarTelemetry(reader, header),
                 7 => ReadCarStatus(reader, header),
+                10 => ReadCarDamage(reader, header),
                 11 => ReadSessionHistory(reader, header),
                 _ => null
             };
@@ -311,6 +340,11 @@ public static class F1UdpPacketParser
             // trailer. 2023: 1111 B, 2024/2025: 1133 B, 2026: 1233 B
             // (24 cars).
             5 => 29 + cars * (packetFormat == 2023 ? 49 : 50) + 4,
+            // Car Damage: 46 B/car from 2024 (tyre blisters added),
+            // 42 B/car in 2023. 2023: 953 B, 2024/2025: 1041 B,
+            // 2026: 1133 B (24 cars). Tyre wear is the first field in
+            // every format, so only the stride changes.
+            10 => 29 + cars * (packetFormat == 2023 ? 42 : 46),
             11 => 1460,
             _ => null
         };
@@ -344,10 +378,30 @@ public static class F1UdpPacketParser
             var x = reader.ReadSingle();
             var y = reader.ReadSingle();
             var z = reader.ReadSingle();
-            var skipped = reader.ReadBytes(stride - 12);
-            if (skipped.Length != stride - 12)
-                throw new EndOfStreamException("F1 motion packet is truncated.");
-            cars.Add(new F1CarMotion(index, x, y, z));
+            SkipExact(reader, 12); // World velocity XYZ
+            SkipExact(reader, 12); // Forward/right direction int16 x6
+            float gLateral, gLongitudinal, gVertical;
+            if (header.PacketFormat == 2026)
+            {
+                // Quantised int16: divide by 1000 to get G.
+                gLateral = reader.ReadInt16() / 1000f;
+                gLongitudinal = reader.ReadInt16() / 1000f;
+                gVertical = reader.ReadInt16() / 1000f;
+            }
+            else
+            {
+                gLateral = reader.ReadSingle();
+                gLongitudinal = reader.ReadSingle();
+                gVertical = reader.ReadSingle();
+            }
+
+            SkipExact(reader, stride - 12 - 12 - 12 - (header.PacketFormat == 2026 ? 6 : 12));
+            cars.Add(new F1CarMotion(index, x, y, z)
+            {
+                GForceLateral = float.IsFinite(gLateral) ? gLateral : null,
+                GForceLongitudinal = float.IsFinite(gLongitudinal) ? gLongitudinal : null,
+                GForceVertical = float.IsFinite(gVertical) ? gVertical : null
+            });
         }
 
         return new F1MotionPacket(header, cars);
@@ -456,7 +510,7 @@ public static class F1UdpPacketParser
         {
             var speed = reader.ReadUInt16();
             var throttle = reader.ReadSingle();
-            _ = reader.ReadSingle(); // Steering
+            var steering = reader.ReadSingle();
             var brake = reader.ReadSingle();
             _ = reader.ReadByte();   // Clutch
             var gear = reader.ReadSByte();
@@ -464,7 +518,15 @@ public static class F1UdpPacketParser
             var drs = reader.ReadByte();
             _ = reader.ReadByte();   // Rev lights percent
             _ = reader.ReadUInt16(); // Rev lights bit value
-            SkipExact(reader, 8 + 4 + 4); // Brakes temp[4] u16, tyre surface[4], tyre inner[4]
+            var brakeTemps = new int[4];
+            for (var wheel = 0; wheel < 4; wheel++)
+                brakeTemps[wheel] = reader.ReadUInt16();
+            var surfaceTemps = new int[4];
+            for (var wheel = 0; wheel < 4; wheel++)
+                surfaceTemps[wheel] = reader.ReadByte();
+            var innerTemps = new int[4];
+            for (var wheel = 0; wheel < 4; wheel++)
+                innerTemps[wheel] = reader.ReadByte();
             if (header.PacketFormat == 2026)
                 _ = reader.ReadByte();   // Engine temperature (uint8 in 2026)
             else
@@ -473,7 +535,13 @@ public static class F1UdpPacketParser
             for (var wheel = 0; wheel < 4; wheel++)
                 pressures[wheel] = reader.ReadSingle(); // PSI, wire order RL, RR, FL, FR
             SkipExact(reader, 4); // Surface type[4]
-            cars.Add(new F1CarTelemetryData(index, speed, throttle, brake, gear, drs, pressures));
+            cars.Add(new F1CarTelemetryData(index, speed, throttle, brake, gear, drs, pressures)
+            {
+                Steering = float.IsFinite(steering) ? Math.Clamp(steering, -1f, 1f) : 0f,
+                BrakeTempsC = brakeTemps,
+                TyreSurfaceTempsC = surfaceTemps,
+                TyreInnerTempsC = innerTemps
+            });
         }
 
         SkipExact(reader, 3); // MFD panel indices + suggested gear
@@ -515,6 +583,26 @@ public static class F1UdpPacketParser
         return new F1CarStatusPacket(header, cars);
     }
 
+    // Car Damage (PacketId 10): m_tyresWear[4] float percent is the first
+    // field of each car in every format; the rest (damage, blisters from
+    // 2024, engine wear) is skipped by stride. Stride 42 B/car in 2023,
+    // 46 B/car from 2024.
+    private static F1CarDamagePacket ReadCarDamage(BinaryReader reader, F1PacketHeader header)
+    {
+        var stride = header.PacketFormat == 2023 ? 42 : 46;
+        var cars = new List<F1CarDamageData>(header.MaximumCars);
+        for (byte index = 0; index < header.MaximumCars; index++)
+        {
+            var wear = new float[4];
+            for (var wheel = 0; wheel < 4; wheel++)
+                wear[wheel] = reader.ReadSingle(); // percent, wire order RL, RR, FL, FR
+            SkipExact(reader, stride - 16);
+            cars.Add(new F1CarDamageData(index, wear));
+        }
+
+        return new F1CarDamagePacket(header, cars);
+    }
+
     private static void SkipExact(BinaryReader reader, int count)
     {
         var skipped = reader.ReadBytes(count);
@@ -552,11 +640,41 @@ public static class F1UdpPacketParser
         // the tail of the Session packet differs per format.
         var sessionTimeLeft = reader.ReadUInt16();
         var sessionDuration = reader.ReadUInt16();
+        // Marshal zones + safety car status sit at the same offset in every
+        // format 2023-2026: pit speed limit, paused, spectating, spectator
+        // index, SLI pro, zone count, then 21 zones of (float start,
+        // int8 flag), then m_safetyCarStatus. Reading them is best-effort:
+        // a short tail leaves flag unknown instead of rejecting the packet.
+        sbyte? marshalFlag = null;
+        byte? safetyCarStatus = null;
+        try
+        {
+            SkipExact(reader, 5);
+            var zoneCount = reader.ReadByte();
+            sbyte highest = 0;
+            for (var zone = 0; zone < 21; zone++)
+            {
+                _ = reader.ReadSingle();
+                var flag = reader.ReadSByte();
+                if (zone < zoneCount && flag > highest)
+                    highest = flag;
+            }
+
+            marshalFlag = highest;
+            safetyCarStatus = reader.ReadByte();
+        }
+        catch (EndOfStreamException)
+        {
+            // Flag/meteo detail only; the session itself is already read.
+        }
+
         return new F1SessionPacket(header, weather, trackTemperature, airTemperature,
             totalLaps, trackLength, sessionType, trackId, formula)
         {
             SessionTimeLeftSeconds = sessionTimeLeft,
-            SessionDurationSeconds = sessionDuration
+            SessionDurationSeconds = sessionDuration,
+            MarshalFlag = marshalFlag,
+            SafetyCarStatus = safetyCarStatus
         };
     }
 
@@ -724,7 +842,11 @@ public static class F1UdpPacketParser
         // 65-second gap, so it becomes null and the UI shows an em dash.
         if (milliseconds == ushort.MaxValue || minutes == byte.MaxValue)
             return null;
-        return checked((minutes * 60_000) + milliseconds);
+        var total = (minutes * 60_000) + milliseconds;
+        // A delta beyond ten minutes is not a delta: in practice sessions
+        // the game fills these fields with garbage minutes parts (seen
+        // live as +15163 s), which must read as "no data", not a gap.
+        return total <= 600_000 ? total : null;
     }
 
     private static int? CombineLegacyDelta(ushort milliseconds) =>

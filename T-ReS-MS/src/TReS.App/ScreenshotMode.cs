@@ -93,7 +93,7 @@ public partial class MainWindow
             ("LMU", "Le Mans Ultimate", "Conectado / escuchando", "esperando", WaitingBrush),
             ("ACC", "Assetto Corsa Competizione", "Conectado / escuchando", "esperando", WaitingBrush),
             ("F1", "F1 (datos de ejemplo)", "En vivo", "en vivo", ConnectedBrush),
-            ("AC1", "Assetto Corsa (puente JSON)", "Desconectado", "no activo", GreyBrush),
+            ("AC1", "Assetto Corsa (puente JSON)", "Desconectado", "esperando", GreyBrush),
             ("EVO", "Assetto Corsa EVO", "Conectado / escuchando", "esperando", WaitingBrush)
         };
         foreach (var item in demo)
@@ -280,6 +280,10 @@ public partial class MainWindow
             TotalLaps = 57,
             SessionElapsed = TimeSpan.FromMinutes(38) + TimeSpan.FromSeconds(24),
             SessionTimeRemaining = TimeSpan.FromMinutes(52) + TimeSpan.FromSeconds(10),
+            WeatherLabel = "Despejado",
+            TrackTemperatureC = 31,
+            AirTemperatureC = 24,
+            FlagLabel = "Bandera verde",
             PlayerLapHistory = new[]
             {
                 TimeSpan.FromSeconds(81.240),

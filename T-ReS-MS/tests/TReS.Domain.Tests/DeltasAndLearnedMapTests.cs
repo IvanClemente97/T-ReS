@@ -27,7 +27,9 @@ public sealed class DeltasAndLearnedMapTests
     [Fact]
     public void F1_mapper_publishes_both_native_deltas_and_motion_xy()
     {
-        var session = new F1SessionPacket(Header(1), 0, 30, 20, 57, 7000, 10, 26, 0);
+        // Session type 15 = race (2024+ appendix); native deltas are only
+        // trusted in a race.
+        var session = new F1SessionPacket(Header(1), 0, 30, 20, 57, 7000, 15, 26, 0);
         var participants = new F1ParticipantsPacket(Header(4), 2,
             new[] { Participant(0, "Leader"), Participant(1, "Chaser") });
         var lapData = new F1LapDataPacket(Header(2),
