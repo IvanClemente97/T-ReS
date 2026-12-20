@@ -204,6 +204,8 @@ public sealed class TrackOutlineRecorder
 /// </summary>
 public static class LearnedTrackOutlineStore
 {
+    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+
     public static TrackDefinition ToDefinition(TrackIdentity identity, IReadOnlyList<TrackCoordinate> points)
     {
         ArgumentNullException.ThrowIfNull(identity);
@@ -275,7 +277,7 @@ public static class LearnedTrackOutlineStore
             }
         };
 
-        var json = JsonSerializer.Serialize(document, new JsonSerializerOptions { WriteIndented = true });
+        var json = JsonSerializer.Serialize(document, JsonOptions);
         var temporaryPath = path + ".tmp";
         File.WriteAllText(temporaryPath, json, Encoding.UTF8);
         File.Move(temporaryPath, path, overwrite: true);

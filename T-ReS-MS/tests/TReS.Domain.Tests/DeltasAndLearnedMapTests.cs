@@ -81,9 +81,9 @@ public sealed class DeltasAndLearnedMapTests
     [Theory]
     [InlineData(2025, 22)]
     [InlineData(2026, 24)]
-    public void F1_motion_packet_parses_world_positions_for_all_slots(ushort format, int maxCars)
+    public void F1_motion_packet_parses_world_positions_for_all_slots(int format, int maxCars)
     {
-        var packet = BuildMotionPacket(format, maxCars);
+        var packet = BuildMotionPacket((ushort)format, maxCars);
 
         Assert.Equal(29 + (maxCars * 60), packet.Length);
         Assert.True(F1UdpPacketParser.TryParse(packet, out var parsed));
