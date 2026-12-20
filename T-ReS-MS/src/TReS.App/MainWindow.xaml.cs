@@ -103,7 +103,7 @@ public partial class MainWindow : Window
             TimeSpan.FromMilliseconds(16),
             TimeSpan.FromSeconds(2));
         _diagnosticsCollector = new TelemetryDiagnosticsCollector(_coordinator, _adapters);
-        _trackDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "T-ReS-MS", "tracks");
+        _trackDirectory = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "T-ReS-MS", "tracks");
         _trackCatalog = TrackDefinitionCatalog.Load(_trackDirectory);
         ClassificationGrid.ItemsSource = _carRows;
 
@@ -1072,9 +1072,9 @@ public partial class MainWindow : Window
         {
             resolvedPath = string.IsNullOrWhiteSpace(reference.ImagePath)
                 ? string.Empty
-                : Path.IsPathRooted(reference.ImagePath)
+                : System.IO.Path.IsPathRooted(reference.ImagePath)
                     ? reference.ImagePath
-                    : Path.GetFullPath(Path.Combine(_trackDirectory, reference.ImagePath));
+                    : System.IO.Path.GetFullPath(System.IO.Path.Combine(_trackDirectory, reference.ImagePath));
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {
