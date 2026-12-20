@@ -1,7 +1,7 @@
 ; Inno Setup installer definition for T-ReS Multi-Sim.
 #define MyAppName "T-ReS Multi-Sim"
 #ifndef MyAppVersion
- #define MyAppVersion "0.1.0"
+ #define MyAppVersion "0.2.0"
 #endif
 #define MyAppPublisher "T-ReS"
 #define MyAppExeName "TReS-MS.exe"
