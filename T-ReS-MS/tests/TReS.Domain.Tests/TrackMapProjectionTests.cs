@@ -1,3 +1,4 @@
+using System;
 using TReS.TrackData;
 using Xunit;
 
@@ -6,7 +7,7 @@ namespace TReS.Domain.Tests;
 public sealed class TrackMapProjectionTests
 {
     [Fact]
-    public void Progress_zero_and_one_return_centerline_endpoints()
+    public void Progress_zero_and_one_return_the_same_point_on_the_closed_loop()
     {
         var track = new TrackDefinition("acc", "spa", "Spa", "GP",
             new[] { new TrackCoordinate(0, 0), new TrackCoordinate(10, 0), new TrackCoordinate(10, 10) });
@@ -14,18 +15,56 @@ public sealed class TrackMapProjectionTests
         Assert.True(TrackMapProjection.TryProjectProgress(track, 0, out var start));
         Assert.Equal(new TrackCoordinate(0, 0), start);
         Assert.True(TrackMapProjection.TryProjectProgress(track, 1, out var end));
-        Assert.Equal(new TrackCoordinate(10, 10), end);
+        Assert.Equal(new TrackCoordinate(0, 0), end);
     }
 
     [Fact]
-    public void Progress_interpolates_between_centerline_points()
+    public void Progress_interpolates_by_arc_length_not_by_point_index()
     {
+        // Long straights and short ends: halfway by point index would be a corner,
+        // halfway by arc length is the middle of the second straight.
         var track = new TrackDefinition("acc", "spa", "Spa", "GP",
-            new[] { new TrackCoordinate(0, 0), new TrackCoordinate(10, 0), new TrackCoordinate(10, 10) });
+            new[]
+            {
+                new TrackCoordinate(0, 0), new TrackCoordinate(100, 0),
+                new TrackCoordinate(100, 1), new TrackCoordinate(0, 1)
+            });
 
         Assert.True(TrackMapProjection.TryProjectProgress(track, 0.25, out var point));
 
-        Assert.Equal(new TrackCoordinate(5, 0), point);
+        Assert.Equal(50.5, point.X, 6);
+        Assert.Equal(0, point.Y, 6);
+    }
+
+    [Fact]
+    public void Progress_uses_the_closing_segment_back_to_the_start()
+    {
+        var track = new TrackDefinition("acc", "spa", "Spa", "GP",
+            new[]
+            {
+                new TrackCoordinate(0, 0), new TrackCoordinate(10, 0),
+                new TrackCoordinate(10, 10), new TrackCoordinate(0, 10)
+            });
+
+        Assert.True(TrackMapProjection.TryProjectProgress(track, 0.875, out var point));
+
+        Assert.Equal(new TrackCoordinate(0, 5), point);
+    }
+
+    [Fact]
+    public void Repeating_the_first_point_at_the_end_is_the_same_loop()
+    {
+        var track = new TrackDefinition("acc", "spa", "Spa", "GP",
+            new[]
+            {
+                new TrackCoordinate(0, 0), new TrackCoordinate(10, 0),
+                new TrackCoordinate(10, 10), new TrackCoordinate(0, 10),
+                new TrackCoordinate(0, 0)
+            });
+
+        Assert.True(TrackMapProjection.TryProjectProgress(track, 0.875, out var point));
+
+        Assert.Equal(new TrackCoordinate(0, 5), point);
     }
 
     [Theory]
@@ -34,7 +73,7 @@ public sealed class TrackMapProjectionTests
     public void Rejects_invalid_progress(double progress)
     {
         var track = new TrackDefinition("acc", "spa", "Spa", "GP",
-            new[] { new TrackCoordinate(0, 0), new TrackCoordinate(1, 1) });
+            new[] { new TrackCoordinate(0, 0), new TrackCoordinate(1, 1), new TrackCoordinate(2, 0) });
 
         Assert.False(TrackMapProjection.TryProjectProgress(track, progress, out _));
     }
@@ -43,19 +82,22 @@ public sealed class TrackMapProjectionTests
     public void Rejects_non_finite_progress()
     {
         var track = new TrackDefinition("acc", "spa", "Spa", "GP",
-            new[] { new TrackCoordinate(0, 0), new TrackCoordinate(1, 1) });
+            new[] { new TrackCoordinate(0, 0), new TrackCoordinate(1, 1), new TrackCoordinate(2, 0) });
 
         Assert.False(TrackMapProjection.TryProjectProgress(track, double.NaN, out _));
         Assert.False(TrackMapProjection.TryProjectProgress(track, double.PositiveInfinity, out _));
     }
 
     [Fact]
-    public void Rejects_centerline_with_fewer_than_two_points()
+    public void Rejects_centerline_with_fewer_than_three_distinct_points()
     {
-        var track = new TrackDefinition("acc", "spa", "Spa", "GP",
-            new[] { new TrackCoordinate(0, 0) });
+        var twoPoints = new TrackDefinition("acc", "spa", "Spa", "GP",
+            new[] { new TrackCoordinate(0, 0), new TrackCoordinate(1, 1) });
+        var repeatedStart = new TrackDefinition("acc", "spa", "Spa", "GP",
+            new[] { new TrackCoordinate(0, 0), new TrackCoordinate(1, 1), new TrackCoordinate(0, 0) });
 
-        Assert.False(TrackMapProjection.TryProjectProgress(track, 0.5, out _));
+        Assert.False(TrackMapProjection.TryProjectProgress(twoPoints, 0.5, out _));
+        Assert.False(TrackMapProjection.TryProjectProgress(repeatedStart, 0.5, out _));
     }
 
     [Fact]

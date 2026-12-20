@@ -143,30 +143,78 @@ public sealed class TrackMapTransform
 
 public static class TrackMapProjection
 {
-    /// <summary>Interpolates a normalized track-progress sample along the map centerline.</summary>
+    /// <summary>
+    /// Interpolates a normalized lap-progress sample along the centerline by arc length.
+    /// The centerline is a closed loop: the last point connects back to the first, so
+    /// progress 0 and 1 are the same point. Repeating the first point at the end is
+    /// accepted and treated as the same loop.
+    /// </summary>
     public static bool TryProjectProgress(TrackDefinition track, double progress, out TrackCoordinate coordinate)
     {
         ArgumentNullException.ThrowIfNull(track);
         coordinate = default;
 
         if (!double.IsFinite(progress) || progress < 0 || progress > 1 ||
-            track.Centerline is null || track.Centerline.Count < 2)
+            track.Centerline is null)
             return false;
 
-        var scaled = progress * (track.Centerline.Count - 1);
-        var index = (int)Math.Floor(scaled);
-        if (index >= track.Centerline.Count - 1)
+        var points = track.Centerline;
+        var count = points.Count;
+        if (count >= 2 && points[^1].Equals(points[0]))
+            count--;
+
+        if (count < 3)
+            return false;
+
+        var totalLength = 0d;
+        for (var index = 0; index < count; index++)
         {
-            coordinate = track.Centerline[^1];
+            var point = points[index];
+            if (!double.IsFinite(point.X) || !double.IsFinite(point.Y))
+                return false;
+
+            totalLength += SegmentLength(point, points[(index + 1) % count]);
+        }
+
+        if (!double.IsFinite(totalLength) || totalLength <= 0)
+            return false;
+
+        if (progress >= 1)
+        {
+            coordinate = points[0];
             return true;
         }
 
-        var fraction = scaled - index;
-        var start = track.Centerline[index];
-        var end = track.Centerline[index + 1];
-        coordinate = new TrackCoordinate(
-            start.X + ((end.X - start.X) * fraction),
-            start.Y + ((end.Y - start.Y) * fraction));
+        var target = progress * totalLength;
+        var accumulated = 0d;
+        for (var index = 0; index < count; index++)
+        {
+            var start = points[index];
+            var end = points[(index + 1) % count];
+            var length = SegmentLength(start, end);
+            if (length <= 0)
+                continue;
+
+            if (target <= accumulated + length)
+            {
+                var fraction = (target - accumulated) / length;
+                coordinate = new TrackCoordinate(
+                    start.X + ((end.X - start.X) * fraction),
+                    start.Y + ((end.Y - start.Y) * fraction));
+                return true;
+            }
+
+            accumulated += length;
+        }
+
+        coordinate = points[0];
         return true;
+    }
+
+    private static double SegmentLength(TrackCoordinate start, TrackCoordinate end)
+    {
+        var dx = end.X - start.X;
+        var dy = end.Y - start.Y;
+        return Math.Sqrt((dx * dx) + (dy * dy));
     }
 }

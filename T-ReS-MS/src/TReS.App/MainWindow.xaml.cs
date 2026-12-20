@@ -25,6 +25,13 @@ namespace TReS.App;
 
 public partial class MainWindow : Window
 {
+    private static readonly Brush WaitingBrush = FrozenBrush(255, 210, 122);
+    private static readonly Brush ConnectedBrush = FrozenBrush(85, 214, 190);
+    private static readonly Brush MapLineBrush = FrozenBrush(74, 91, 110);
+    private static readonly Brush MarkerStrokeBrush = FrozenBrush(8, 12, 18);
+    private static readonly Brush MarkerLabelBrush = FrozenBrush(224, 232, 240);
+    private static readonly Brush RivalBrush = FrozenBrush(126, 145, 166);
+
     private readonly TelemetryAppSettings _settings;
     private readonly ObservableCollection<CarRowViewModel> _carRows = new();
     private readonly TelemetryCoordinator _coordinator;
@@ -33,8 +40,11 @@ public partial class MainWindow : Window
     private readonly TrackDefinitionCatalog _trackCatalog;
     private readonly string _trackDirectory;
     private readonly DispatcherTimer _renderTimer;
+    private readonly Dictionary<string, Brush> _teamBrushes = new(StringComparer.OrdinalIgnoreCase);
     private bool _isClosing;
     private string _lastAdapterSignature = string.Empty;
+    private DateTimeOffset _lastAdapterRefreshUtc = DateTimeOffset.MinValue;
+    private string _lastMapSignature = string.Empty;
 
     public MainWindow()
     {
@@ -57,7 +67,16 @@ public partial class MainWindow : Window
         _renderTimer.Tick += (_, _) => RefreshDashboard();
         Loaded += OnLoaded;
         Closing += OnClosing;
-        ConfigHintLabel.Text = BuildConfigurationHint(_settings, settingsError);
+        var hint = BuildConfigurationHint(_settings, settingsError);
+        ConfigHintLabel.Text = hint;
+        ConfigHintLabel.ToolTip = hint;
+    }
+
+    private static Brush FrozenBrush(byte red, byte green, byte blue)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(red, green, blue));
+        brush.Freeze();
+        return brush;
     }
 
     private static IReadOnlyList<ITelemetryAdapter> CreateAdapters(TelemetryAppSettings settings)
@@ -128,7 +147,7 @@ public partial class MainWindow : Window
         if (active is null)
         {
             ConnectionLabel.Text = "ESPERANDO TELEMETRÍA";
-            ConnectionLabel.Foreground = new SolidColorBrush(Color.FromRgb(255, 210, 122));
+            ConnectionLabel.Foreground = WaitingBrush;
             TrackLabel.Text = "Esperando datos del circuito";
             SessionPhaseLabel.Text = "Sin snapshot válido";
             CarCountLabel.Text = "—";
@@ -139,7 +158,7 @@ public partial class MainWindow : Window
         }
 
         ConnectionLabel.Text = $"{active.SimulatorId.ToUpperInvariant()} · DATOS RECIBIDOS";
-        ConnectionLabel.Foreground = new SolidColorBrush(Color.FromRgb(85, 214, 190));
+        ConnectionLabel.Foreground = ConnectedBrush;
         TrackLabel.Text = _trackCatalog.TryGet(active.SimulatorId, active.TrackId, active.TrackName, active.TrackLayout, out var trackDefinition) && trackDefinition is not null
             ? string.IsNullOrWhiteSpace(trackDefinition.Layout) ? trackDefinition.DisplayName : $"{trackDefinition.DisplayName} · {trackDefinition.Layout}"
             : BuildTrackLabel(active);
@@ -148,7 +167,7 @@ public partial class MainWindow : Window
         ProvisionalLabel.Text = active.IsProvisional ? "CLASIFICACIÓN PROVISIONAL" : string.Empty;
 
         UpdateCarRows(active.Cars);
-        RenderMap(active);
+        RenderMapIfChanged(active);
     }
 
     private static SessionSnapshot? SelectSnapshot(
@@ -245,6 +264,13 @@ public partial class MainWindow : Window
 
     private void RefreshAdapterStatuses()
     {
+        // Counters change on almost every poll, so refreshing this panel at render rate
+        // only recreates its items 30 times a second. Once a second is plenty here.
+        var now = DateTimeOffset.UtcNow;
+        if (now - _lastAdapterRefreshUtc < TimeSpan.FromSeconds(1))
+            return;
+
+        _lastAdapterRefreshUtc = now;
         var diagnostics = _diagnosticsCollector.GetSnapshot();
         var signature = string.Join("|", diagnostics.Select(item =>
             $"{item.SimulatorId}:{item.State}:{item.PacketsReceived}:{item.PacketsRejected}:{item.SamplesRead}:{item.SamplesRejected}:{item.PollCount}:{item.StatusDetail}"));
@@ -287,10 +313,27 @@ public partial class MainWindow : Window
             hints.Add("AC1: configura ac1SnapshotPath para activar el puente JSON");
         if (string.IsNullOrWhiteSpace(settings.EvoServerLogPath))
             hints.Add("EVO: log dedicado opcional");
-        hints.Add($"Pistas: {_trackDirectory}");
+        hints.Add($"Pistas: {_trackDirectory} ({_trackCatalog.Count} cargadas)");
+        if (_trackCatalog.LoadErrors.Count > 0)
+            hints.Add($"Pistas con error: {string.Join("; ", _trackCatalog.LoadErrors)}");
         if (!string.IsNullOrWhiteSpace(error))
             hints.Add($"Error settings.json: {error}");
         return string.Join("  ·  ", hints);
+    }
+
+    private void RenderMapIfChanged(SessionSnapshot snapshot)
+    {
+        // The store rejects snapshots that are not newer than the last accepted one,
+        // so simulator + source timestamp identifies the data. Skip the redraw (which
+        // recreates every canvas element) when nothing visible has changed.
+        var signature =
+            $"{snapshot.SimulatorId}|{snapshot.SourceTimestamp.UtcTicks}|{snapshot.TrackId}|{snapshot.TrackLayout}" +
+            $"|{MapCanvas.ActualWidth:0}x{MapCanvas.ActualHeight:0}";
+        if (signature == _lastMapSignature)
+            return;
+
+        _lastMapSignature = signature;
+        RenderMap(snapshot);
     }
 
     private void RenderMap(SessionSnapshot snapshot)
@@ -412,25 +455,34 @@ public partial class MainWindow : Window
         if (width < 80 || height < 80 || centerline.Count < 2)
             return;
 
+        // Bounds come from the centerline only: a miscalibrated marker far away must
+        // not shrink the whole track. The canvas clips markers outside the bounds.
         const double margin = 30;
-        var minX = Math.Min(centerline.Min(point => point.X), markers.Count == 0 ? double.MaxValue : markers.Min(point => point.X));
-        var maxX = Math.Max(centerline.Max(point => point.X), markers.Count == 0 ? double.MinValue : markers.Max(point => point.X));
-        var minY = Math.Min(centerline.Min(point => point.Y), markers.Count == 0 ? double.MaxValue : markers.Min(point => point.Y));
-        var maxY = Math.Max(centerline.Max(point => point.Y), markers.Count == 0 ? double.MinValue : markers.Max(point => point.Y));
+        var minX = centerline.Min(point => point.X);
+        var maxX = centerline.Max(point => point.X);
+        var minY = centerline.Min(point => point.Y);
+        var maxY = centerline.Max(point => point.Y);
         var rangeX = Math.Max(1, maxX - minX);
         var rangeY = Math.Max(1, maxY - minY);
         var scale = Math.Min((width - 2 * margin) / rangeX, (height - 2 * margin) / rangeY);
         var offsetX = (width - rangeX * scale) / 2;
         var offsetY = (height - rangeY * scale) / 2;
 
+        Point ToCanvas(TrackCoordinate point) => new(
+            offsetX + (point.X - minX) * scale,
+            height - offsetY - (point.Y - minY) * scale);
+
+        var linePoints = new PointCollection(centerline.Select(ToCanvas));
+        // The centerline is a closed loop; close it unless the data already repeats the start.
+        if (!centerline[^1].Equals(centerline[0]))
+            linePoints.Add(ToCanvas(centerline[0]));
+
         var mapLine = new Polyline
         {
-            Stroke = new SolidColorBrush(Color.FromRgb(74, 91, 110)),
+            Stroke = MapLineBrush,
             StrokeThickness = 4,
             StrokeLineJoin = PenLineJoin.Round,
-            Points = new PointCollection(centerline.Select(point => new Point(
-                offsetX + (point.X - minX) * scale,
-                height - offsetY - (point.Y - minY) * scale)))
+            Points = linePoints
         };
         MapCanvas.Children.Add(mapLine);
 
@@ -483,7 +535,7 @@ public partial class MainWindow : Window
             X2 = width - margin,
             Y1 = y,
             Y2 = y,
-            Stroke = new SolidColorBrush(Color.FromRgb(74, 91, 110)),
+            Stroke = MapLineBrush,
             StrokeThickness = 3
         });
 
@@ -502,7 +554,7 @@ public partial class MainWindow : Window
             Width = point.Car.IsPlayer ? 14 : 10,
             Height = point.Car.IsPlayer ? 14 : 10,
             Fill = GetCarBrush(point.Car),
-            Stroke = new SolidColorBrush(Color.FromRgb(8, 12, 18)),
+            Stroke = MarkerStrokeBrush,
             StrokeThickness = 1.5,
             ToolTip = $"{point.Car.Driver.DisplayName} · {point.Car.Driver.CarModel ?? "Coche no identificado"}"
         };
@@ -515,7 +567,7 @@ public partial class MainWindow : Window
             Text = point.Car.OverallPosition?.ToString(CultureInfo.InvariantCulture)
                 ?? point.Car.RaceNumber?.ToString(CultureInfo.InvariantCulture)
                 ?? (point.Index + 1).ToString(CultureInfo.InvariantCulture),
-            Foreground = new SolidColorBrush(Color.FromRgb(224, 232, 240)),
+            Foreground = MarkerLabelBrush,
             FontSize = 9,
             FontWeight = FontWeights.SemiBold
         };
@@ -524,23 +576,29 @@ public partial class MainWindow : Window
         MapCanvas.Children.Add(label);
     }
 
-    private static Brush GetCarBrush(CarTelemetry car)
+    private Brush GetCarBrush(CarTelemetry car)
     {
         if (!string.IsNullOrWhiteSpace(car.TeamColor))
         {
+            if (_teamBrushes.TryGetValue(car.TeamColor, out var cached))
+                return cached;
+
             try
             {
                 if (ColorConverter.ConvertFromString(car.TeamColor) is Color color)
-                    return new SolidColorBrush(color);
+                {
+                    var brush = new SolidColorBrush(color);
+                    brush.Freeze();
+                    _teamBrushes[car.TeamColor] = brush;
+                    return brush;
+                }
             }
             catch (FormatException)
             {
             }
         }
 
-        return car.IsPlayer
-            ? new SolidColorBrush(Color.FromRgb(85, 214, 190))
-            : new SolidColorBrush(Color.FromRgb(126, 145, 166));
+        return car.IsPlayer ? ConnectedBrush : RivalBrush;
     }
 
     private static (double X, double Y)? GetWorldPoint(TelemetryPosition? position)
@@ -560,6 +618,11 @@ public partial class MainWindow : Window
 
     private void RenderEmptyMap(string message)
     {
+        var signature = $"empty|{message}|{MapCanvas.ActualWidth:0}x{MapCanvas.ActualHeight:0}";
+        if (signature == _lastMapSignature)
+            return;
+
+        _lastMapSignature = signature;
         MapCanvas.Children.Clear();
         MapMessage.Text = message;
         MapMessage.HorizontalAlignment = HorizontalAlignment.Center;

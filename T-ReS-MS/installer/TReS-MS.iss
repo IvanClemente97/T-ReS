@@ -10,13 +10,15 @@ AppId={{B1E62B8D-2F10-4F29-8A64-1A1C1F90A5D1}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-DefaultDirName={autopf}\T-ReS Multi-Sim
+; Per-user install: settings and tracks already live in %LOCALAPPDATA%, so no
+; administrator rights are needed to install or update the application.
+DefaultDirName={localappdata}\Programs\T-ReS Multi-Sim
 DefaultGroupName={#MyAppName}
 OutputDir=..\artifacts
 OutputBaseFilename=T-ReS-MS-Setup-{#MyAppVersion}-win-x64
 ArchitecturesInstallIn64BitMode=x64
 ArchitecturesAllowed=x64
-PrivilegesRequired=admin
+PrivilegesRequired=lowest
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
