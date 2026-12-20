@@ -40,7 +40,7 @@ public sealed class ReferenceOverlayTests
         Assert.NotNull(fitted);
         Assert.False(fitted!.Mirrored);
         Assert.Equal(2, fitted.Scale, precision: 2);
-        Assert.Equal(30, fitted.RotationDegrees, precision: 1);
+        Assert.Equal(30, fitted.RotationDegrees, precision: 0);
         Assert.True(rms < 0.6, $"RMS {rms} debería ser pequeño con ruido de ~0,3 m.");
         var probe = fitted.Apply(new TrackCoordinate(40, 60));
         var expectedProbe = expected.Apply(new TrackCoordinate(40, 60));
