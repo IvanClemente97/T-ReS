@@ -83,7 +83,6 @@ public sealed class F1Feeder : SyntheticFeeder
     private const ushort TrackLength = 7000;
     private readonly UdpClient _sender = new();
     private readonly IPEndPoint _endpoint;
-    private readonly Random _random = new(42);
 
     public F1Feeder(int port) => _endpoint = new IPEndPoint(IPAddress.Loopback, port);
 
@@ -137,7 +136,8 @@ public sealed class F1Feeder : SyntheticFeeder
         {
             case 0:
                 var random = new byte[64];
-                _random.NextBytes(random);
+                for (var i = 0; i < random.Length; i++)
+                    random[i] = (byte)(i * 37 + 11);
                 Send(random);
                 break;
             case 1:
@@ -476,6 +476,10 @@ public sealed class AccFeeder : SyntheticFeeder
             catch (SocketException)
             {
                 continue;
+            }
+            catch (ObjectDisposedException)
+            {
+                return;
             }
 
             if (result.Buffer.Length == 0)
@@ -883,7 +887,7 @@ public sealed class EvoFeeder : SyntheticFeeder
 }
 
 /// <summary>All adapters + feeders + coordinator wired as in the real app.</summary>
-public sealed class SyntheticHarness : IAsyncDisposable
+public sealed class SyntheticHarness : IAsyncDisposable, IDisposable
 {
     private readonly CancellationTokenSource _feederLifetime = new();
     private readonly List<Task> _feederTasks = new();
@@ -952,12 +956,12 @@ public sealed class SyntheticHarness : IAsyncDisposable
             feeder.Mode = mode;
     }
 
+    public void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
+
     public async ValueTask DisposeAsync()
     {
         _feederLifetime.Cancel();
         await Coordinator.DisposeAsync().ConfigureAwait(false);
-        foreach (var feeder in Feeders)
-            feeder.Dispose();
         try
         {
             await Task.WhenAll(_feederTasks).ConfigureAwait(false);
@@ -965,6 +969,12 @@ public sealed class SyntheticHarness : IAsyncDisposable
         catch (OperationCanceledException)
         {
         }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        foreach (var feeder in Feeders)
+            feeder.Dispose();
 
         _feederLifetime.Dispose();
         try
