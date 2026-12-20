@@ -1,6 +1,10 @@
 using System;
 using System.IO;
+using System.Net;
+using System.Net.Sockets;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using TReS.Adapters.F1;
 using TReS.Domain;
 using Xunit;
@@ -114,6 +118,46 @@ public sealed class F1UdpPacketParserTests
         Assert.True(F1SnapshotMapper.TryCreateSnapshot(session, participants, lapData, fastest,
             DateTimeOffset.UtcNow, out var snapshot));
         Assert.Equal(TimeSpan.FromSeconds(89.5), Assert.Single(snapshot!.Cars).BestLap);
+    }
+
+    [Fact]
+    public async Task Reuses_session_metadata_when_only_lap_data_is_recent()
+    {
+        using var portReservation = new UdpClient(0);
+        var port = ((IPEndPoint)portReservation.Client.LocalEndPoint!).Port;
+        await using var adapter = new F1UdpTelemetryAdapter(port, TimeSpan.FromSeconds(2));
+        using var sender = new UdpClient();
+        var endpoint = new IPEndPoint(IPAddress.Loopback, port);
+
+        await adapter.StartAsync(CancellationToken.None);
+        await sender.SendAsync(BuildSessionPacket(2025, 25), BuildSessionPacket(2025, 25).Length, endpoint);
+        var participants = BuildParticipantsPacket(2025, 25);
+        await sender.SendAsync(participants, participants.Length, endpoint);
+        var initialLapData = BuildLapPacket(2025, 25);
+        await sender.SendAsync(initialLapData, initialLapData.Length, endpoint);
+
+        var initialDeadline = DateTimeOffset.UtcNow.AddSeconds(2);
+        while (adapter.PacketsReceived < 3 && DateTimeOffset.UtcNow < initialDeadline)
+            await Task.Delay(10);
+        Assert.Equal(3, adapter.PacketsReceived);
+
+        // Let Session/Participants exceed the 2-second window, then send fresh dynamic data only.
+        await Task.Delay(TimeSpan.FromMilliseconds(2100));
+        var refreshedLapData = BuildLapPacket(2025, 25);
+        await sender.SendAsync(refreshedLapData, refreshedLapData.Length, endpoint);
+
+        SessionSnapshot? snapshot = null;
+        var publishDeadline = DateTimeOffset.UtcNow.AddSeconds(2);
+        while (snapshot is null && DateTimeOffset.UtcNow < publishDeadline)
+        {
+            snapshot = await adapter.ReadLatestAsync(CancellationToken.None);
+            if (snapshot is null)
+                await Task.Delay(10);
+        }
+
+        Assert.NotNull(snapshot);
+        Assert.Equal("f1", snapshot!.SimulatorId);
+        Assert.Single(snapshot.Cars);
     }
 
     [Fact]
