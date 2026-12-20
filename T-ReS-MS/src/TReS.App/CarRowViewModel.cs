@@ -4,57 +4,6 @@ using System.Windows.Media;
 
 namespace TReS.App;
 
-/// <summary>
-/// One timing-tower row. Rows are pooled and updated in place at the 10 Hz
-/// classification cadence instead of being recreated every refresh: setters
-/// only raise <see cref="INotifyPropertyChanged.PropertyChanged"/> when the
-/// displayed value actually changes, so WPF re-renders just the changed cells.
-/// </summary>
-public sealed class CarRowViewModel : INotifyPropertyChanged
-{
-    private string _position = "—";
-    private string _raceNumber = "—";
-    private string _driver = "—";
-    private string _team = "—";
-    private string _laps = "—";
-    private string _lastLap = "—";
-    private string _bestLap = "—";
-    private string _gapLeader = "—";
-    private string _interval = "—";
-    private string _tyreCompound = "—";
-    private string _tyreAge = "—";
-    private string _sector = "—";
-    private bool _isPlayer;
-    private bool _isLeader;
-    private Brush _teamBrush = Brushes.Gray;
-
-    public event PropertyChangedEventHandler? PropertyChanged;
-
-    public string Position { get => _position; set => Set(ref _position, value); }
-    public string RaceNumber { get => _raceNumber; set => Set(ref _raceNumber, value); }
-    public string Driver { get => _driver; set => Set(ref _driver, value); }
-    public string Team { get => _team; set => Set(ref _team, value); }
-    public string Laps { get => _laps; set => Set(ref _laps, value); }
-    public string LastLap { get => _lastLap; set => Set(ref _lastLap, value); }
-    public string BestLap { get => _bestLap; set => Set(ref _bestLap, value); }
-    public string GapLeader { get => _gapLeader; set => Set(ref _gapLeader, value); }
-    public string Interval { get => _interval; set => Set(ref _interval, value); }
-    public string TyreCompound { get => _tyreCompound; set => Set(ref _tyreCompound, value); }
-    public string TyreAge { get => _tyreAge; set => Set(ref _tyreAge, value); }
-    public string Sector { get => _sector; set => Set(ref _sector, value); }
-    public bool IsPlayer { get => _isPlayer; set => Set(ref _isPlayer, value); }
-    public bool IsLeader { get => _isLeader; set => Set(ref _isLeader, value); }
-    public Brush TeamBrush { get => _teamBrush; set => Set(ref _teamBrush, value); }
-
-    private void Set<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
-    {
-        if (Equals(field, value))
-            return;
-        field = value;
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-    }
-}
-
 /// <summary>One adapter in the bottom strip / diagnostics panel; also pooled.</summary>
 public sealed class AdapterStatusRowViewModel : INotifyPropertyChanged
 {
@@ -88,9 +37,12 @@ public sealed class AdapterStatusRowViewModel : INotifyPropertyChanged
 }
 
 /// <summary>
-/// One engineer-tower row (qualifying sectors / race gaps / practice).
-/// Pooled like <see cref="CarRowViewModel"/> and updated at most at 4 Hz.
-/// Sector brushes carry purple/green/yellow semantics from the analyzer.
+/// One row of the single shared timing tower (TIMING, TELEMETRÍA and
+/// ESTRATEGIA bind to the same pooled collection). Pooled and updated in
+/// place at the classification cadence; setters only raise change
+/// notifications for cells whose text actually changed. Sector brushes
+/// carry purple/green/yellow semantics from the analyzer; the strategy
+/// fields are only displayed by the ESTRATEGIA instance.
 /// </summary>
 public sealed class EngineerRowViewModel : INotifyPropertyChanged
 {
@@ -103,6 +55,10 @@ public sealed class EngineerRowViewModel : INotifyPropertyChanged
     private string _sector1 = "—";
     private string _sector2 = "—";
     private string _sector3 = "—";
+    private string _tyreCompound = "—";
+    private string _tyreAge = "—";
+    private string _pitStops = "—";
+    private string _lastLap = "—";
     private bool _isPlayer;
     private bool _showCutLine;
     private double _rowHeight = 38;
@@ -122,6 +78,10 @@ public sealed class EngineerRowViewModel : INotifyPropertyChanged
     public string Sector1 { get => _sector1; set => Set(ref _sector1, value); }
     public string Sector2 { get => _sector2; set => Set(ref _sector2, value); }
     public string Sector3 { get => _sector3; set => Set(ref _sector3, value); }
+    public string TyreCompound { get => _tyreCompound; set => Set(ref _tyreCompound, value); }
+    public string TyreAge { get => _tyreAge; set => Set(ref _tyreAge, value); }
+    public string PitStops { get => _pitStops; set => Set(ref _pitStops, value); }
+    public string LastLap { get => _lastLap; set => Set(ref _lastLap, value); }
     public bool IsPlayer { get => _isPlayer; set => Set(ref _isPlayer, value); }
     public bool ShowCutLine { get => _showCutLine; set => Set(ref _showCutLine, value); }
     public double RowHeight { get => _rowHeight; set => Set(ref _rowHeight, value); }

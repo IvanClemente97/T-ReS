@@ -12,6 +12,8 @@ namespace TReS.App;
 /// <summary>
 /// Screenshot mode for CI / visual review:
 ///   TReS-MS.exe --screenshot &lt;ruta.png&gt; [--tab timing|mapa|telemetria|estrategia|sesion|ajustes]
+///   [--engineer quali|race|practice]  (engineer layout / session phase;
+///   combine with --tab telemetria|estrategia to review the shared tower)
 /// Starts the window with a synthetic demo snapshot (Melbourne, clearly
 /// badged "DATOS DE EJEMPLO · CAPTURA" in the top bar), renders it to PNG
 /// with <see cref="RenderTargetBitmap"/> once layout has settled, and exits

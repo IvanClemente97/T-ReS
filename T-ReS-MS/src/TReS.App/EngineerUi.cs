@@ -30,7 +30,6 @@ public partial class MainWindow
     private static readonly Brush YellowBrush = FrozenBrush(245, 197, 66);
     private static readonly Brush RedBrush = FrozenBrush(248, 113, 113);
 
-    private readonly ObservableCollection<EngineerRowViewModel> _engineerRows = new();
     private readonly SetupChangeTracker _setupChanges = new();
     private readonly PlayerTraceRecorder _traceRecorder = new();
     private DriverSymptom _driverSymptom = DriverSymptom.None;
@@ -45,7 +44,8 @@ public partial class MainWindow
 
     private void InitializeEngineer()
     {
-        EngineerTowerItems.ItemsSource = _engineerRows;
+        // The engineer tower is the shared TowerControl; its rows are
+        // filled by UpdateTower together with TIMING/TELEMETRÍA/ESTRATEGIA.
         _engineerEnabled = _settings.EngineerEnabled;
         _engineerVoiceEnabled = _settings.EngineerVoiceEnabled;
         // Setting IsChecked fires Checked/Unchecked; suppress the handlers
@@ -203,7 +203,6 @@ public partial class MainWindow
 
         if (snapshot is null)
         {
-            EngineerTowerTitle.Text = "▤  TOWER · INGENIERO";
             EngineerCenterTitle.Text = "▥  INGENIERO · ESPERANDO TELEMETRÍA";
             SessionStatusLabel.Text = string.Empty;
             EngineerDetailLabel.Text =
@@ -213,7 +212,6 @@ public partial class MainWindow
                 "Perfil del circuito: aprendiendo… da una vuelta completa y el ingeniero conocerá el circuito.";
             EngineerAdviceLabel.Text = "Sin recomendación: faltan vueltas de referencia.";
             UpdateSetupSheet(null, null, null);
-            UpdateEngineerRows(Array.Empty<CarTelemetry>(), null, EngineerLayout.Neutral);
             return;
         }
 
@@ -267,7 +265,6 @@ public partial class MainWindow
                   $"frenando {FormatSignal(signals.BrakingPercent, "0")}%."
                 : string.Empty);
 
-        UpdateEngineerRows(snapshot.Cars, report, layout);
         UpdateEngineerCenter(snapshot, report, layout, player);
         var principalParameter = recommendations
             .FirstOrDefault(recommendation => recommendation.IsSetupChange &&
@@ -321,78 +318,12 @@ public partial class MainWindow
             SpeakEngineer(phrase);
     }
 
-    private void UpdateEngineerRows(
-        IReadOnlyList<CarTelemetry> cars, EngineerSectorReport? report, EngineerLayout layout)
-    {
-        var sorted = cars
-            .OrderBy(car => car.OverallPosition.HasValue ? 0 : 1)
-            .ThenBy(car => car.OverallPosition ?? int.MaxValue)
-            .ToArray();
-        while (_engineerRows.Count < sorted.Length)
-            _engineerRows.Add(new EngineerRowViewModel());
-        while (_engineerRows.Count > sorted.Length)
-            _engineerRows.RemoveAt(_engineerRows.Count - 1);
-
-        var cut = report?.EliminationCutPosition;
-        for (var index = 0; index < sorted.Length; index++)
-        {
-            var car = sorted[index];
-            var row = _engineerRows[index];
-            row.Position = car.OverallPosition?.ToString(CultureInfo.InvariantCulture) ?? "—";
-            row.RaceNumber = car.RaceNumber?.ToString(CultureInfo.InvariantCulture) ?? "—";
-            row.DriverCode = DriverCode(car.Driver.DisplayName);
-            row.Driver = car.Driver.DisplayName.ToUpperInvariant();
-            row.RowHeight = sorted.Length == 0
-                ? 38
-                : Math.Clamp(EngineerTowerItems.ActualHeight / sorted.Length, 30, 52);
-            row.IsPlayer = car.IsPlayer;
-            row.TeamBrush = GetTeamBarBrush(car);
-            row.ShowCutLine = cut is int cutPosition &&
-                              car.OverallPosition == cutPosition + 1;
-            if (layout == EngineerLayout.Race)
-            {
-                row.Main = FormatLeaderGap(car);
-                row.Secondary = car.OverallPosition == 1 ? "—" : FormatGapValue(car.IntervalGap);
-            }
-            else
-            {
-                row.Main = FormatLapTime(car.BestLap);
-                row.Secondary = car.OverallPosition == 1 ? "—" : FormatLeaderGap(car);
-            }
-
-            row.Sector1 = FormatSector(car.BestSector1Time);
-            row.Sector2 = FormatSector(car.BestSector2Time);
-            row.Sector3 = FormatSector(car.BestSector3Time);
-            if (report is not null)
-            {
-                row.Sector1Brush = SectorBrush(EngineerSectorAnalyzer.ColourFor(car, 1, report));
-                row.Sector2Brush = SectorBrush(EngineerSectorAnalyzer.ColourFor(car, 2, report));
-                row.Sector3Brush = SectorBrush(EngineerSectorAnalyzer.ColourFor(car, 3, report));
-            }
-        }
-    }
-
     private void UpdateEngineerCenter(
         SessionSnapshot snapshot,
         EngineerSectorReport report,
         EngineerLayout layout,
         CarTelemetry? player)
     {
-        var detail = snapshot.SessionDetail;
-        EngineerTowerTitle.Text = layout switch
-        {
-            EngineerLayout.Qualifying => $"▤  TOWER · CLASIFICACIÓN{(detail is null ? string.Empty : $" {detail}")}",
-            EngineerLayout.Race => "▤  TOWER · CARRERA",
-            EngineerLayout.Practice => $"▤  TOWER · PRÁCTICA{(detail is null ? string.Empty : $" · {detail}")}",
-            _ => "▤  TOWER · INGENIERO"
-        };
-        EngineerTowerNote.Text = report.EliminationCutPosition is int cut
-            ? $"CORTE P{cut}"
-            : string.Empty;
-        EngineerColMainHeader.Text = layout == EngineerLayout.Race ? "Gap líder" : "Mejor vuelta";
-        EngineerColSecondaryHeader.Text = layout == EngineerLayout.Race ? "Intervalo" : "Gap pole";
-        EngineerTowerFooter.Text =
-            $"● {detail ?? FormatPhase(snapshot.Phase)} · {snapshot.Cars.Count} pilotos en pista";
         EngineerCenterTitle.Text = layout switch
         {
             EngineerLayout.Qualifying => "▥  ANÁLISIS DE SECTORES · TU VUELTA",

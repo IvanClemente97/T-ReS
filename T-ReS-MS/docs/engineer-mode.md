@@ -39,6 +39,19 @@ sector, rojo a la derecha si lo pierdes. En la barra de pestañas se ve la
 sesión, la bandera y la meteo que da F1 (clima y temperaturas de pista y
 aire; la UDP de F1 **no da viento**, así que no se muestra inventado).
 
+## La misma timetable en todas las pestañas
+
+La torre es un único componente compartido (`TowerControl`): se ve **igual
+en TIMING (normal e ingeniero), TELEMETRÍA y ESTRATEGIA**, con las mismas
+filas y datos. Las columnas siguen a la sesión automáticamente (carrera:
+Gap líder/Intervalo; clasificación y práctica: Mejor vuelta/Gap pole;
+siempre S1/S2/S3 coloreados). En **ESTRATEGIA** se añaden a la derecha de
+S3 las columnas Neumático, Edad, Paradas y Última, más un panel lateral
+con el resumen de tu estrategia; en **TELEMETRÍA** la torre acompaña al
+panel ampliado de tu coche. Con telemetría retenida la torre se queda en
+revisión y el chip pasa a «RETENIDO». Donde un simulador no da sector o
+gap se muestra «—», sin inventar.
+
 ## Setup del coche (F1)
 
 En F1 se lee el paquete **Car Setups (PacketId 5)** en formatos
@@ -139,5 +152,7 @@ sustituye a la pendiente, así la cola no se acumula.
 
 Modo captura con datos de ejemplo marcados:
 `TReS-MS.exe --screenshot gui.png --engineer quali|race|practice`
+(también `--tab telemetria|estrategia` para revisar la torre compartida
+en esas pestañas, combinable con `--engineer race|quali|practice`)
 (sin `--engineer`, la captura normal). No arranca adaptadores, no abre
 puertos, no persiste ajustes y la voz permanece apagada.

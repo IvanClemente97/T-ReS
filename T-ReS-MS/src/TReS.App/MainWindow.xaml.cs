@@ -49,7 +49,10 @@ public partial class MainWindow : Window
     private static readonly TimeSpan LearningSceneRebuildInterval = TimeSpan.FromMilliseconds(250);
 
     private readonly TelemetryAppSettings _settings;
-    private readonly ObservableCollection<CarRowViewModel> _carRows = new();
+    // One pooled row collection behind the single shared tower: TIMING
+    // (normal and engineer), TELEMETRÍA and ESTRATEGIA all bind to it, so
+    // the timetable is identical in every tab and updated once per refresh.
+    private readonly ObservableCollection<EngineerRowViewModel> _towerRows = new();
     private readonly ObservableCollection<AdapterStatusRowViewModel> _adapterRows = new();
 
     // Screenshot mode (--screenshot <ruta.png>): synthetic demo snapshot,
@@ -128,8 +131,9 @@ public partial class MainWindow : Window
         _diagnosticsCollector = new TelemetryDiagnosticsCollector(_coordinator, _adapters);
         _trackDirectory = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "T-ReS-MS", "tracks");
         _trackCatalog = TrackDefinitionCatalog.Load(_trackDirectory);
-        TowerItems.ItemsSource = _carRows;
-        StrategyItems.ItemsSource = _carRows;
+        MainTower.RowsSource = _towerRows;
+        EngineerTower.RowsSource = _towerRows;
+        StrategyTower.RowsSource = _towerRows;
         AdapterStatusItems.ItemsSource = _adapterRows;
         AdapterDetailItems.ItemsSource = _adapterRows;
         SessionAdapterItems.ItemsSource = _adapterRows;
@@ -306,18 +310,17 @@ public partial class MainWindow : Window
                 SessionSummaryLabel.Text = "Sin telemetría · escuchando simuladores";
                 PlayerLapLabel.Text = "VUELTA —";
                 SessionClockLabel.Text = "—";
-                ProvisionalLabel.Text = string.Empty;
-                TowerEmptyLabel.Text = "Esperando telemetría…";
+                SetTowerEmptyState();
                 SessionDetailLabel.Text =
                     $"Sin telemetría todavía.\n\n{ListeningText()}\n\n" +
                     "En cuanto un simulador envíe datos válidos, la sesión aparecerá aquí.";
                 UpdatePlayerPanel(null);
             }
 
-            if (_carRows.Count > 0 && now - _lastClassificationRefreshUtc >= ClassificationRefreshInterval)
+            if (_towerRows.Count > 0 && now - _lastClassificationRefreshUtc >= ClassificationRefreshInterval)
             {
                 _lastClassificationRefreshUtc = now;
-                UpdateCarRows(Array.Empty<CarTelemetry>());
+                UpdateTower(null, retained: false);
             }
 
             _currentIdentity = null;
@@ -364,7 +367,6 @@ public partial class MainWindow : Window
                 : BuildTrackLabel(active);
             SessionSummaryLabel.Text =
                 $"{SimulatorDisplayName(active.SimulatorId)} · {track} · {FormatPhase(active.Phase)} · {active.Cars.Count} pilotos";
-            ProvisionalLabel.Text = active.IsProvisional ? "CLASIFICACIÓN PROVISIONAL" : string.Empty;
             SessionClockLabel.Text = FormatSessionClock(active);
             PlayerLapLabel.Text = FormatPlayerLap(active);
             SessionDetailLabel.Text = BuildSessionDetail(active, track);
@@ -373,7 +375,7 @@ public partial class MainWindow : Window
         if (now - _lastClassificationRefreshUtc >= ClassificationRefreshInterval)
         {
             _lastClassificationRefreshUtc = now;
-            UpdateCarRows(active.Cars);
+            UpdateTower(active, view.State == SessionRetentionState.Retained);
             UpdatePlayerPanel(active);
         }
 
@@ -433,48 +435,137 @@ public partial class MainWindow : Window
         return string.IsNullOrWhiteSpace(snapshot.TrackLayout) ? track : $"{track} · {snapshot.TrackLayout}";
     }
 
-    private void UpdateCarRows(IReadOnlyList<CarTelemetry> cars)
+    private TowerControl[] AllTowers => new[] { MainTower, EngineerTower, StrategyTower };
+
+    private void SetTowerEmptyState()
     {
-        // Rows are pooled: the collection only grows/shrinks when the field
-        // size changes, and each row raises change notifications only for the
-        // cells whose text actually changed (10 Hz without recreating rows).
-        var sorted = cars
+        foreach (var tower in AllTowers)
+        {
+            tower.Title = "▤  TOWER · ESPERANDO";
+            tower.MainHeader = "Gap líder";
+            tower.SecondaryHeader = "Intervalo";
+            tower.Footer = "0 pilotos en pista";
+            tower.Note = string.Empty;
+            tower.EmptyText = "Esperando telemetría…";
+            tower.EmptyVisible = true;
+            tower.SetUpdatedState("ESPERANDO", live: false);
+        }
+
+        StrategyPlayerLabel.Text = "Sin telemetría todavía.";
+    }
+
+    /// <summary>
+    /// Fills the single shared tower (TIMING normal/ingeniero, TELEMETRÍA
+    /// and ESTRATEGIA bind to the same rows) at the classification
+    /// cadence. Columns follow the session automatically: race shows
+    /// Gap líder/Intervalo, qualifying/practice Mejor vuelta/Gap pole,
+    /// always with S1/S2/S3 coloured purple/green/yellow. Missing data
+    /// stays «—»; nothing is invented for other simulators.
+    /// </summary>
+    private void UpdateTower(SessionSnapshot? snapshot, bool retained)
+    {
+        if (snapshot is null)
+        {
+            _towerRows.Clear();
+            SetTowerEmptyState();
+            return;
+        }
+
+        var layout = EngineerLayoutSelector.Select(snapshot.Phase);
+        var report = EngineerSectorAnalyzer.Analyze(snapshot);
+        var sorted = snapshot.Cars
             .OrderBy(car => car.OverallPosition.HasValue ? 0 : 1)
             .ThenBy(car => car.OverallPosition ?? int.MaxValue)
             .ToArray();
 
-        while (_carRows.Count < sorted.Length)
-            _carRows.Add(new CarRowViewModel());
-        while (_carRows.Count > sorted.Length)
-            _carRows.RemoveAt(_carRows.Count - 1);
+        while (_towerRows.Count < sorted.Length)
+            _towerRows.Add(new EngineerRowViewModel());
+        while (_towerRows.Count > sorted.Length)
+            _towerRows.RemoveAt(_towerRows.Count - 1);
+
+        // Rows stretch over the visible tower's height; the three
+        // instances share the window height, so any measured one works.
+        var viewportHeight = AllTowers
+            .Select(tower => tower.RowsViewportHeight)
+            .DefaultIfEmpty(0)
+            .Max();
+        var rowHeight = sorted.Length == 0 || viewportHeight <= 0
+            ? 38
+            : Math.Clamp(viewportHeight / sorted.Length, 30, 52);
+        var cut = report.EliminationCutPosition;
 
         for (var index = 0; index < sorted.Length; index++)
         {
             var car = sorted[index];
-            var row = _carRows[index];
+            var row = _towerRows[index];
             row.Position = car.OverallPosition?.ToString(CultureInfo.InvariantCulture) ?? "—";
             row.RaceNumber = car.RaceNumber?.ToString(CultureInfo.InvariantCulture) ?? "—";
-            row.Driver = car.Driver.DisplayName;
-            row.Team = car.Driver.TeamName ?? "—";
-            row.Laps = car.CompletedLaps?.ToString(CultureInfo.InvariantCulture) ?? "—";
-            row.LastLap = FormatLapTime(car.LastLap);
-            row.BestLap = FormatLapTime(car.BestLap);
-            row.GapLeader = FormatLeaderGap(car);
-            row.Interval = FormatIntervalGap(car);
+            row.DriverCode = DriverCode(car.Driver.DisplayName);
+            row.Driver = car.Driver.DisplayName.ToUpperInvariant();
+            row.RowHeight = rowHeight;
+            row.IsPlayer = car.IsPlayer;
+            row.TeamBrush = GetTeamBarBrush(car);
+            row.ShowCutLine = cut is int cutPosition &&
+                              car.OverallPosition == cutPosition + 1;
+            if (layout == EngineerLayout.Race)
+            {
+                row.Main = FormatLeaderGap(car);
+                row.Secondary = car.OverallPosition == 1 ? "—" : FormatIntervalGap(car);
+            }
+            else
+            {
+                row.Main = FormatLapTime(car.BestLap);
+                row.Secondary = car.OverallPosition == 1 ? "—" : FormatLeaderGap(car);
+            }
+
+            row.Sector1 = FormatSector(car.BestSector1Time);
+            row.Sector2 = FormatSector(car.BestSector2Time);
+            row.Sector3 = FormatSector(car.BestSector3Time);
+            row.Sector1Brush = SectorBrush(EngineerSectorAnalyzer.ColourFor(car, 1, report));
+            row.Sector2Brush = SectorBrush(EngineerSectorAnalyzer.ColourFor(car, 2, report));
+            row.Sector3Brush = SectorBrush(EngineerSectorAnalyzer.ColourFor(car, 3, report));
+            // Strategy-only columns (hidden outside ESTRATEGIA).
             row.TyreCompound = string.IsNullOrWhiteSpace(car.TyreCompound) ? "—" : car.TyreCompound;
             row.TyreAge = car.TyreAgeLaps is int age
                 ? age == 1 ? "1 vuelta" : $"{age} vueltas"
                 : "—";
-            row.Sector = car.CurrentSector is int sector and >= 1 and <= 3 ? $"S{sector}" : "—";
-            row.IsPlayer = car.IsPlayer;
-            row.IsLeader = car.OverallPosition == 1;
-            row.TeamBrush = GetTeamBarBrush(car);
+            row.PitStops = car.PitStops?.ToString(CultureInfo.InvariantCulture) ?? "—";
+            row.LastLap = FormatLapTime(car.LastLap);
         }
 
-        TowerFooterLabel.Text = sorted.Length == 0
-            ? "0 pilotos"
-            : $"{sorted.Length}/{sorted.Length} pilotos";
-        TowerEmptyLabel.Visibility = sorted.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        var detail = snapshot.SessionDetail;
+        var title = layout switch
+        {
+            EngineerLayout.Qualifying => $"▤  TOWER · CLASIFICACIÓN{(detail is null ? string.Empty : $" {detail}")}",
+            EngineerLayout.Race => "▤  TOWER · CARRERA",
+            EngineerLayout.Practice => $"▤  TOWER · PRÁCTICA{(detail is null ? string.Empty : $" · {detail}")}",
+            _ => $"▤  TOWER · {FormatPhase(snapshot.Phase).ToUpperInvariant()}"
+        };
+        var note = cut is int cutNote
+            ? $"CORTE P{cutNote}"
+            : snapshot.IsProvisional ? "CLASIFICACIÓN PROVISIONAL" : string.Empty;
+        foreach (var tower in AllTowers)
+        {
+            tower.Title = title;
+            tower.MainHeader = layout == EngineerLayout.Race ? "Gap líder" : "Mejor vuelta";
+            tower.SecondaryHeader = layout == EngineerLayout.Race ? "Intervalo" : "Gap pole";
+            tower.Footer = $"● {detail ?? FormatPhase(snapshot.Phase)} · {snapshot.Cars.Count} pilotos en pista";
+            tower.Note = note;
+            tower.EmptyVisible = sorted.Length == 0;
+            tower.SetUpdatedState(retained ? "RETENIDO" : "ACTUALIZADO", live: !retained);
+        }
+
+        var player = snapshot.Cars.FirstOrDefault(car => car.IsPlayer);
+        StrategyPlayerLabel.Text = player is null
+            ? "Sin coche del jugador en la sesión."
+            : $"Posición: {(player.OverallPosition is int pos ? $"P{pos}" : "—")}\n" +
+              $"Neumático: {(string.IsNullOrWhiteSpace(player.TyreCompound) ? "—" : player.TyreCompound)}" +
+              (player.TyreAgeLaps is int playerAge
+                  ? $" · {(playerAge == 1 ? "1 vuelta" : $"{playerAge} vueltas")}"
+                  : string.Empty) + "\n" +
+              $"Paradas: {player.PitStops?.ToString(CultureInfo.InvariantCulture) ?? "—"}\n" +
+              $"Gap líder: {FormatLeaderGap(player)} · Intervalo: {FormatIntervalGap(player)}\n" +
+              $"Última: {FormatLapTime(player.LastLap)} · Mejor: {FormatLapTime(player.BestLap)}";
     }
 
     private static string SimulatorDisplayName(string simulatorId) => simulatorId.ToLowerInvariant() switch
@@ -577,7 +668,7 @@ public partial class MainWindow : Window
         SessionPanel.Visibility = tab == "sesion" ? Visibility.Visible : Visibility.Collapsed;
         SettingsPanel.Visibility = tab == "ajustes" ? Visibility.Visible : Visibility.Collapsed;
 
-        TowerPanel.Visibility = tab == "mapa" ? Visibility.Collapsed : Visibility.Visible;
+        MainTower.Visibility = tab == "mapa" ? Visibility.Collapsed : Visibility.Visible;
         MapPanel.Visibility = tab == "telemetria" ? Visibility.Collapsed : Visibility.Visible;
         PlayerPanel.Visibility = tab == "mapa" ? Visibility.Collapsed : Visibility.Visible;
 
@@ -587,10 +678,10 @@ public partial class MainWindow : Window
                 SetColumns(0, 0, 0, 1, 420, 0, 0, 0);
                 break;
             case "telemetria":
-                SetColumns(1, 392, 0, 0, 0, 8, 1.5, 308);
+                SetColumns(1.35, 500, 0, 0, 0, 8, 1.2, 308);
                 break;
             default:
-                SetColumns(1.25, 392, 8, 1.55, 420, 8, 0.95, 308);
+                SetColumns(1.45, 500, 8, 1.35, 420, 8, 0.9, 308);
                 break;
         }
 
