@@ -73,7 +73,7 @@ jobs:
           if (!(Test-Path $iscc)) { throw "Inno Setup compiler not found: $iscc" }
           # Semantic version, bumped deliberately per release. It used to be
           # 0.1.<run_number>, which grew with every CI run and meant nothing.
-          & $iscc "/DMyAppVersion=0.1.0" "T-ReS-MS/installer/TReS-MS.iss"
+          & $iscc "/DMyAppVersion=0.2.0" "T-ReS-MS/installer/TReS-MS.iss"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
