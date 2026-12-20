@@ -36,7 +36,6 @@ public partial class MainWindow
     private bool _engineerVoiceEnabled;
     private string _currentTab = "timing";
     private DateTimeOffset _lastEngineerRefreshUtc = DateTimeOffset.MinValue;
-    private EngineerLayout _lastEngineerLayout = EngineerLayout.Neutral;
 
     private void InitializeEngineer()
     {
@@ -182,7 +181,6 @@ public partial class MainWindow
 
         _setupChanges.Observe(snapshot, now);
         var layout = EngineerLayoutSelector.Select(snapshot.Phase);
-        _lastEngineerLayout = layout;
         var report = EngineerSectorAnalyzer.Analyze(snapshot);
         var recommendations = EngineerAdvisor.Advise(snapshot, report, _setupChanges);
         var player = snapshot.Cars.FirstOrDefault(car => car.IsPlayer);

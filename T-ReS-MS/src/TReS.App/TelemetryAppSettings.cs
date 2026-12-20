@@ -133,10 +133,10 @@ public sealed class TelemetryAppSettings
                 root = new JsonObject();
             }
 
-            root["engineerEnabled"] = engineerEnabled;
-            root["engineerVoiceEnabled"] = voiceEnabled;
-            root["engineerVoiceRate"] = Math.Clamp(voiceRate, -10, 10);
-            root["engineerVoiceVolume"] = Math.Clamp(voiceVolume, 0, 100);
+            root["engineerEnabled"] = JsonValue.Create(engineerEnabled);
+            root["engineerVoiceEnabled"] = JsonValue.Create(voiceEnabled);
+            root["engineerVoiceRate"] = JsonValue.Create(Math.Clamp(voiceRate, -10, 10));
+            root["engineerVoiceVolume"] = JsonValue.Create(Math.Clamp(voiceVolume, 0, 100));
             Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
             File.WriteAllText(SettingsPath,
                 root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
