@@ -1,13 +1,18 @@
 name: T-ReS MS Windows installer
 on:
+  # Feature branches are checked through their pull request; pushing them also
+  # triggered this workflow, so every commit ran the same jobs twice.
   push:
-    branches: [main, "feature/**"]
+    branches: [main]
     paths: ["T-ReS-MS/**", ".github/workflows/t-res-ms-windows-installer.yml"]
   pull_request:
     paths: ["T-ReS-MS/**", ".github/workflows/t-res-ms-windows-installer.yml"]
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: t-res-ms-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   legacy-regression:
     runs-on: ubuntu-latest
@@ -66,7 +71,9 @@ jobs:
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (!(Test-Path $iscc)) { throw "Inno Setup compiler not found: $iscc" }
-          & $iscc "/DMyAppVersion=0.1.${{ github.run_number }}" "T-ReS-MS/installer/TReS-MS.iss"
+          # Semantic version, bumped deliberately per release. It used to be
+          # 0.1.<run_number>, which grew with every CI run and meant nothing.
+          & $iscc "/DMyAppVersion=0.1.0" "T-ReS-MS/installer/TReS-MS.iss"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
