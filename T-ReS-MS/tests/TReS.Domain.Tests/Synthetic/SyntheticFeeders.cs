@@ -5,6 +5,7 @@ using System.IO;
 using System.IO.MemoryMappedFiles;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.Versioning;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -777,6 +778,7 @@ public sealed class Ac1Feeder : SyntheticFeeder
 /// AC EVO named shared memory: creates the two pages the adapter opens
 /// read-only and mutates them at 10 Hz. Windows only.
 /// </summary>
+[SupportedOSPlatform("windows")]
 public sealed class EvoFeeder : SyntheticFeeder
 {
     private readonly MemoryMappedFile _graphicsMap;
