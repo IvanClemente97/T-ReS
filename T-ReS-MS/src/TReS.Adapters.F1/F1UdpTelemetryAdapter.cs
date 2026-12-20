@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading;
@@ -31,6 +34,29 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
     private int _packetsRejected;
     private string? _lastError;
     private long _lastPacketAtTicks;
+    private readonly Dictionary<byte, uint> _bestLapMillisecondsByCar = new();
+    private readonly PacketDiagnostics _diagnostics = new();
+
+    /// <summary>
+    /// Per-PacketId reception counters (received/rejected, last size and age),
+    /// detected UDP format and last rejection reason. This is what lets a
+    /// screenshot from a real session say exactly what the game sent instead
+    /// of leaving us guessing why the map or the deltas are missing.
+    /// </summary>
+    private sealed class PacketDiagnostics
+    {
+        public readonly object Gate = new();
+        public readonly Dictionary<byte, long> Received = new();
+        public readonly Dictionary<byte, long> Rejected = new();
+        public readonly Dictionary<byte, int> LastSize = new();
+        public readonly Dictionary<byte, DateTimeOffset> LastAt = new();
+        public ushort? Format;
+        public byte? SessionType;
+        public sbyte? TrackId;
+        public string? LastRejection;
+        public long DeltaSentinels;
+        public long DeltaValues;
+    }
 
     public F1UdpTelemetryAdapter(int port = 20777, TimeSpan? maximumAge = null)
     {
@@ -43,11 +69,12 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
     }
 
     public string SimulatorId => "f1";
-    public string DisplayName => "F1 25 / 2026 Season Pack";
+    public string DisplayName => "F1 25 / 2026 Season Pack (formatos 2023-2026)";
     public AdapterConnectionState State { get; private set; } = AdapterConnectionState.Disconnected;
     public long PacketsReceived => Volatile.Read(ref _packetsReceived);
     public long PacketsRejected => Volatile.Read(ref _packetsRejected);
     public string? LastError => Volatile.Read(ref _lastError);
+    public string? DetailDiagnostics => BuildDetailDiagnostics();
     public DateTimeOffset? LastPacketAt => ReadTimestamp(ref _lastPacketAtTicks);
 
     public Task StartAsync(CancellationToken cancellationToken)
@@ -143,24 +170,53 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
         if (!F1UdpPacketParser.TryGetPacketId(payload, out var packetId))
         {
             Interlocked.Increment(ref _packetsRejected);
+            lock (_diagnostics.Gate)
+                _diagnostics.LastRejection = $"datagrama de {payload.Length} B sin cabecera legible";
             return;
         }
 
-        if (packetId is not (0 or 1 or 2 or 3 or 4))
+        var now = DateTimeOffset.UtcNow;
+        lock (_diagnostics.Gate)
+        {
+            _diagnostics.Received[packetId] = _diagnostics.Received.GetValueOrDefault(packetId) + 1;
+            _diagnostics.LastSize[packetId] = payload.Length;
+            _diagnostics.LastAt[packetId] = now;
+            if (payload.Length >= 2)
+                _diagnostics.Format = (ushort)(payload[0] | (payload[1] << 8));
+        }
+
+        if (packetId is not (0 or 1 or 2 or 3 or 4 or 11))
             return;
 
-        if (!F1UdpPacketParser.TryParse(payload, out var packet) || packet is null)
+        if (!F1UdpPacketParser.TryParse(payload, out var packet, out var rejectionReason) || packet is null)
         {
             Interlocked.Increment(ref _packetsRejected);
+            lock (_diagnostics.Gate)
+            {
+                _diagnostics.Rejected[packetId] = _diagnostics.Rejected.GetValueOrDefault(packetId) + 1;
+                var expected = _diagnostics.Format is ushort format
+                    ? F1UdpPacketParser.ExpectedSize(format, packetId)
+                    : null;
+                _diagnostics.LastRejection =
+                    $"id {packetId} de {payload.Length} B" +
+                    (expected is int size ? $" (esperados {size} B)" : string.Empty) +
+                    $": {rejectionReason}";
+            }
+
             return;
         }
 
         EnsureSession(packet.Header);
-        var now = DateTimeOffset.UtcNow;
         switch (packet)
         {
             case F1SessionPacket session:
                 _session = session;
+                lock (_diagnostics.Gate)
+                {
+                    _diagnostics.SessionType = session.SessionType;
+                    _diagnostics.TrackId = session.TrackId;
+                }
+
                 break;
             case F1ParticipantsPacket participants:
                 _participants = participants;
@@ -172,6 +228,22 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
             case F1LapDataPacket lapData:
                 _lapData = lapData;
                 _lapDataReceived = now;
+                lock (_diagnostics.Gate)
+                {
+                    foreach (var car in lapData.Cars)
+                    {
+                        if (car.CarPosition == 0)
+                            continue;
+                        if (car.DeltaToLeaderMilliseconds is null && car.CarPosition > 1)
+                            _diagnostics.DeltaSentinels++;
+                        else if (car.DeltaToLeaderMilliseconds is not null)
+                            _diagnostics.DeltaValues++;
+                    }
+                }
+
+                break;
+            case F1SessionHistoryPacket history when history.BestLapTimeMilliseconds is uint bestLap:
+                _bestLapMillisecondsByCar[history.CarIndex] = bestLap;
                 break;
             case F1FastestLapEventPacket fastestLap when fastestLap.EventCode == "FTLP" && fastestLap.LapTimeSeconds is > 0:
                 _fastestLap = fastestLap;
@@ -180,6 +252,62 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
         }
 
         TryPublishSnapshot(now);
+    }
+
+    private string BuildDetailDiagnostics()
+    {
+        lock (_diagnostics.Gate)
+        {
+            if (_diagnostics.Received.Count == 0)
+                return "F1: aún no llega ningún paquete UDP (revisa formato 2025/2026, IP 127.0.0.1 y puerto 20777 en el juego)";
+
+            var now = DateTimeOffset.UtcNow;
+            var builder = new StringBuilder();
+            builder.Append(CultureInfo.InvariantCulture,
+                $"F1 formato {_diagnostics.Format?.ToString(CultureInfo.InvariantCulture) ?? "?"}");
+            if (_diagnostics.SessionType is byte sessionType)
+                builder.Append(CultureInfo.InvariantCulture, $" · sesión tipo {sessionType}");
+            if (_diagnostics.TrackId is sbyte trackId)
+                builder.Append(CultureInfo.InvariantCulture, $" · circuito id {trackId}");
+            builder.Append(" · paquetes:");
+            foreach (var id in new byte[] { 0, 1, 2, 4, 11 })
+            {
+                var received = _diagnostics.Received.GetValueOrDefault(id);
+                var rejected = _diagnostics.Rejected.GetValueOrDefault(id);
+                var name = id switch
+                {
+                    0 => "Motion",
+                    1 => "Session",
+                    2 => "LapData",
+                    4 => "Participants",
+                    _ => "History"
+                };
+                builder.Append(CultureInfo.InvariantCulture, $" {name} {received}");
+                if (rejected > 0)
+                    builder.Append(CultureInfo.InvariantCulture, $" (rechazados {rejected})");
+                if (_diagnostics.LastSize.TryGetValue(id, out var size))
+                    builder.Append(CultureInfo.InvariantCulture, $" {size}B");
+                if (_diagnostics.LastAt.TryGetValue(id, out var at))
+                {
+                    var age = now - at;
+                    builder.Append(age.TotalSeconds < 2
+                        ? " ahora"
+                        : string.Create(CultureInfo.InvariantCulture, $" hace {age.TotalSeconds:0}s"));
+                }
+                else
+                {
+                    builder.Append(" nunca");
+                }
+
+                builder.Append(';');
+            }
+
+            builder.Append(CultureInfo.InvariantCulture,
+                $" deltas con valor {_diagnostics.DeltaValues}, centinela {_diagnostics.DeltaSentinels}");
+            if (_diagnostics.LastRejection is not null)
+                builder.Append(CultureInfo.InvariantCulture, $" · último rechazo: {_diagnostics.LastRejection}");
+            return builder.ToString();
+        }
     }
 
     private void EnsureSession(F1PacketHeader header)
@@ -196,6 +324,7 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
         _motionReceived = default;
         _fastestLap = null;
         _lapDataReceived = default;
+        _bestLapMillisecondsByCar.Clear();
         _snapshotStore.Clear(SimulatorId);
     }
 
@@ -218,7 +347,7 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
         // Motion positions are only used while fresh; a frozen XY must not be
         // presented as the car's current place on the map.
         var motion = _motion is not null && now - _motionReceived <= _maximumAge ? _motion : null;
-        if (!F1SnapshotMapper.TryCreateSnapshot(session, participants, lapData, fastestLap, motion, now, out var snapshot) ||
+        if (!F1SnapshotMapper.TryCreateSnapshot(session, participants, lapData, fastestLap, motion, _bestLapMillisecondsByCar, now, out var snapshot) ||
             snapshot is null)
             return;
 

@@ -6,6 +6,7 @@ public interface ITelemetryAdapter : IAsyncDisposable
  string DisplayName { get; }
  AdapterConnectionState State { get; }
  string? LastError => null;
+ string? DetailDiagnostics => null;
  long PacketsReceived => 0;
  long PacketsRejected => 0;
  long SamplesRead => 0;

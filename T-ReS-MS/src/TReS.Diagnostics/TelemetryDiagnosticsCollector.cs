@@ -42,7 +42,7 @@ public sealed class TelemetryDiagnosticsCollector
             {
                 DisplayName = adapter.DisplayName,
                 State = status?.State ?? adapter.State,
-                StatusDetail = status?.Detail,
+                StatusDetail = adapter.DetailDiagnostics ?? status?.Detail,
                 SamplesRead = adapter.SamplesRead,
                 SamplesRejected = adapter.SamplesRejected,
                 PollCount = metrics?.PollCount ?? 0,

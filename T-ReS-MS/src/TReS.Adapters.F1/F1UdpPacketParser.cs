@@ -92,7 +92,21 @@ public sealed record F1MotionPacket(
     F1PacketHeader Header,
     IReadOnlyList<F1CarMotion> Cars) : F1Packet(Header);
 
-/// <summary>Parses the EA F1 25 (format 2025) and F1 25: 2026 Season Pack (format 2026) UDP layouts.</summary>
+public sealed record F1SessionHistoryPacket(
+    F1PacketHeader Header,
+    byte CarIndex,
+    uint? BestLapTimeMilliseconds) : F1Packet(Header);
+
+/// <summary>
+/// Parses every UDP format F1 25 can emit: its native 2025 layout, the legacy
+/// 2024/2023 layouts selectable in the game menus, and the 2026 Season Pack
+/// layout (plus its legacy 2025/2024). The layout is chosen from
+/// m_packetFormat alone: m_gameYear is the game's year (25 even when a legacy
+/// format is selected) and m_packetVersion is 1 for these packet types in
+/// every format, so neither discriminates the layout.
+/// Layouts per the official EA UDP specifications for F1 23/24/25 and the
+/// F1 25: 2026 Season Pack.
+/// </summary>
 public static class F1UdpPacketParser
 {
     public static bool TryGetPacketId(ReadOnlyMemory<byte> payload, out byte packetId)
@@ -106,17 +120,29 @@ public static class F1UdpPacketParser
         return true;
     }
 
-    public static bool TryParse(ReadOnlyMemory<byte> payload, out F1Packet? packet)
+    public static bool TryParse(ReadOnlyMemory<byte> payload, out F1Packet? packet) =>
+        TryParse(payload, out packet, out _);
+
+    public static bool TryParse(ReadOnlyMemory<byte> payload, out F1Packet? packet, out string? rejectionReason)
     {
         packet = null;
+        rejectionReason = null;
+        if (payload.Length < 29)
+        {
+            rejectionReason = $"datagrama de {payload.Length} B, menor que la cabecera de 29 B";
+            return false;
+        }
+
         try
         {
             using var stream = new MemoryStream(payload.ToArray(), writable: false);
             using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
             var header = ReadHeader(reader);
-            if (header.PacketFormat is not (2025 or 2026) ||
-                header.GameYear is not (25 or 26))
+            if (header.PacketFormat is not (2023 or 2024 or 2025 or 2026))
+            {
+                rejectionReason = $"formato UDP {header.PacketFormat} no soportado (el juego debe usar 2023-2026)";
                 return false;
+            }
 
             packet = header.PacketId switch
             {
@@ -125,15 +151,45 @@ public static class F1UdpPacketParser
                 2 => ReadLapData(reader, header),
                 3 => ReadEvent(reader, header),
                 4 => ReadParticipants(reader, header),
+                11 => ReadSessionHistory(reader, header),
                 _ => null
             };
+            if (packet is null)
+                rejectionReason = $"PacketId {header.PacketId} no usado por T-ReS MS";
             return packet is not null;
         }
         catch (Exception ex) when (ex is EndOfStreamException or IOException or InvalidDataException or ArgumentException or OverflowException)
         {
             packet = null;
+            rejectionReason = $"paquete truncado o inválido para su formato ({ex.GetType().Name})";
             return false;
         }
+    }
+
+    /// <summary>Expected datagram size for the packet types T-ReS MS reads, per format; null when unknown.</summary>
+    public static int? ExpectedSize(ushort packetFormat, byte packetId)
+    {
+        var cars = packetFormat == 2026 ? 24 : 22;
+        return packetId switch
+        {
+            // Motion: 60 B/car up to 2025, 54 B/car in 2026 (g-forces became
+            // quantised int16). Reading 2026 Motion with the old 60 B stride
+            // demanded 1469 B from a 1325 B datagram and rejected every
+            // packet, which is exactly how a real 2026 session lost its map
+            // while classification (same LapData/Participants layouts) lived.
+            0 => 29 + cars * (packetFormat == 2026 ? 54 : 60),
+            1 => packetFormat switch { 2023 => 644, 2026 => 926, _ => 753 },
+            2 => 29 + cars * (packetFormat == 2023 ? 50 : 57) + 2,
+            4 => packetFormat switch
+            {
+                2023 => 30 + 22 * 58,
+                2024 => 30 + 22 * 60,
+                2026 => 30 + 24 * 60,
+                _ => 30 + 22 * 57
+            },
+            11 => 1460,
+            _ => null
+        };
     }
 
     private static F1PacketHeader ReadHeader(BinaryReader reader) =>
@@ -151,27 +207,53 @@ public static class F1UdpPacketParser
             reader.ReadByte(),
             reader.ReadByte());
 
-    // Motion (PacketId 0) per the EA F1 25 / 2026 Season Pack UDP specification:
-    // CarMotionData is 60 packed bytes (6 floats, 6 int16 direction components,
-    // 6 floats); world position XYZ in metres is the first three floats.
-    // 22 cars in format 2025 (1349 bytes total), 24 in format 2026.
+    // Motion (PacketId 0): world position XYZ in metres is the first three
+    // floats of each car in every format; what changes is the stride:
+    // 60 packed bytes/car in 2023-2025 (1349 B total, 22 cars) and 54 in
+    // 2026 (1325 B total, 24 cars; g-forces became quantised int16).
     private static F1MotionPacket ReadMotion(BinaryReader reader, F1PacketHeader header)
     {
+        var stride = header.PacketFormat == 2026 ? 54 : 60;
         var cars = new List<F1CarMotion>(header.MaximumCars);
         for (byte index = 0; index < header.MaximumCars; index++)
         {
             var x = reader.ReadSingle();
             var y = reader.ReadSingle();
             var z = reader.ReadSingle();
-            // Skip velocity (3 floats), forward/right directions (6 int16),
-            // g-forces and yaw/pitch/roll (6 floats): 48 bytes remain per car.
-            var skipped = reader.ReadBytes(48);
-            if (skipped.Length != 48)
+            var skipped = reader.ReadBytes(stride - 12);
+            if (skipped.Length != stride - 12)
                 throw new EndOfStreamException("F1 motion packet is truncated.");
             cars.Add(new F1CarMotion(index, x, y, z));
         }
 
         return new F1MotionPacket(header, cars);
+    }
+
+    // Session History (PacketId 11) cycles through cars, one packet per car:
+    // carIdx, numLaps, numTyreStints, bestLapTimeLapNum (1-based, 0 = none),
+    // best sector lap numbers, then 100 LapHistoryData entries of 14 bytes
+    // whose first field is the lap time. Only the best lap is needed here:
+    // it is what lets practice/qualifying show gaps when LapData deltas are
+    // sent as the 65535/255 sentinel.
+    private static F1SessionHistoryPacket ReadSessionHistory(BinaryReader reader, F1PacketHeader header)
+    {
+        var carIndex = reader.ReadByte();
+        _ = reader.ReadByte(); // Num laps including current partial lap
+        _ = reader.ReadByte(); // Num tyre stints
+        var bestLapNumber = reader.ReadByte();
+        _ = reader.ReadBytes(3); // Best sector lap numbers
+        uint? bestLap = null;
+        for (var lap = 1; lap <= 100; lap++)
+        {
+            var lapTime = reader.ReadUInt32();
+            var skipped = reader.ReadBytes(10);
+            if (skipped.Length != 10)
+                throw new EndOfStreamException("F1 session history packet is truncated.");
+            if (lap == bestLapNumber && lapTime > 0)
+                bestLap = lapTime;
+        }
+
+        return new F1SessionHistoryPacket(header, carIndex, bestLap);
     }
 
     private static F1FastestLapEventPacket ReadEvent(BinaryReader reader, F1PacketHeader header)
@@ -203,6 +285,10 @@ public static class F1UdpPacketParser
             totalLaps, trackLength, sessionType, trackId, formula);
     }
 
+    // Participants layouts: 2023 = 58 B/car (name[48], no tech level, no
+    // colours), 2024 = 60 B/car (name[48] + techLevel), 2025 = 57 B/car
+    // (name[32] + colours), 2026 = 60 B/car (driver/network/team ids became
+    // uint16, name[32] + colours, 24 cars).
     private static F1ParticipantsPacket ReadParticipants(BinaryReader reader, F1PacketHeader header)
     {
         var activeCount = reader.ReadByte();
@@ -216,35 +302,37 @@ public static class F1UdpPacketParser
             ushort driverId;
             ushort networkId;
             ushort teamId;
-
-            if (header.PacketFormat == 2025)
-            {
-                driverId = reader.ReadByte();
-                networkId = reader.ReadByte();
-                teamId = reader.ReadByte();
-            }
-            else
+            if (header.PacketFormat == 2026)
             {
                 driverId = reader.ReadUInt16();
                 networkId = reader.ReadUInt16();
                 teamId = reader.ReadUInt16();
             }
+            else
+            {
+                driverId = reader.ReadByte();
+                networkId = reader.ReadByte();
+                teamId = reader.ReadByte();
+            }
 
-            var myTeam = reader.ReadByte();
+            _ = reader.ReadByte(); // My team flag
             var raceNumber = reader.ReadByte();
             var nationality = reader.ReadByte();
-            var name = ReadFixedString(reader, 32);
+            var name = ReadFixedString(reader, header.PacketFormat >= 2025 ? 32 : 48);
             var yourTelemetry = reader.ReadByte();
             var showOnlineNames = reader.ReadByte();
-            var techLevel = reader.ReadUInt16();
+            var techLevel = header.PacketFormat >= 2024 ? reader.ReadUInt16() : (ushort)0;
             var platform = reader.ReadByte();
-            var numberOfColours = reader.ReadByte();
-            if (numberOfColours > 4)
-                throw new InvalidDataException("Participant reports more than four livery colours.");
-
+            byte numberOfColours = 0;
             var colours = new List<F1Color>(4);
-            for (var colourIndex = 0; colourIndex < 4; colourIndex++)
-                colours.Add(new F1Color(reader.ReadByte(), reader.ReadByte(), reader.ReadByte()));
+            if (header.PacketFormat >= 2025)
+            {
+                numberOfColours = reader.ReadByte();
+                if (numberOfColours > 4)
+                    throw new InvalidDataException("Participant reports more than four livery colours.");
+                for (var colourIndex = 0; colourIndex < 4; colourIndex++)
+                    colours.Add(new F1Color(reader.ReadByte(), reader.ReadByte(), reader.ReadByte()));
+            }
 
             participants.Add(new F1Participant(index, ai, driverId, networkId, teamId,
                 raceNumber, nationality, name, yourTelemetry, showOnlineNames,
@@ -258,25 +346,43 @@ public static class F1UdpPacketParser
     {
         var cars = new List<F1LapData>(header.MaximumCars);
         for (byte index = 0; index < header.MaximumCars; index++)
-            cars.Add(ReadCarLapData(reader, index));
+            cars.Add(ReadCarLapData(reader, index, header.PacketFormat));
 
         _ = reader.ReadByte(); // Time trial personal-best car index
         _ = reader.ReadByte(); // Time trial rival car index
         return new F1LapDataPacket(header, cars);
     }
 
-    private static F1LapData ReadCarLapData(BinaryReader reader, byte index)
+    // LapData is 57 B/car from 2024 on. Format 2023 is 50 B/car: the deltas
+    // are plain uint16 milliseconds with no minutes part (so they wrap past
+    // 65.535 s) and there are no speed-trap fields, which shifts every field
+    // from lapDistance on by two bytes.
+    private static F1LapData ReadCarLapData(BinaryReader reader, byte index, ushort packetFormat)
     {
+        var legacy = packetFormat == 2023;
         var lastLap = reader.ReadUInt32();
-        var currentLapTime = reader.ReadUInt32(); // Current lap time
-        _ = reader.ReadUInt16(); // Sector 1 milliseconds
-        _ = reader.ReadByte();   // Sector 1 minutes
-        _ = reader.ReadUInt16(); // Sector 2 milliseconds
-        _ = reader.ReadByte();   // Sector 2 minutes
-        var deltaAheadMs = reader.ReadUInt16();
-        var deltaAheadMinutes = reader.ReadByte();
-        var deltaLeaderMs = reader.ReadUInt16();
-        var deltaLeaderMinutes = reader.ReadByte();
+        var currentLapTime = reader.ReadUInt32();
+        _ = reader.ReadUInt16(); // Sector 1 milliseconds part
+        _ = reader.ReadByte();   // Sector 1 minutes part
+        _ = reader.ReadUInt16(); // Sector 2 milliseconds part
+        _ = reader.ReadByte();   // Sector 2 minutes part
+        int? deltaAhead;
+        int? deltaLeader;
+        if (legacy)
+        {
+            deltaAhead = CombineLegacyDelta(reader.ReadUInt16());
+            deltaLeader = CombineLegacyDelta(reader.ReadUInt16());
+        }
+        else
+        {
+            var deltaAheadMs = reader.ReadUInt16();
+            var deltaAheadMinutes = reader.ReadByte();
+            var deltaLeaderMs = reader.ReadUInt16();
+            var deltaLeaderMinutes = reader.ReadByte();
+            deltaAhead = CombineDelta(deltaAheadMs, deltaAheadMinutes);
+            deltaLeader = CombineDelta(deltaLeaderMs, deltaLeaderMinutes);
+        }
+
         var lapDistance = reader.ReadSingle();
         var totalDistance = reader.ReadSingle();
         _ = reader.ReadSingle(); // Safety car delta
@@ -298,8 +404,11 @@ public static class F1UdpPacketParser
         _ = reader.ReadUInt16(); // Pit-lane time
         _ = reader.ReadUInt16(); // Pit-stop timer
         _ = reader.ReadByte(); // Pit-stop penalty flag
-        _ = reader.ReadSingle(); // Fastest speed trap
-        _ = reader.ReadByte(); // Lap of fastest speed trap
+        if (!legacy)
+        {
+            _ = reader.ReadSingle(); // Fastest speed trap
+            _ = reader.ReadByte(); // Lap of fastest speed trap
+        }
 
         return new F1LapData(
             index,
@@ -307,8 +416,8 @@ public static class F1UdpPacketParser
             currentLapTime,
             lapDistance,
             totalDistance,
-            CombineDelta(deltaAheadMs, deltaAheadMinutes),
-            CombineDelta(deltaLeaderMs, deltaLeaderMinutes),
+            deltaAhead,
+            deltaLeader,
             position,
             currentLap,
             pitStatus,
@@ -321,10 +430,16 @@ public static class F1UdpPacketParser
 
     private static int? CombineDelta(ushort milliseconds, byte minutes)
     {
+        // The game sends 65535/255 when there is no delta to report (for
+        // example before the race timing exists); that is "no data", not a
+        // 65-second gap, so it becomes null and the UI shows an em dash.
         if (milliseconds == ushort.MaxValue || minutes == byte.MaxValue)
             return null;
         return checked((minutes * 60_000) + milliseconds);
     }
+
+    private static int? CombineLegacyDelta(ushort milliseconds) =>
+        milliseconds == ushort.MaxValue ? null : milliseconds;
 
     private static string ReadFixedString(BinaryReader reader, int length)
     {

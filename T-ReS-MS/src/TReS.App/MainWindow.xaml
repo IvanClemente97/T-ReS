@@ -110,6 +110,21 @@
                               BorderThickness="0" HorizontalGridLinesBrush="#FF293544"
                               VerticalGridLinesBrush="#FF293544"
                               FontSize="11">
+                        <!-- Without an explicit header style WPF keeps its light
+                             system header background while inheriting our near-white
+                             foreground: a white strip with invisible titles. -->
+                        <DataGrid.ColumnHeaderStyle>
+                            <Style TargetType="DataGridColumnHeader">
+                                <Setter Property="Background" Value="#FF202A37"/>
+                                <Setter Property="Foreground" Value="#FFD6DEE8"/>
+                                <Setter Property="BorderBrush" Value="#FF293544"/>
+                                <Setter Property="BorderThickness" Value="0,0,1,1"/>
+                                <Setter Property="Padding" Value="6,4"/>
+                                <Setter Property="FontSize" Value="11"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                <Setter Property="HorizontalContentAlignment" Value="Left"/>
+                            </Style>
+                        </DataGrid.ColumnHeaderStyle>
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Pos." Binding="{Binding Position}" Width="42"/>
                             <DataGridTextColumn Header="Cat." Binding="{Binding ClassPosition}" Width="42"/>
@@ -145,7 +160,7 @@
                                     <TextBlock Text="{Binding State}" FontSize="10" Foreground="#FF55D6BE"/>
                                     <TextBlock Text="{Binding Traffic}" FontSize="9" Foreground="#FFD6DEE8" MaxWidth="280" TextTrimming="CharacterEllipsis"/>
                                     <TextBlock Text="{Binding LastSample}" FontSize="9" Foreground="#FF8D9BAD"/>
-                                    <TextBlock Text="{Binding Detail}" FontSize="9" Foreground="#FF8D9BAD" MaxWidth="220" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding Detail}" FontSize="9" Foreground="#FF8D9BAD" MaxWidth="520" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </Border>
                         </DataTemplate>

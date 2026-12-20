@@ -4,8 +4,9 @@
 
 Implementación inicial en `T-ReS-MS/src/TReS.Adapters.F1`.
 
-- `F1UdpPacketParser`: cabecera UDP de 29 bytes y estructuras 2025/2026.
-- Soporta formatos 2025 (22 slots) y 2026 (24 slots), con anchuras distintas de DriverId/NetworkId/TeamId en Participants.
+- `F1UdpPacketParser`: cabecera UDP de 29 bytes y estructuras de los cuatro formatos que F1 25 puede emitir: 2023 y 2024 (legacy, seleccionables en el menú del juego), 2025 nativo y 2026 Season Pack. El layout se decide solo por `m_packetFormat`: `m_gameYear` es el año del juego (25 incluso con formato legacy) y `m_packetVersion` vale 1 en estos paquetes en todos los formatos.
+- Tamaños según la especificación oficial de EA: Motion 1349 B (22 coches × 60 B) en 2023-2025 y **1325 B (24 × 54 B) en 2026**, porque las fuerzas G pasaron a int16 cuantizado. Leer Motion 2026 con el stride antiguo de 60 B rechazaba todos los paquetes Motion: clasificación viva pero mapa en banda lineal, que es el fallo observado en sesión real y corregido aquí. LapData: 1131 B en 2023 (50 B/coche, deltas uint16 sin parte de minutos), 1285 B en 2024/2025 y 1399 B en 2026 (57 B/coche). Participants: 1306/1350/1284/1470 B en 2023/2024/2025/2026.
+- Se lee también Session History (PacketId 11) para la mejor vuelta de cada coche.
 - `F1SnapshotMapper`: combina Session, Participants, LapData y Motion para obtener una parrilla completa con ambos deltas y posiciones XY.
 - `F1UdpTelemetryAdapter`: receptor UDP sin handshake, puerto por defecto 20777 y ventana de frescura de 2 segundos para los datos dinámicos.
 - Session y Participants se conservan como contexto de la Session UID activa y se actualizan cuando llegan nuevos paquetes; no caducan por separado, porque EA no garantiza que tengan la misma frecuencia que Lap Data.
@@ -19,7 +20,9 @@ En el juego, activar UDP telemetry y configurar el destino local:
 
 - IP: `127.0.0.1`
 - Puerto: `20777`
-- Frecuencia: según preferencia; T-ReS conserva una ventana de frescura de 2 s para Lap Data.
+- UDP Format: **2025** en F1 25 base, **2026** con el Season Pack (2024/2023 legacy también funcionan).
+- UDP Send Rate: 20 Hz basta; 60 Hz da un mapa más suave.
+- Broadcast Mode: Off si T-ReS MS corre en el mismo PC.
 
 No se ha cambiado ninguna configuración del PC ni del juego. El adaptador solo escucha el puerto; la configuración debe hacerse cuando se realice la fase local.
 
@@ -39,9 +42,10 @@ No se ha cambiado ninguna configuración del PC ni del juego. El adaptador solo 
 | OverallPosition | LapData.carPosition | posición general |
 | CompletedLaps | currentLapNum - 1 | contador de vueltas completadas |
 | LastLap | lastLapTimeInMS | milisegundos |
-| BestLap | evento FTLP | vuelta rápida actual de sesión para el coche indicado |
-| Gap líder | deltaToRaceLeader | minutos + milisegundos convertidos a segundos (nativo) |
-| Intervalo | deltaToCarInFront | delta con el coche de delante (nativo); el líder no tiene intervalo |
+| BestLap | Session History (PacketId 11) | mejor vuelta de cada coche; el evento FTLP queda como respaldo |
+| Gap líder | deltaToRaceLeader | minutos + milisegundos convertidos a segundos (nativo en carrera) |
+| Intervalo | deltaToCarInFront | delta con el coche de delante (nativo en carrera); el líder no tiene intervalo |
+| Gaps en práctica/clasificación | Session History | el juego manda los deltas LapData como centinela 65535/255 fuera de carrera; entonces gap e intervalo se derivan de la mejor vuelta de cada coche frente al líder y al coche de delante, solo si ambas mejores vueltas existen |
 | Position | lapDistance / trackLength | TrackProgress 0..1 |
 | WorldPosition | Motion (PacketId 0) m_worldPositionX/Y/Z | XYZ en metros de todos los coches; solo mientras el paquete Motion es fresco (≤2 s) |
 | TrackId / circuito | Session.trackId | ID numérico de la sesión en curso; el nombre se resuelve con la tabla de la especificación UDP (ids desconocidos: «Circuito {id}») y la identidad completa es simulador+trackId+layout |
@@ -50,9 +54,9 @@ No se ha cambiado ninguna configuración del PC ni del juego. El adaptador solo 
 
 - El paquete Motion da la posición mundial XYZ de toda la parrilla; con ella la UI dibuja los coches en el plano XZ y aprende el contorno del circuito de la trayectoria del jugador durante una vuelta completa, guardándolo por identidad de circuito (ver track-map-calibration.md). Nada está precargado para un circuito concreto: cada circuito se identifica desde el trackId de la sesión y aprende/recupera su propio trazado.
 - CarTelemetry se sigue omitiendo.
-- El evento FTLP informa del fastest lap de sesión actual; el mejor tiempo individual de todos los coches no se reconstruye todavía para cada participante.
+- El panel de adaptadores muestra diagnóstico F1 por PacketId (Motion/Session/LapData/Participants/History: recibidos, rechazados, tamaño y antigüedad), formato detectado, tipo de sesión, circuito, deltas con valor frente a centinela y último motivo de rechazo. Una captura de ese panel dice exactamente qué está enviando el juego.
 - Manufacturer y TeamName se mantienen null hasta disponer de un catálogo fiable de TeamId por temporada.
-- No se ha probado en F1 25 ni en 2026 Season Pack reales; solo fixtures y CI.
+- Probado en sesión real con clasificación viva; el fallo de Motion 2026 y los deltas centinela se corrigieron después y quedan pendientes de revalidación en pista. Motion solo se envía mientras el jugador está en control: en garaje, espectando o en pausa puede no llegar, y entonces el mapa cae a progreso de vuelta etiquetado como tal.
 - La UI WPF todavía no consume snapshots y no se ha comprobado el rendimiento de mapa a 30 Hz.
 - El ajuste de caché evita descartar snapshots solo porque Session o Participants no se retransmitan durante más de 2 segundos. No demuestra todavía que explique por completo los cortes de 5–10 segundos observados; hay que contrastarlo con una captura de frecuencias por Packet ID en una sesión real.
 

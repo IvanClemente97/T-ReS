@@ -74,9 +74,13 @@ public abstract class SyntheticFeeder : IDisposable
 }
 
 /// <summary>
-/// F1 25 (format 2025) over UDP: Session + Participants at low frequency
+/// F1 over UDP in any format the game can emit (2023/2024 legacy, 2025
+/// native, 2026 Season Pack): Session + Participants at low frequency
 /// (every 5 s, like the real game and the issue #4 regression), LapData and
-/// Motion (world XYZ for every car) at 20 Hz.
+/// Motion (world XYZ for every car) at 20 Hz, Session History cycling cars.
+/// Packet sizes/strides follow the official EA specification per format, so
+/// a parser that assumes one format's layout fails here exactly as it would
+/// in the real game (that is how 2026 Motion, 54 B/car, was being rejected).
 /// </summary>
 public sealed class F1Feeder : SyntheticFeeder
 {
@@ -84,8 +88,21 @@ public sealed class F1Feeder : SyntheticFeeder
     private const ushort TrackLength = 7000;
     private readonly UdpClient _sender = new();
     private readonly IPEndPoint _endpoint;
+    private readonly ushort _format;
 
-    public F1Feeder(int port) => _endpoint = new IPEndPoint(IPAddress.Loopback, port);
+    public F1Feeder(int port, ushort format = 2025)
+    {
+        _endpoint = new IPEndPoint(IPAddress.Loopback, port);
+        _format = format;
+    }
+
+    private int CarSlots => _format == 2026 ? 24 : 22;
+
+    /// <summary>Session type byte; defaults to a race in the format's numbering.</summary>
+    public byte SessionType { get; set; } = 15;
+
+    /// <summary>Send LapData deltas as the 65535/255 sentinel, as in practice/qualifying.</summary>
+    public bool DeltaSentinel { get; set; }
 
     public override async Task RunAsync(CancellationToken cancellationToken)
     {
@@ -115,6 +132,7 @@ public sealed class F1Feeder : SyntheticFeeder
                     versionProbePending = false;
                     Send(LapPacket(elapsed, version));
                     Send(MotionPacket(elapsed));
+                    Send(SessionHistoryPacket(tick % 4));
                 }
                 else if (mode == FeederMode.Garbage && tick % 4 == 0)
                 {
@@ -180,9 +198,10 @@ public sealed class F1Feeder : SyntheticFeeder
         return stream.ToArray();
     }
 
-    private static void WriteHeader(BinaryWriter writer, byte packetId, ulong uid, byte packetVersion = 1)
+    private void WriteHeader(BinaryWriter writer, byte packetId, ulong uid, byte packetVersion = 1)
     {
-        writer.Write((ushort)2025);
+        writer.Write(_format);
+        // gameYear is the game's year even for legacy formats.
         writer.Write((byte)25);
         writer.Write((byte)1);
         writer.Write((byte)0);
@@ -196,7 +215,7 @@ public sealed class F1Feeder : SyntheticFeeder
         writer.Write((byte)255);
     }
 
-    private static byte[] SessionPacket(ulong uid) => Build(writer =>
+    private byte[] SessionPacket(ulong uid) => Build(writer =>
     {
         WriteHeader(writer, 1, uid);
         writer.Write((byte)0);
@@ -204,47 +223,61 @@ public sealed class F1Feeder : SyntheticFeeder
         writer.Write((sbyte)20);
         writer.Write((byte)57);
         writer.Write(TrackLength);
-        writer.Write((byte)10);
+        writer.Write(_format == 2023 && SessionType == 15 ? (byte)10 : SessionType);
         writer.Write((sbyte)5);
         writer.Write((byte)0);
     });
 
-    private static byte[] ParticipantsPacket(byte activeCars, byte colours) => Build(writer =>
+    private byte[] ParticipantsPacket(byte activeCars, byte colours) => Build(writer =>
     {
         WriteHeader(writer, 4, SessionUid);
         writer.Write(activeCars);
-        for (var i = 0; i < 22; i++)
+        for (var i = 0; i < CarSlots; i++)
         {
             writer.Write((byte)0);
-            writer.Write((byte)(i < 4 ? i + 1 : 0));
-            writer.Write((byte)(i < 4 ? i + 11 : 0));
-            writer.Write((byte)3);
+            if (_format == 2026)
+            {
+                writer.Write((ushort)(i < 4 ? i + 1 : 0));
+                writer.Write((ushort)(i < 4 ? i + 11 : 0));
+                writer.Write((ushort)3);
+            }
+            else
+            {
+                writer.Write((byte)(i < 4 ? i + 1 : 0));
+                writer.Write((byte)(i < 4 ? i + 11 : 0));
+                writer.Write((byte)3);
+            }
+
             writer.Write((byte)0);
             writer.Write((byte)(i < 4 ? 44 + i : 0));
             writer.Write((byte)1);
-            WriteFixedString(writer, i < 4 ? $"Driver {i + 1}" : string.Empty, 32);
+            WriteFixedString(writer, i < 4 ? $"Driver {i + 1}" : string.Empty, _format >= 2025 ? 32 : 48);
             writer.Write((byte)1);
             writer.Write((byte)1);
-            writer.Write((ushort)100);
+            if (_format >= 2024)
+                writer.Write((ushort)100);
             writer.Write((byte)1);
-            writer.Write(i == 0 ? colours : (byte)0);
-            for (var colour = 0; colour < 4; colour++)
+            if (_format >= 2025)
             {
-                writer.Write((byte)255);
-                writer.Write((byte)0);
-                writer.Write((byte)0);
+                writer.Write(i == 0 ? colours : (byte)0);
+                for (var colour = 0; colour < 4; colour++)
+                {
+                    writer.Write((byte)255);
+                    writer.Write((byte)0);
+                    writer.Write((byte)0);
+                }
             }
         }
     });
 
-    private static byte[] LapPacket(
+    private byte[] LapPacket(
         double elapsedSeconds,
         byte packetVersion,
         bool nanDistance = false,
         bool duplicatePositions = false) => Build(writer =>
     {
         WriteHeader(writer, 2, SessionUid, packetVersion);
-        for (var i = 0; i < 22; i++)
+        for (var i = 0; i < CarSlots; i++)
         {
             var distance = i < 4 ? (float)((elapsedSeconds * 55 + i * 400) % TrackLength) : 0f;
             writer.Write((uint)120000);
@@ -253,10 +286,19 @@ public sealed class F1Feeder : SyntheticFeeder
             writer.Write((byte)0);
             writer.Write((ushort)41000);
             writer.Write((byte)0);
-            writer.Write((ushort)(i == 0 ? 0 : 1000)); // delta to car ahead
-            writer.Write((byte)0);
-            writer.Write((ushort)(i * 1000)); // delta to leader
-            writer.Write((byte)0);
+            if (_format == 2023)
+            {
+                // Legacy deltas: plain uint16 ms, no minutes part.
+                writer.Write(DeltaSentinel && i < 4 ? ushort.MaxValue : (ushort)(i == 0 ? 0 : 1000));
+                writer.Write(DeltaSentinel && i < 4 ? ushort.MaxValue : (ushort)(i * 1000));
+            }
+            else
+            {
+                writer.Write(DeltaSentinel && i < 4 ? ushort.MaxValue : (ushort)(i == 0 ? 0 : 1000));
+                writer.Write(DeltaSentinel && i < 4 ? byte.MaxValue : (byte)0);
+                writer.Write(DeltaSentinel && i < 4 ? ushort.MaxValue : (ushort)(i * 1000));
+                writer.Write(DeltaSentinel && i < 4 ? byte.MaxValue : (byte)0);
+            }
             writer.Write(nanDistance && i == 0 ? float.NaN : distance);
             writer.Write(distance);
             writer.Write(0f);
@@ -274,26 +316,48 @@ public sealed class F1Feeder : SyntheticFeeder
             writer.Write((ushort)0);
             writer.Write((ushort)0);
             writer.Write((byte)0);
-            writer.Write(300f);
-            writer.Write((byte)3);
+            if (_format != 2023)
+            {
+                writer.Write(300f);
+                writer.Write((byte)3);
+            }
         }
 
         writer.Write((byte)255);
         writer.Write((byte)255);
     });
 
-    private static byte[] MotionPacket(double elapsedSeconds, bool nanPosition = false) => Build(writer =>
+    private byte[] MotionPacket(double elapsedSeconds, bool nanPosition = false) => Build(writer =>
     {
         WriteHeader(writer, 0, SessionUid);
-        for (var i = 0; i < 22; i++)
+        for (var i = 0; i < CarSlots; i++)
         {
             var distance = i < 4 ? (elapsedSeconds * 55 + i * 400) % TrackLength : 0;
             var angle = distance / TrackLength * 2 * Math.PI;
             writer.Write(nanPosition && i == 0 ? float.NaN : (float)(Math.Cos(angle) * 800));
             writer.Write(5f);
             writer.Write((float)(Math.Sin(angle) * 500));
-            writer.Write(new byte[48]); // velocity/directions/g-forces/yaw/pitch/roll
+            writer.Write(new byte[_format == 2026 ? 42 : 48]); // rest of the car stride (54 B in 2026, 60 B before)
         }
+    });
+
+    private byte[] SessionHistoryPacket(int carIndex) => Build(writer =>
+    {
+        WriteHeader(writer, 11, SessionUid);
+        writer.Write((byte)carIndex);
+        writer.Write((byte)4); // num laps including current
+        writer.Write((byte)1); // num tyre stints
+        writer.Write((byte)2); // best lap achieved on lap 2
+        writer.Write(new byte[3]); // best sector lap numbers
+        for (var lap = 1; lap <= 100; lap++)
+        {
+            // Best lap of car i is 90 s + i seconds, so qualifying gaps
+            // derived from best laps are leader +i, interval +1.
+            writer.Write(lap == 2 ? (uint)(90000 + carIndex * 1000) : 0u);
+            writer.Write(new byte[10]);
+        }
+
+        writer.Write(new byte[24]); // tyre stint history
     });
 
     private static void WriteFixedString(BinaryWriter writer, string value, int length)

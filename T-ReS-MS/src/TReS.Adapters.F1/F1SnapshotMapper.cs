@@ -31,6 +31,17 @@ public static class F1SnapshotMapper
         F1FastestLapEventPacket? fastestLap,
         F1MotionPacket? motion,
         DateTimeOffset sourceTimestamp,
+        out SessionSnapshot? snapshot) =>
+        TryCreateSnapshot(session, participants, lapData, fastestLap, motion, null, sourceTimestamp, out snapshot);
+
+    public static bool TryCreateSnapshot(
+        F1SessionPacket session,
+        F1ParticipantsPacket participants,
+        F1LapDataPacket lapData,
+        F1FastestLapEventPacket? fastestLap,
+        F1MotionPacket? motion,
+        IReadOnlyDictionary<byte, uint>? bestLapMillisecondsByCar,
+        DateTimeOffset sourceTimestamp,
         out SessionSnapshot? snapshot)
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -56,6 +67,26 @@ public static class F1SnapshotMapper
 
         if (activeParticipants.Length != participants.NumberOfActiveCars)
             return false;
+
+        // In practice/qualifying the game sends LapData deltas as the
+        // 65535/255 sentinel (no race leader exists yet), so both columns
+        // would stay empty all session. There the meaningful gap is best-lap
+        // based, from Session History: leader gap = best lap minus the
+        // leader's best, interval = best lap minus the car ahead's best.
+        // Only derived when the native delta is absent, both best laps are
+        // known and the difference is not negative; never invented.
+        var phase = MapSessionPhase(session.SessionType, header.PacketFormat);
+        uint? BestLapOf(byte carIndex) =>
+            bestLapMillisecondsByCar is not null &&
+            bestLapMillisecondsByCar.TryGetValue(carIndex, out var best) && best > 0
+                ? best
+                : null;
+        var bestByPosition = activeParticipants
+            .Select(participant => (Participant: participant, Lap: lapData.Cars[participant.Index]))
+            .Where(item => item.Lap.CarPosition > 0)
+            .OrderBy(item => item.Lap.CarPosition)
+            .Select(item => BestLapOf(item.Participant.Index))
+            .ToArray();
 
         var cars = new List<CarTelemetry>(activeParticipants.Length);
         foreach (var participant in activeParticipants)
@@ -84,6 +115,27 @@ public static class F1SnapshotMapper
                     lap.DeltaToCarAheadMilliseconds is int deltaAhead && deltaAhead >= 0
                 ? new GapMeasurement(deltaAhead / 1000.0, GapKind.TimeToCarAhead, GapUnit.Seconds)
                 : null;
+
+            var bestLapMilliseconds = BestLapOf(participant.Index);
+            if (phase is SessionPhase.Practice or SessionPhase.Qualifying &&
+                bestLapMilliseconds is uint bestLapMs &&
+                lap.CarPosition >= 1 && lap.CarPosition <= bestByPosition.Length)
+            {
+                if (leaderGap is null && bestByPosition[0] is uint leaderBestMs &&
+                    bestLapMs >= leaderBestMs)
+                {
+                    leaderGap = new GapMeasurement(
+                        (bestLapMs - leaderBestMs) / 1000.0, GapKind.TimeToLeader, GapUnit.Seconds);
+                }
+
+                if (intervalGap is null && lap.CarPosition > 1 &&
+                    bestByPosition[lap.CarPosition - 2] is uint aheadBestMs &&
+                    bestLapMs >= aheadBestMs)
+                {
+                    intervalGap = new GapMeasurement(
+                        (bestLapMs - aheadBestMs) / 1000.0, GapKind.TimeToCarAhead, GapUnit.Seconds);
+                }
+            }
 
             TelemetryPosition? worldPosition = null;
             double? worldX = null, worldY = null, worldZ = null;
@@ -122,9 +174,11 @@ public static class F1SnapshotMapper
                 null,
                 lap.CurrentLapNumber > 0 ? lap.CurrentLapNumber - 1 : 0,
                 ToLapTime(lap.LastLapTimeMilliseconds),
-                fastestLap?.EventCode == "FTLP" && fastestLap.VehicleIndex == participant.Index && fastestLap.LapTimeSeconds is > 0
-                    ? TimeSpan.FromSeconds(fastestLap.LapTimeSeconds.Value)
-                    : null,
+                bestLapMilliseconds is uint bestMs
+                    ? TimeSpan.FromMilliseconds(bestMs)
+                    : fastestLap?.EventCode == "FTLP" && fastestLap.VehicleIndex == participant.Index && fastestLap.LapTimeSeconds is > 0
+                        ? TimeSpan.FromSeconds(fastestLap.LapTimeSeconds.Value)
+                        : null,
                 leaderGap is null ? null : TimeSpan.FromSeconds(leaderGap.Value),
                 worldX,
                 worldY,
@@ -147,7 +201,7 @@ public static class F1SnapshotMapper
         {
             SessionId = $"{header.PacketFormat}:{header.SessionUid:X16}",
             TrackId = session.TrackId >= 0 ? session.TrackId.ToString() : null,
-            Phase = MapSessionPhase(session.SessionType)
+            Phase = phase
         };
         return true;
     }
@@ -170,12 +224,26 @@ public static class F1SnapshotMapper
         _ => $"Formula {formula}"
     };
 
-    private static SessionPhase MapSessionPhase(byte sessionType) => sessionType switch
-    {
-        1 or 2 or 3 or 4 => SessionPhase.Practice,
-        5 or 6 or 7 or 8 or 9 or 13 or 14 or 15 or 16 or 17 => SessionPhase.Qualifying,
-        10 or 11 or 18 or 19 => SessionPhase.Race,
-        12 => SessionPhase.TimeAttack,
-        _ => SessionPhase.Unknown
-    };
+    // Session type appendix: from format 2024, 1-4 practice, 5-9 qualifying,
+    // 10-14 sprint shootout, 15-17 race, 18 time trial. Format 2023 used
+    // 10-12 race and 13 time trial. The previous mapping called races
+    // qualifying and sprint shootouts races.
+    private static SessionPhase MapSessionPhase(byte sessionType, ushort packetFormat) =>
+        packetFormat == 2023
+            ? sessionType switch
+            {
+                1 or 2 or 3 or 4 => SessionPhase.Practice,
+                5 or 6 or 7 or 8 or 9 => SessionPhase.Qualifying,
+                10 or 11 or 12 => SessionPhase.Race,
+                13 => SessionPhase.TimeAttack,
+                _ => SessionPhase.Unknown
+            }
+            : sessionType switch
+            {
+                1 or 2 or 3 or 4 => SessionPhase.Practice,
+                5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13 or 14 => SessionPhase.Qualifying,
+                15 or 16 or 17 => SessionPhase.Race,
+                18 => SessionPhase.TimeAttack,
+                _ => SessionPhase.Unknown
+            };
 }

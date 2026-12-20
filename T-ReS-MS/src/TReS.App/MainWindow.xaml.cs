@@ -282,7 +282,7 @@ public partial class MainWindow : Window
         _lastAdapterRefreshUtc = now;
         var diagnostics = _diagnosticsCollector.GetSnapshot();
         var signature = string.Join("|", diagnostics.Select(item =>
-            $"{item.SimulatorId}:{item.State}:{item.PacketsReceived}:{item.PacketsRejected}:{item.SamplesRead}:{item.SamplesRejected}:{item.PollCount}:{item.StatusDetail}"));
+            $"{item.SimulatorId}:{item.State}:{item.PacketsReceived}:{item.PacketsRejected}:{item.SamplesRead}:{item.SamplesRejected}:{item.PollCount}:{item.StatusDetail}:{item.LastError}"));
         if (signature == _lastAdapterSignature)
             return;
 
