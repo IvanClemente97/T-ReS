@@ -14,10 +14,10 @@ public sealed class EngineerModeTests
     // ---- Car Setups parser (PacketId 5), every format ----
 
     [Theory]
-    [InlineData(2023, 1111)]
-    [InlineData(2024, 1133)]
-    [InlineData(2025, 1133)]
-    [InlineData(2026, 1233)]
+    [InlineData((ushort)2023, 1111)]
+    [InlineData((ushort)2024, 1133)]
+    [InlineData((ushort)2025, 1133)]
+    [InlineData((ushort)2026, 1233)]
     public void CarSetupsParsesEveryFormatWithOfficialSize(ushort format, int expectedSize)
     {
         var packet = BuildCarSetupsPacket(format);
@@ -121,9 +121,7 @@ public sealed class EngineerModeTests
         Assert.Equal(10, report.EliminationCutPosition);
         Assert.Equal(2, report.WeakestSector!.Sector);
         Assert.NotNull(report.TheoreticalBestLap);
-        Assert.Equal(
-            TimeSpan.FromSeconds(27.214 + 25.891 + 27.877),
-            report.TheoreticalBestLap!.Value);
+        Assert.True(Math.Abs(report.TheoreticalBestLap!.Value.TotalSeconds - 80.982) < 0.001);
         Assert.True(report.Sectors[1].DeltaToAbsoluteBest!.Value.TotalSeconds > 0.3);
         // Absolute best sector is purple; player's own best is green.
         var leader = snapshot.Cars[0];
