@@ -22,6 +22,9 @@ Crear instalador con Inno Setup 6:
 
 El instalador se genera en `T-ReS-MS/artifacts/`, se instala por usuario en `%LOCALAPPDATA%\Programs\T-ReS Multi-Sim` sin requerir permisos de administrador ni .NET instalado en el equipo destino. El workflow de GitHub Actions restaura, compila, publica self-contained win-x64, crea el instalador y lo publica como artefacto descargable. El instalador no está firmado, así que Windows SmartScreen puede avisar al ejecutarlo.
 
+## Validación local en Windows
+Consulta el [informe de pruebas locales](docs/windows-validation.md) para resultados de tests, compilación, publicación, instalador y el estado de la prueba de telemetría en vivo.
+
 ## Auditoría y compatibilidad
 Consulta [la auditoría y matriz técnica](docs/audit-and-compatibility-matrix.md) y las guías de [LMU](docs/lmu-integration.md), [ACC](docs/acc-integration.md), [F1 25/2026](docs/f1-integration.md), [AC1](docs/ac1-integration.md) y [EVO](docs/evo-integration.md).
 
