@@ -22,8 +22,6 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
     private F1LapDataPacket? _lapData;
     private F1FastestLapEventPacket? _fastestLap;
     private DateTimeOffset _fastestLapReceived;
-    private DateTimeOffset _sessionReceived;
-    private DateTimeOffset _participantsReceived;
     private DateTimeOffset _lapDataReceived;
     private ulong? _activeSessionUid;
     private ushort? _activeFormat;
@@ -161,11 +159,9 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
         {
             case F1SessionPacket session:
                 _session = session;
-                _sessionReceived = now;
                 break;
             case F1ParticipantsPacket participants:
                 _participants = participants;
-                _participantsReceived = now;
                 break;
             case F1LapDataPacket lapData:
                 _lapData = lapData;
@@ -190,8 +186,6 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
         _session = null;
         _participants = null;
         _lapData = null;
-        _sessionReceived = default;
-        _participantsReceived = default;
         _lapDataReceived = default;
         _snapshotStore.Clear(SimulatorId);
     }
@@ -204,9 +198,11 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
         if (session is null || participants is null || lapData is null)
             return;
 
-        if (now - _sessionReceived > _maximumAge ||
-            now - _participantsReceived > _maximumAge ||
-            now - _lapDataReceived > _maximumAge)
+        // Session metadata and the participant roster are cached for the active Session UID.
+        // They are refreshed whenever their packets arrive, but are not aged out: EA does not
+        // guarantee that these packets are emitted as frequently as Lap Data. Only Lap Data
+        // must be recent before publishing a new live snapshot.
+        if (now - _lapDataReceived > _maximumAge)
             return;
 
         var fastestLap = _fastestLap is not null && now - _fastestLapReceived <= _maximumAge ? _fastestLap : null;
