@@ -123,14 +123,16 @@ public sealed class F1UdpPacketParserTests
     [Fact]
     public async Task Reuses_session_metadata_when_only_lap_data_is_recent()
     {
-        using var portReservation = new UdpClient(0);
+        var portReservation = new UdpClient(0);
         var port = ((IPEndPoint)portReservation.Client.LocalEndPoint!).Port;
+        portReservation.Dispose();
         await using var adapter = new F1UdpTelemetryAdapter(port, TimeSpan.FromSeconds(2));
         using var sender = new UdpClient();
         var endpoint = new IPEndPoint(IPAddress.Loopback, port);
 
         await adapter.StartAsync(CancellationToken.None);
-        await sender.SendAsync(BuildSessionPacket(2025, 25), BuildSessionPacket(2025, 25).Length, endpoint);
+        var session = BuildSessionPacket(2025, 25);
+        await sender.SendAsync(session, session.Length, endpoint);
         var participants = BuildParticipantsPacket(2025, 25);
         await sender.SendAsync(participants, participants.Length, endpoint);
         var initialLapData = BuildLapPacket(2025, 25);
@@ -139,7 +141,7 @@ public sealed class F1UdpPacketParserTests
         var initialDeadline = DateTimeOffset.UtcNow.AddSeconds(2);
         while (adapter.PacketsReceived < 3 && DateTimeOffset.UtcNow < initialDeadline)
             await Task.Delay(10);
-        Assert.Equal(3, adapter.PacketsReceived);
+        Assert.Equal(3L, adapter.PacketsReceived);
 
         // Let Session/Participants exceed the 2-second window, then send fresh dynamic data only.
         await Task.Delay(TimeSpan.FromMilliseconds(2100));
