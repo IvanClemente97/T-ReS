@@ -191,7 +191,7 @@ public partial class MainWindow : Window
             // Screenshot mode: render the demo snapshot once and exit.
             // Adapters/coordinator are never started.
             RefreshDashboard();
-            Dispatcher.BeginInvoke(
+            _ = Dispatcher.BeginInvoke(
                 new Action(CaptureScreenshotAndExit),
                 System.Windows.Threading.DispatcherPriority.ContextIdle);
             return;
