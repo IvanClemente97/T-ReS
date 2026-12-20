@@ -85,7 +85,10 @@ public sealed class DeltasAndLearnedMapTests
     {
         var packet = BuildMotionPacket((ushort)format, maxCars);
 
-        Assert.Equal(29 + (maxCars * 60), packet.Length);
+        // Official sizes: 1349 B in 2025 (22 x 60 B), 1325 B in 2026 (24 x 54 B,
+        // g-forces became quantised int16). Assuming 60 B in 2026 rejected
+        // every real Motion packet and left the map as a straight band.
+        Assert.Equal(format == 2026 ? 1325 : 1349, packet.Length);
         Assert.True(F1UdpPacketParser.TryParse(packet, out var parsed));
         var motion = Assert.IsType<F1MotionPacket>(parsed);
         Assert.Equal(maxCars, motion.Cars.Count);
@@ -253,7 +256,7 @@ public sealed class DeltasAndLearnedMapTests
             writer.Write(i == 1 ? 123.5f : i * 10f); // world X
             writer.Write(5f);                          // world Y
             writer.Write(i == 1 ? -45.25f : i * -10f); // world Z
-            writer.Write(new byte[48]);                // velocity/directions/g/yaw/pitch/roll
+            writer.Write(new byte[format == 2026 ? 42 : 48]); // rest of stride: 54 B in 2026, 60 B before
         }
 
         writer.Flush();
