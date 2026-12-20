@@ -1,0 +1,84 @@
+name: T-ReS MS Windows installer
+on:
+  # Feature branches are checked through their pull request; pushing them also
+  # triggered this workflow, so every commit ran the same jobs twice.
+  push:
+    branches: [main]
+    paths: ["T-ReS-MS/**", ".github/workflows/t-res-ms-windows-installer.yml"]
+  pull_request:
+    paths: ["T-ReS-MS/**", ".github/workflows/t-res-ms-windows-installer.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: t-res-ms-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  legacy-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Qt runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libegl1 libgl1
+      - name: Install T-ReS test dependencies
+        working-directory: T-ReS
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e .
+      - name: Test T-ReS Python baseline
+        working-directory: T-ReS
+        env:
+          QT_QPA_PLATFORM: offscreen
+          PYTHONPATH: src
+        run: python -m unittest discover -s tests -v
+      - name: Compile T-ReS Python sources
+        working-directory: T-ReS
+        run: python -m compileall -q src integrations/assetto_corsa
+      - name: Test LedsFanatecLinux baseline
+        working-directory: LedsFanatecLinux
+        env:
+          PYTHONPATH: src
+        run: python -m unittest discover -s tests -v
+      - name: Compile LedsFanatecLinux Python sources
+        working-directory: LedsFanatecLinux
+        run: python -m compileall -q src scripts
+  build-installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Restore
+        run: dotnet restore T-ReS-MS/T-ReS-MS.sln
+      - name: Run C# domain tests
+        run: dotnet test T-ReS-MS/tests/TReS.Domain.Tests/TReS.Domain.Tests.csproj -c Release --no-restore
+      - name: Build Release
+        run: dotnet build T-ReS-MS/T-ReS-MS.sln -c Release --no-restore
+      - name: Publish self-contained Windows x64
+        run: dotnet publish T-ReS-MS/src/TReS.App/TReS.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o T-ReS-MS/publish/win-x64
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { throw "Inno Setup compiler not found: $iscc" }
+          # Semantic version, bumped deliberately per release. It used to be
+          # 0.1.<run_number>, which grew with every CI run and meant nothing.
+          & $iscc "/DMyAppVersion=0.2.0" "T-ReS-MS/installer/TReS-MS.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: T-ReS-MS-Windows-Installer
+          path: T-ReS-MS/artifacts/*.exe
+          if-no-files-found: error
+          retention-days: 30

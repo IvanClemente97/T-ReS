@@ -1,0 +1,17 @@
+{
+  "_aviso": "EJEMPLO SINTÉTICO: los píxeles son inventados para una imagen hipotética de 1000x600. Sustitúyelos por los píxeles reales de tu imagen (ver docs/overlay-imagen-original.md) y ajusta los lapProgress. Renombra el archivo quitando .example para usarlo.",
+  "simulatorId": "f1",
+  "trackId": "melbourne",
+  "displayName": "Melbourne",
+  "referenceImage": {
+    "file": "melbourne.png",
+    "opacity": 0.85,
+    "calibrationPoints": [
+      { "_punto": "meta (línea de salida)", "imageX": 180, "imageY": 470, "lapProgress": 0.0 },
+      { "_punto": "curva 3", "imageX": 760, "imageY": 430, "lapProgress": 0.17 },
+      { "_punto": "curva 6", "imageX": 860, "imageY": 180, "lapProgress": 0.38 },
+      { "_punto": "curva 11", "imageX": 420, "imageY": 90, "lapProgress": 0.64 },
+      { "_punto": "curva 14", "imageX": 140, "imageY": 220, "lapProgress": 0.84 }
+    ]
+  }
+}

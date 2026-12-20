@@ -1,0 +1,25 @@
+{
+  "simulatorId": "acc",
+  "trackId": "REPLACE_WITH_TRACK_ID",
+  "displayName": "REPLACE_WITH_TRACK_NAME",
+  "layout": null,
+  "centerline": [
+    {
+      "x": 0.0,
+      "y": 0.0
+    },
+    {
+      "x": 100.0,
+      "y": 0.0
+    },
+    {
+      "x": 100.0,
+      "y": 60.0
+    },
+    {
+      "x": 0.0,
+      "y": 60.0
+    }
+  ],
+  "calibration": null
+}

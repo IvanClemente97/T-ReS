@@ -1,0 +1,1 @@
+<Application x:Class="TReS.App.App" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" StartupUri="MainWindow.xaml"><Application.Resources><SolidColorBrush x:Key="PanelBrush" Color="#FF171D27"/><SolidColorBrush x:Key="AccentBrush" Color="#FF55D6BE"/></Application.Resources></Application>
