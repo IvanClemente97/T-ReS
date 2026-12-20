@@ -1,0 +1,978 @@
+using System;
+using System.Buffers.Binary;
+using System.Globalization;
+using System.IO;
+using System.IO.MemoryMappedFiles;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using TReS.Adapters.AC1;
+using TReS.Adapters.ACC;
+using TReS.Adapters.EVO;
+using TReS.Adapters.F1;
+using TReS.Adapters.LMU;
+using TReS.Telemetry;
+using Xunit;
+
+namespace TReS.Domain.Tests;
+
+/// <summary>
+/// Synthetic telemetry feeders: each one impersonates a simulator on its real
+/// transport (UDP port / JSON file / named shared memory) so the adapters and
+/// the coordinator can be exercised end to end without the games. Modes let a
+/// test switch a running feeder between healthy data, malfunction data and
+/// silence, and back, without restarting anything.
+/// </summary>
+public enum FeederMode
+{
+    Good,
+    Garbage,
+    Silent
+}
+
+[CollectionDefinition("SyntheticTelemetry", DisableParallelization = true)]
+public sealed class SyntheticTelemetryCollection
+{
+}
+
+public abstract class SyntheticFeeder : IDisposable
+{
+    private int _mode = (int)FeederMode.Good;
+
+    public FeederMode Mode
+    {
+        get => (FeederMode)Volatile.Read(ref _mode);
+        set => Volatile.Write(ref _mode, (int)value);
+    }
+
+    public abstract Task RunAsync(CancellationToken cancellationToken);
+
+    public virtual void Dispose()
+    {
+    }
+
+    protected static async Task DelayAsync(int milliseconds, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Task.Delay(milliseconds, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Loop condition will exit.
+        }
+    }
+
+    public static int FreeUdpPort()
+    {
+        using var probe = new UdpClient(0);
+        return ((IPEndPoint)probe.Client.LocalEndPoint!).Port;
+    }
+}
+
+/// <summary>
+/// F1 25 (format 2025) over UDP: Session + Participants at low frequency
+/// (every 5 s, like the real game and the issue #4 regression) and LapData
+/// at 20 Hz.
+/// </summary>
+public sealed class F1Feeder : SyntheticFeeder
+{
+    public const ulong SessionUid = 0x1234_5678_9ABC_DEF0UL;
+    private const ushort TrackLength = 7000;
+    private readonly UdpClient _sender = new();
+    private readonly IPEndPoint _endpoint;
+    private readonly Random _random = new(42);
+
+    public F1Feeder(int port) => _endpoint = new IPEndPoint(IPAddress.Loopback, port);
+
+    public override async Task RunAsync(CancellationToken cancellationToken)
+    {
+        var started = DateTimeOffset.UtcNow;
+        var tick = 0;
+        var lastMode = FeederMode.Silent;
+        var versionProbePending = false;
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            var mode = Mode;
+            var elapsed = (DateTimeOffset.UtcNow - started).TotalSeconds;
+            try
+            {
+                if (mode == FeederMode.Garbage)
+                    versionProbePending = true;
+                if (mode == FeederMode.Good)
+                {
+                    if (lastMode != FeederMode.Good || tick % 100 == 0)
+                    {
+                        Send(SessionPacket(SessionUid));
+                        Send(ParticipantsPacket(activeCars: 4, colours: 1));
+                    }
+
+                    // First LapData after a garbage phase uses PacketVersion 9:
+                    // it must still be accepted (PacketId lives at offset 6).
+                    var version = versionProbePending ? (byte)9 : (byte)1;
+                    versionProbePending = false;
+                    Send(LapPacket(elapsed, version));
+                }
+                else if (mode == FeederMode.Garbage && tick % 4 == 0)
+                {
+                    SendGarbage(tick / 4 % 7, elapsed);
+                }
+            }
+            catch (SocketException)
+            {
+                // Adapter socket may not be bound yet; next tick retries.
+            }
+
+            lastMode = mode;
+            tick++;
+            await DelayAsync(50, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private void SendGarbage(int kind, double elapsed)
+    {
+        switch (kind)
+        {
+            case 0:
+                var random = new byte[64];
+                _random.NextBytes(random);
+                Send(random);
+                break;
+            case 1:
+                Send(LapPacket(elapsed, 1)[..100]); // truncated
+                break;
+            case 2:
+                Send(ParticipantsPacket(activeCars: 99, colours: 1)); // grid overflow
+                break;
+            case 3:
+                Send(ParticipantsPacket(activeCars: 4, colours: 9)); // too many colours
+                break;
+            case 4:
+                Send(SessionPacket(SessionUid + 1)); // foreign session UID
+                break;
+            case 5:
+                Send(LapPacket(elapsed, 1, nanDistance: true));
+                break;
+            default:
+                Send(LapPacket(elapsed, 1, duplicatePositions: true));
+                break;
+        }
+    }
+
+    private void Send(byte[] packet) => _sender.Send(packet, packet.Length, _endpoint);
+
+    private static byte[] Build(Action<BinaryWriter> write)
+    {
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
+        write(writer);
+        writer.Flush();
+        return stream.ToArray();
+    }
+
+    private static void WriteHeader(BinaryWriter writer, byte packetId, ulong uid, byte packetVersion = 1)
+    {
+        writer.Write((ushort)2025);
+        writer.Write((byte)25);
+        writer.Write((byte)1);
+        writer.Write((byte)0);
+        writer.Write(packetVersion);
+        writer.Write(packetId);
+        writer.Write(uid);
+        writer.Write(12.5f);
+        writer.Write((uint)10);
+        writer.Write((uint)11);
+        writer.Write((byte)0);
+        writer.Write((byte)255);
+    }
+
+    private static byte[] SessionPacket(ulong uid) => Build(writer =>
+    {
+        WriteHeader(writer, 1, uid);
+        writer.Write((byte)0);
+        writer.Write((sbyte)30);
+        writer.Write((sbyte)20);
+        writer.Write((byte)57);
+        writer.Write(TrackLength);
+        writer.Write((byte)10);
+        writer.Write((sbyte)5);
+        writer.Write((byte)0);
+    });
+
+    private static byte[] ParticipantsPacket(byte activeCars, byte colours) => Build(writer =>
+    {
+        WriteHeader(writer, 4, SessionUid);
+        writer.Write(activeCars);
+        for (var i = 0; i < 22; i++)
+        {
+            writer.Write((byte)0);
+            writer.Write((byte)(i < 4 ? i + 1 : 0));
+            writer.Write((byte)(i < 4 ? i + 11 : 0));
+            writer.Write((byte)3);
+            writer.Write((byte)0);
+            writer.Write((byte)(i < 4 ? 44 + i : 0));
+            writer.Write((byte)1);
+            WriteFixedString(writer, i < 4 ? $"Driver {i + 1}" : string.Empty, 32);
+            writer.Write((byte)1);
+            writer.Write((byte)1);
+            writer.Write((ushort)100);
+            writer.Write((byte)1);
+            writer.Write(i == 0 ? colours : (byte)0);
+            for (var colour = 0; colour < 4; colour++)
+            {
+                writer.Write((byte)255);
+                writer.Write((byte)0);
+                writer.Write((byte)0);
+            }
+        }
+    });
+
+    private static byte[] LapPacket(
+        double elapsedSeconds,
+        byte packetVersion,
+        bool nanDistance = false,
+        bool duplicatePositions = false) => Build(writer =>
+    {
+        WriteHeader(writer, 2, SessionUid, packetVersion);
+        for (var i = 0; i < 22; i++)
+        {
+            var distance = i < 4 ? (float)((elapsedSeconds * 55 + i * 400) % TrackLength) : 0f;
+            writer.Write((uint)120000);
+            writer.Write((uint)60000);
+            writer.Write((ushort)40000);
+            writer.Write((byte)0);
+            writer.Write((ushort)41000);
+            writer.Write((byte)0);
+            writer.Write((ushort)(i * 1000));
+            writer.Write((byte)0);
+            writer.Write((ushort)(i * 1500));
+            writer.Write((byte)0);
+            writer.Write(nanDistance && i == 0 ? float.NaN : distance);
+            writer.Write(distance);
+            writer.Write(0f);
+            writer.Write((byte)(i < 4 ? (duplicatePositions ? 1 : i + 1) : 0));
+            writer.Write((byte)(i < 4 ? 4 : 0));
+            writer.Write((byte)0);
+            writer.Write((byte)0);
+            writer.Write((byte)0);
+            writer.Write((byte)0);
+            writer.Write(new byte[5]);
+            writer.Write((byte)(i < 4 ? i + 1 : 0));
+            writer.Write((byte)4);
+            writer.Write((byte)2);
+            writer.Write((byte)0);
+            writer.Write((ushort)0);
+            writer.Write((ushort)0);
+            writer.Write((byte)0);
+            writer.Write(300f);
+            writer.Write((byte)3);
+        }
+
+        writer.Write((byte)255);
+        writer.Write((byte)255);
+    });
+
+    private static void WriteFixedString(BinaryWriter writer, string value, int length)
+    {
+        var bytes = Encoding.UTF8.GetBytes(value);
+        writer.Write(bytes);
+        for (var i = bytes.Length; i < length; i++)
+            writer.Write((byte)0);
+    }
+
+    public override void Dispose() => _sender.Dispose();
+}
+
+/// <summary>LMU-Socket style JSON datagrams over UDP at 10 Hz.</summary>
+public sealed class LmuFeeder : SyntheticFeeder
+{
+    private readonly UdpClient _sender = new();
+    private readonly IPEndPoint _endpoint;
+    private int _sequence;
+
+    public LmuFeeder(int port) => _endpoint = new IPEndPoint(IPAddress.Loopback, port);
+
+    public override async Task RunAsync(CancellationToken cancellationToken)
+    {
+        var started = DateTimeOffset.UtcNow;
+        var tick = 0;
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            var mode = Mode;
+            var elapsed = (DateTimeOffset.UtcNow - started).TotalSeconds;
+            try
+            {
+                if (mode == FeederMode.Good)
+                {
+                    Send(SessionJson(4, 100 + elapsed));
+                    Send(ChunkJson(elapsed, vehicles: 4));
+                }
+                else if (mode == FeederMode.Garbage && tick % 2 == 0)
+                {
+                    SendGarbage(tick / 2 % 6, elapsed);
+                }
+            }
+            catch (SocketException)
+            {
+            }
+
+            tick++;
+            await DelayAsync(100, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private void SendGarbage(int kind, double elapsed)
+    {
+        switch (kind)
+        {
+            case 0:
+                Send("[]"); // valid JSON, non-object root
+                break;
+            case 1:
+                Send("\"just a string\"");
+                break;
+            case 2:
+                Send("{\"Type\":\"ScoringVehicles\",\"mScoringSeq\":"); // truncated
+                break;
+            case 3:
+                Send("{\"Type\":\"ScoringInfoV01\",\"mTrackName\":123}"); // wrong types
+                break;
+            case 4:
+                // Over-complete grid: session says 2, chunk carries 3 unique ids.
+                Send(SessionJson(2, 100 + elapsed));
+                Send(ChunkJson(elapsed, vehicles: 3));
+                break;
+            default:
+                Send("{\"Type\":\"ScoringVehicles\",\"mScoringSeq\":1,\"mChunk\":0,\"mVehicles\":[{\"mID\":1,\"mLapDist\":NaN}]}");
+                break;
+        }
+    }
+
+    private void Send(string json)
+    {
+        var bytes = Encoding.UTF8.GetBytes(json);
+        _sender.Send(bytes, bytes.Length, _endpoint);
+    }
+
+    private static string SessionJson(int vehicles, double currentEt) =>
+        "{\"Type\":\"ScoringInfoV01\",\"mTrackName\":\"Spa\",\"mNumVehicles\":" + vehicles +
+        ",\"mLapDist\":7000,\"mCurrentET\":" + currentEt.ToString("F3", CultureInfo.InvariantCulture) +
+        ",\"mEndET\":3600.0,\"mSession\":10,\"mGamePhase\":5}";
+
+    private string ChunkJson(double elapsed, int vehicles)
+    {
+        var builder = new StringBuilder();
+        builder.Append("{\"Type\":\"ScoringVehicles\",\"mScoringSeq\":")
+            .Append(++_sequence)
+            .Append(",\"mChunk\":0,\"mVehicles\":[");
+        for (var i = 0; i < vehicles; i++)
+        {
+            if (i > 0)
+                builder.Append(',');
+            var lapDist = (elapsed * 60 + i * 500) % 7000;
+            builder.Append("{\"mID\":").Append(i + 1)
+                .Append(",\"mDriverName\":\"Driver ").Append(i + 1).Append('"')
+                .Append(",\"mVehicleName\":\"Porsche 963\",\"mVehicleClass\":\"Hypercar\"")
+                .Append(",\"mPlace\":").Append(i + 1)
+                .Append(",\"mTotalLaps\":2,\"mBestLapTime\":120.5,\"mLastLapTime\":121.0")
+                .Append(",\"mTimeBehindLeader\":").Append((i * 1.5).ToString("F1", CultureInfo.InvariantCulture))
+                .Append(",\"mLapsBehindLeader\":0")
+                .Append(",\"mLapDist\":").Append(lapDist.ToString("F1", CultureInfo.InvariantCulture))
+                .Append(",\"mPos\":{\"x\":").Append(lapDist.ToString("F1", CultureInfo.InvariantCulture))
+                .Append(",\"y\":2.0,\"z\":3.0}}");
+        }
+
+        builder.Append("]}");
+        return builder.ToString();
+    }
+
+    public override void Dispose() => _sender.Dispose();
+}
+
+/// <summary>
+/// Fake ACC Broadcasting API v2 server: answers the adapter registration,
+/// serves entry list / track data on request and streams realtime updates.
+/// </summary>
+public sealed class AccFeeder : SyntheticFeeder
+{
+    private const int ConnectionId = 42;
+    private readonly UdpClient _server = new(new IPEndPoint(IPAddress.Loopback, 0));
+    private IPEndPoint? _adapterEndpoint;
+    private int _garbageRegistrationSent;
+
+    public int Port => ((IPEndPoint)_server.Client.LocalEndPoint!).Port;
+
+    public override async Task RunAsync(CancellationToken cancellationToken)
+    {
+        var receive = ReceiveLoopAsync(cancellationToken);
+        var started = DateTimeOffset.UtcNow;
+        var tick = 0;
+        var lastMode = FeederMode.Silent;
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            var mode = Mode;
+            var elapsed = (DateTimeOffset.UtcNow - started).TotalSeconds;
+            try
+            {
+                if (mode == FeederMode.Good && _adapterEndpoint is not null)
+                {
+                    if (Volatile.Read(ref _garbageRegistrationSent) == 1)
+                    {
+                        // Registration was rejected during garbage; accept again.
+                        Send(RegistrationResult(success: true));
+                        Interlocked.Exchange(ref _garbageRegistrationSent, 0);
+                    }
+
+                    if (tick % 5 == 0)
+                        Send(RealtimeUpdate());
+                    for (var car = 0; car < 4; car++)
+                        Send(RealtimeCarUpdate(car, elapsed));
+                }
+                else if (mode == FeederMode.Garbage && _adapterEndpoint is not null && tick % 2 == 0)
+                {
+                    SendGarbage(tick / 2 % 6, elapsed);
+                }
+            }
+            catch (SocketException)
+            {
+            }
+            catch (ObjectDisposedException)
+            {
+                break;
+            }
+
+            lastMode = mode;
+            tick++;
+            await DelayAsync(100, cancellationToken).ConfigureAwait(false);
+        }
+
+        try
+        {
+            await receive.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
+    private async Task ReceiveLoopAsync(CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            UdpReceiveResult result;
+            try
+            {
+                result = await _server.ReceiveAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (SocketException)
+            {
+                continue;
+            }
+
+            if (result.Buffer.Length == 0)
+                continue;
+            _adapterEndpoint = result.RemoteEndPoint;
+            try
+            {
+                switch (result.Buffer[0])
+                {
+                    case 1: // Register
+                        Send(RegistrationResult(success: true));
+                        break;
+                    case 10: // RequestEntryList
+                        Send(EntryList());
+                        for (var car = 0; car < 4; car++)
+                            Send(EntryListCar(car));
+                        break;
+                    case 11: // RequestTrackData
+                        Send(TrackData());
+                        break;
+                }
+            }
+            catch (SocketException)
+            {
+            }
+        }
+    }
+
+    private void SendGarbage(int kind, double elapsed)
+    {
+        switch (kind)
+        {
+            case 0:
+                Send(new byte[] { 99, 1, 2, 3 }); // unknown type
+                break;
+            case 1:
+                Send(new byte[] { 7, 0, 0, 0 }); // BroadcastingEvent, not implemented
+                break;
+            case 2:
+                Send(RealtimeCarUpdate(0, elapsed)[..40]); // truncated
+                break;
+            case 3:
+                Send(RealtimeCarUpdate(0, elapsed, splitCount: 17)); // unreasonable splits
+                break;
+            case 4:
+                if (Interlocked.Exchange(ref _garbageRegistrationSent, 1) == 0)
+                    Send(RegistrationResult(success: false));
+                Send(RealtimeCarUpdate(0, elapsed, nanPosition: true));
+                break;
+            default:
+                Send(RealtimeCarUpdate(99, elapsed)); // unknown car
+                break;
+        }
+    }
+
+    private void Send(byte[] packet)
+    {
+        if (_adapterEndpoint is not null)
+            _server.Send(packet, packet.Length, _adapterEndpoint);
+    }
+
+    private static byte[] Build(Action<BinaryWriter> write)
+    {
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
+        write(writer);
+        writer.Flush();
+        return stream.ToArray();
+    }
+
+    private static void WriteString(BinaryWriter writer, string value)
+    {
+        var bytes = Encoding.UTF8.GetBytes(value);
+        writer.Write((ushort)bytes.Length);
+        writer.Write(bytes);
+    }
+
+    private static void WriteLap(BinaryWriter writer, int lapTimeMs, ushort car, ushort driver, byte splitCount = 3)
+    {
+        writer.Write(lapTimeMs);
+        writer.Write(car);
+        writer.Write(driver);
+        writer.Write(splitCount);
+        for (var i = 0; i < splitCount; i++)
+            writer.Write(40000 + i * 1000);
+        writer.Write((byte)0);
+        writer.Write((byte)1);
+        writer.Write((byte)0);
+        writer.Write((byte)0);
+    }
+
+    private static byte[] RegistrationResult(bool success) => Build(writer =>
+    {
+        writer.Write((byte)1);
+        writer.Write(ConnectionId);
+        writer.Write((byte)(success ? 1 : 0));
+        writer.Write((byte)1);
+        WriteString(writer, success ? string.Empty : "Synthetic registration failure");
+    });
+
+    private static byte[] EntryList() => Build(writer =>
+    {
+        writer.Write((byte)4);
+        writer.Write(ConnectionId);
+        writer.Write((ushort)4);
+        for (ushort car = 0; car < 4; car++)
+            writer.Write(car);
+        writer.Write((ushort)4);
+        for (ushort driver = 0; driver < 4; driver++)
+            writer.Write(driver);
+    });
+
+    private static byte[] EntryListCar(int car) => Build(writer =>
+    {
+        writer.Write((byte)6);
+        writer.Write((ushort)car);
+        writer.Write((byte)12);
+        WriteString(writer, $"Team {car + 1}");
+        writer.Write(42 + car);
+        WriteString(writer, "BMW M4 GT3");
+        WriteString(writer, $"Team {car + 1} #{42 + car}");
+        writer.Write((byte)3);
+        writer.Write((byte)1);
+        writer.Write((ushort)car);
+        writer.Write((byte)1);
+        WriteString(writer, "Driver");
+        WriteString(writer, $"{car + 1}");
+        WriteString(writer, $"D{car + 1}");
+        WriteString(writer, $"D{car + 1}");
+        writer.Write((byte)2);
+    });
+
+    private static byte[] TrackData() => Build(writer =>
+    {
+        writer.Write((byte)5);
+        writer.Write(ConnectionId);
+        WriteString(writer, "Spa");
+        writer.Write(7);
+        writer.Write(7000);
+        writer.Write((byte)0);
+        writer.Write((byte)0);
+    });
+
+    private static byte[] RealtimeUpdate() => Build(writer =>
+    {
+        writer.Write((byte)2);
+        writer.Write((ushort)1);
+        writer.Write((ushort)2);
+        writer.Write((byte)10);
+        writer.Write((byte)5);
+        writer.Write(120000f);
+        writer.Write(3600000f);
+        writer.Write(-1);
+        WriteString(writer, string.Empty);
+        WriteString(writer, string.Empty);
+        WriteString(writer, string.Empty);
+        writer.Write((byte)0);
+        writer.Write((ushort)1200);
+        writer.Write((byte)20);
+        writer.Write((byte)25);
+        writer.Write((byte)0);
+        writer.Write((byte)0);
+        writer.Write((byte)0);
+        WriteLap(writer, 120000, 0, 0);
+    });
+
+    private static byte[] RealtimeCarUpdate(
+        int car,
+        double elapsed,
+        byte splitCount = 3,
+        bool nanPosition = false)
+    {
+        var spline = (float)((elapsed * 0.02 + car * 0.1) % 1.0);
+        return Build(writer =>
+        {
+            writer.Write((byte)3);
+            writer.Write((ushort)car);
+            writer.Write((ushort)(car < 4 ? car : 0));
+            writer.Write((byte)3);
+            writer.Write(nanPosition ? float.NaN : spline * 7000f);
+            writer.Write(nanPosition ? float.NaN : 100f);
+            writer.Write(1.25f);
+            writer.Write((byte)1);
+            writer.Write((ushort)240);
+            writer.Write((ushort)(car < 4 ? car + 1 : 1));
+            writer.Write((ushort)(car < 4 ? car + 1 : 1));
+            writer.Write((ushort)(car < 4 ? car + 1 : 1));
+            writer.Write(nanPosition ? float.NaN : spline);
+            writer.Write((ushort)15);
+            writer.Write(250);
+            WriteLap(writer, 120000, (ushort)car, (ushort)car, splitCount);
+            WriteLap(writer, 121000, (ushort)car, (ushort)car);
+            WriteLap(writer, 60000, (ushort)car, (ushort)car);
+        });
+    }
+
+    public override void Dispose() => _server.Dispose();
+}
+
+/// <summary>AC1 Python-bridge JSON file, rewritten atomically at 5 Hz.</summary>
+public sealed class Ac1Feeder : SyntheticFeeder
+{
+    private readonly string _path;
+
+    public Ac1Feeder(string path) => _path = path;
+
+    public override async Task RunAsync(CancellationToken cancellationToken)
+    {
+        var started = DateTimeOffset.UtcNow;
+        var tick = 0;
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            var mode = Mode;
+            var elapsed = (DateTimeOffset.UtcNow - started).TotalSeconds;
+            try
+            {
+                if (mode == FeederMode.Good)
+                {
+                    WriteAtomic(SnapshotJson(DateTimeOffset.UtcNow, elapsed));
+                }
+                else if (mode == FeederMode.Garbage && tick % 2 == 0)
+                {
+                    switch (tick / 2 % 4)
+                    {
+                        case 0:
+                            WriteAtomic("{ not json");
+                            break;
+                        case 1:
+                            WriteAtomic(SnapshotJson(DateTimeOffset.UtcNow.AddSeconds(-30), elapsed));
+                            break;
+                        case 2:
+                            WriteAtomic(SnapshotJson(DateTimeOffset.UtcNow, elapsed)
+                                .Replace("\"protocol_version\":1", "\"protocol_version\":99"));
+                            break;
+                        default:
+                            WriteAtomic("{\"protocol_version\":1,\"published_at_unix_s\":NaN,\"cars\":[]}");
+                            break;
+                    }
+                }
+                else if (mode == FeederMode.Silent && File.Exists(_path))
+                {
+                    File.Delete(_path);
+                }
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+
+            tick++;
+            await DelayAsync(200, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private void WriteAtomic(string content)
+    {
+        var temp = _path + ".tmp";
+        File.WriteAllText(temp, content);
+        File.Move(temp, _path, overwrite: true);
+    }
+
+    private static string SnapshotJson(DateTimeOffset publishedAt, double elapsed)
+    {
+        var builder = new StringBuilder();
+        builder.Append("{\"protocol_version\":1,\"simulator\":\"assetto_corsa_2014\"")
+            .Append(",\"published_at_unix_s\":")
+            .Append((publishedAt.ToUnixTimeMilliseconds() / 1000.0).ToString("F3", CultureInfo.InvariantCulture))
+            .Append(",\"track\":\"ks_silverstone\",\"layout\":\"gp\",\"cars\":[");
+        for (var i = 0; i < 4; i++)
+        {
+            if (i > 0)
+                builder.Append(',');
+            var progress = (elapsed * 0.02 + i * 0.1) % 1.0;
+            builder.Append("{\"car_id\":").Append(i)
+                .Append(",\"is_player\":").Append(i == 0 ? "true" : "false")
+                .Append(",\"driver_name\":\"Driver ").Append(i + 1).Append('"')
+                .Append(",\"car_name\":\"ks_porsche_911_gt3_r\",\"display_name\":\"Porsche 911 GT3 R\"")
+                .Append(",\"lap_count\":2,\"official_position\":").Append(i + 1)
+                .Append(",\"realtime_position\":").Append(i + 1)
+                .Append(",\"best_lap_time_ms\":120000")
+                .Append(",\"world_x\":").Append((progress * 5000).ToString("F1", CultureInfo.InvariantCulture))
+                .Append(",\"world_z\":100.0")
+                .Append(",\"track_position\":").Append(progress.ToString("F4", CultureInfo.InvariantCulture))
+                .Append(",\"brand\":\"Porsche\",\"vehicle_class\":\"GT3\",\"team_name\":\"Team Red\",\"team_color\":\"#FF3300\"}");
+        }
+
+        builder.Append("]}");
+        return builder.ToString();
+    }
+}
+
+/// <summary>
+/// AC EVO named shared memory: creates the two pages the adapter opens
+/// read-only and mutates them at 10 Hz. Windows only.
+/// </summary>
+public sealed class EvoFeeder : SyntheticFeeder
+{
+    private readonly MemoryMappedFile _graphicsMap;
+    private readonly MemoryMappedFile _staticMap;
+    private readonly MemoryMappedViewAccessor _graphicsWriter;
+    private readonly MemoryMappedViewAccessor _staticWriter;
+    private readonly byte[] _graphics = new byte[8192];
+    private readonly byte[] _staticPage = new byte[2048];
+
+    public EvoFeeder()
+    {
+        _graphicsMap = MemoryMappedFile.CreateOrOpen(@"Local\acevo_pmf_graphics", 8192);
+        _staticMap = MemoryMappedFile.CreateOrOpen(@"Local\acevo_pmf_static", 2048);
+        _graphicsWriter = _graphicsMap.CreateViewAccessor(0, 8192, MemoryMappedFileAccess.ReadWrite);
+        _staticWriter = _staticMap.CreateViewAccessor(0, 2048, MemoryMappedFileAccess.ReadWrite);
+        WriteStatic();
+        WriteGraphics(elapsed: 0, activeCars: 4, duplicateGuid: false, nanCoordinates: false);
+    }
+
+    public override async Task RunAsync(CancellationToken cancellationToken)
+    {
+        var started = DateTimeOffset.UtcNow;
+        var tick = 0;
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            var mode = Mode;
+            var elapsed = (DateTimeOffset.UtcNow - started).TotalSeconds;
+            if (mode == FeederMode.Good)
+            {
+                WriteGraphics(elapsed, activeCars: 4, duplicateGuid: false, nanCoordinates: false);
+            }
+            else if (mode == FeederMode.Garbage && tick % 2 == 0)
+            {
+                switch (tick / 2 % 3)
+                {
+                    case 0:
+                        WriteGraphics(elapsed, activeCars: 61, duplicateGuid: false, nanCoordinates: false);
+                        break;
+                    case 1:
+                        WriteGraphics(elapsed, activeCars: 4, duplicateGuid: true, nanCoordinates: false);
+                        break;
+                    default:
+                        WriteGraphics(elapsed, activeCars: 4, duplicateGuid: false, nanCoordinates: true);
+                        break;
+                }
+            }
+            else if (mode == FeederMode.Silent)
+            {
+                WriteGraphics(elapsed, activeCars: 0, duplicateGuid: false, nanCoordinates: false);
+            }
+
+            tick++;
+            await DelayAsync(100, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private void WriteStatic()
+    {
+        Array.Clear(_staticPage);
+        _staticPage[69] = 1;
+        _staticPage[70] = 2;
+        Encoding.ASCII.GetBytes("silverstone").CopyTo(_staticPage, 136);
+        Encoding.ASCII.GetBytes("gp").CopyTo(_staticPage, 169);
+        _staticWriter.WriteArray(0, _staticPage, 0, _staticPage.Length);
+    }
+
+    private void WriteGraphics(double elapsed, byte activeCars, bool duplicateGuid, bool nanCoordinates)
+    {
+        Array.Clear(_graphics);
+        BinaryPrimitives.WriteUInt64LittleEndian(_graphics.AsSpan(24, 8), 1);
+        BinaryPrimitives.WriteUInt64LittleEndian(_graphics.AsSpan(32, 8), 2);
+        BinaryPrimitives.WriteInt32LittleEndian(_graphics.AsSpan(2384, 4), 8);
+        BinaryPrimitives.WriteUInt32LittleEndian(_graphics.AsSpan(2388, 4), 1);
+        BinaryPrimitives.WriteUInt32LittleEndian(_graphics.AsSpan(2392, 4), 4);
+        BinaryPrimitives.WriteInt32LittleEndian(_graphics.AsSpan(2396, 4), 121000);
+        BinaryPrimitives.WriteInt32LittleEndian(_graphics.AsSpan(2400, 4), 118000);
+        Encoding.ASCII.GetBytes("Player").CopyTo(_graphics, 3020);
+        Encoding.ASCII.GetBytes("One").CopyTo(_graphics, 3053);
+        Encoding.ASCII.GetBytes("ks_porsche_911_gt3_r").CopyTo(_graphics, 3086);
+        for (var i = 0; i < 4; i++)
+        {
+            var x = nanCoordinates && i == 0 ? float.NaN : (float)(elapsed * 50 + i * 100);
+            WriteSingle(3124 + i * 12, x);
+            WriteSingle(3128 + i * 12, 2f);
+            WriteSingle(3132 + i * 12, 3f);
+            var guidLow = duplicateGuid && i == 1 ? 1UL : (ulong)(i * 2 + 1);
+            var guidHigh = duplicateGuid && i == 1 ? 2UL : (ulong)(i * 2 + 2);
+            BinaryPrimitives.WriteUInt64LittleEndian(_graphics.AsSpan(3940 + i * 16, 8), guidLow);
+            BinaryPrimitives.WriteUInt64LittleEndian(_graphics.AsSpan(3948 + i * 16, 8), guidHigh);
+        }
+
+        WriteSingle(3844, 1.25f);
+        _graphics[3852] = activeCars;
+        _graphicsWriter.WriteArray(0, _graphics, 0, _graphics.Length);
+    }
+
+    private void WriteSingle(int offset, float value) =>
+        BinaryPrimitives.WriteInt32LittleEndian(
+            _graphics.AsSpan(offset, 4), BitConverter.SingleToInt32Bits(value));
+
+    public override void Dispose()
+    {
+        _graphicsWriter.Dispose();
+        _staticWriter.Dispose();
+        _graphicsMap.Dispose();
+        _staticMap.Dispose();
+    }
+}
+
+/// <summary>All adapters + feeders + coordinator wired as in the real app.</summary>
+public sealed class SyntheticHarness : IAsyncDisposable
+{
+    private readonly CancellationTokenSource _feederLifetime = new();
+    private readonly List<Task> _feederTasks = new();
+    private readonly string _tempDirectory;
+
+    private SyntheticHarness(string tempDirectory) => _tempDirectory = tempDirectory;
+
+    public required TelemetryCoordinator Coordinator { get; init; }
+    public required IReadOnlyList<ITelemetryAdapter> Adapters { get; init; }
+    public required IReadOnlyList<SyntheticFeeder> Feeders { get; init; }
+    public required IReadOnlyList<string> SimulatorIds { get; init; }
+
+    public static SyntheticHarness Create()
+    {
+        var tempDirectory = Path.Combine(
+            Path.GetTempPath(), "tres-synthetic-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDirectory);
+
+        var f1Port = SyntheticFeeder.FreeUdpPort();
+        var lmuPort = SyntheticFeeder.FreeUdpPort();
+        var accFeeder = new AccFeeder();
+        var adapters = new List<ITelemetryAdapter>
+        {
+            new F1UdpTelemetryAdapter(f1Port),
+            new LmuUdpTelemetryAdapter(lmuPort, IPAddress.Loopback),
+            new AccUdpTelemetryAdapter(host: "127.0.0.1", port: accFeeder.Port),
+            new Ac1JsonTelemetryAdapter(Path.Combine(tempDirectory, "ac1.json"),
+                maximumAge: TimeSpan.FromSeconds(2))
+        };
+        var feeders = new List<SyntheticFeeder>
+        {
+            new F1Feeder(f1Port),
+            new LmuFeeder(lmuPort),
+            accFeeder,
+            new Ac1Feeder(Path.Combine(tempDirectory, "ac1.json"))
+        };
+
+        if (OperatingSystem.IsWindows())
+        {
+            adapters.Add(new EvoSharedMemoryTelemetryAdapter());
+            feeders.Add(new EvoFeeder());
+        }
+
+        return new SyntheticHarness(tempDirectory)
+        {
+            Coordinator = new TelemetryCoordinator(
+                adapters,
+                pollInterval: TimeSpan.FromMilliseconds(20),
+                maximumAge: TimeSpan.FromSeconds(2)),
+            Adapters = adapters,
+            Feeders = feeders,
+            SimulatorIds = adapters.ConvertAll(adapter => adapter.SimulatorId)
+        };
+    }
+
+    public async Task StartAsync()
+    {
+        foreach (var feeder in Feeders)
+            _feederTasks.Add(feeder.RunAsync(_feederLifetime.Token));
+        await Coordinator.StartAsync().ConfigureAwait(false);
+    }
+
+    public void SetMode(FeederMode mode)
+    {
+        foreach (var feeder in Feeders)
+            feeder.Mode = mode;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _feederLifetime.Cancel();
+        await Coordinator.DisposeAsync().ConfigureAwait(false);
+        foreach (var feeder in Feeders)
+            feeder.Dispose();
+        try
+        {
+            await Task.WhenAll(_feederTasks).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+
+        _feederLifetime.Dispose();
+        try
+        {
+            Directory.Delete(_tempDirectory, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+}

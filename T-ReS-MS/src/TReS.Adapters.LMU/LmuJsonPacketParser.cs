@@ -53,7 +53,10 @@ public static class LmuJsonPacketParser
         try
         {
             using var document = JsonDocument.Parse(utf8Json);
-            return TryGetString(document.RootElement, "Type", out packetType);
+            // TryGetProperty throws on non-object roots; a datagram like "[]" must be
+            // rejected as a bad packet, not kill the adapter receive loop.
+            return document.RootElement.ValueKind == JsonValueKind.Object &&
+                TryGetString(document.RootElement, "Type", out packetType);
         }
         catch (JsonException)
         {

@@ -48,3 +48,13 @@ Durante esta validación no había una sesión de F1 25 abierta. Por tanto, se c
 ## Observación de mantenimiento
 
 La compilación local detectó una advertencia de Inno Setup por el identificador de arquitectura antiguo `x64`. Se corrigió a `x64compatible` y se excluyeron los símbolos `.pdb` del instalador. La recompilación posterior terminó sin advertencias y la instalación/desinstalación temporal pasó.
+
+## Pruebas sintéticas de continuidad y malfunction
+
+Se añadieron pruebas de integración que alimentan cada simulador por su
+transporte real (UDP F1/LMU/ACC, archivo JSON de AC1 y memoria compartida
+de EVO) durante 15 s en el CI de Windows, midiendo snapshots distintos y
+hueco máximo, seguidas de una fase de datos fallidos, silencio y
+recuperación sin reiniciar. Detalle, métricas y límites en
+[synthetic-telemetry-tests.md](synthetic-telemetry-tests.md). Estas pruebas
+no sustituyen la revalidación en sesión real del issue #4.

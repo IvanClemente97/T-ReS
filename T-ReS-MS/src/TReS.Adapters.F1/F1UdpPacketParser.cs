@@ -88,9 +88,11 @@ public static class F1UdpPacketParser
     public static bool TryGetPacketId(ReadOnlyMemory<byte> payload, out byte packetId)
     {
         packetId = 0;
-        if (payload.Length < 6)
+        // Header layout: format(2) year major minor packetVersion, then packetId at offset 6.
+        // Reading offset 5 would filter on PacketVersion and silently drop valid packets.
+        if (payload.Length < 7)
             return false;
-        packetId = payload.Span[5];
+        packetId = payload.Span[6];
         return true;
     }
 
@@ -116,7 +118,7 @@ public static class F1UdpPacketParser
             };
             return packet is not null;
         }
-        catch (Exception ex) when (ex is EndOfStreamException or IOException or ArgumentException or OverflowException)
+        catch (Exception ex) when (ex is EndOfStreamException or IOException or InvalidDataException or ArgumentException or OverflowException)
         {
             packet = null;
             return false;

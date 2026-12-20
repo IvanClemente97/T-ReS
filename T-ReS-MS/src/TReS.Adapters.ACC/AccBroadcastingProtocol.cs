@@ -96,7 +96,7 @@ public static class AccBroadcastingPacketParser
 
             return packet is not null;
         }
-        catch (Exception ex) when (ex is EndOfStreamException or IOException or ArgumentException or OverflowException)
+        catch (Exception ex) when (ex is EndOfStreamException or IOException or InvalidDataException or ArgumentException or OverflowException)
         {
             packet = null;
             return false;
