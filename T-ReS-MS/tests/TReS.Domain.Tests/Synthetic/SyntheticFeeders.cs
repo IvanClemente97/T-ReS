@@ -135,11 +135,13 @@ public sealed class F1Feeder : SyntheticFeeder
                     Send(MotionPacket(elapsed));
                     Send(CarTelemetryPacket());
                     Send(CarStatusPacket());
+                    if (tick % 20 == 0)
+                        Send(CarSetupsPacket());
                     Send(SessionHistoryPacket(tick % 4));
                 }
                 else if (mode == FeederMode.Garbage && tick % 4 == 0)
                 {
-                    SendGarbage(tick / 4 % 13, elapsed);
+                    SendGarbage(tick / 4 % 14, elapsed);
                 }
             }
             catch (SocketException)
@@ -196,8 +198,11 @@ public sealed class F1Feeder : SyntheticFeeder
             case 11:
                 Send(CarTelemetryPacket(nanPedals: true)); // NaN throttle/brake/pressures
                 break;
-            default:
+            case 12:
                 Send(CarStatusPacket(unknownCompound: true)); // visual compound 99
+                break;
+            default:
+                Send(CarSetupsPacket()[..100]); // truncated Car Setups
                 break;
         }
     }
@@ -473,6 +478,43 @@ public sealed class F1Feeder : SyntheticFeeder
             writer.Write(0f); // ERS deployed this lap
             writer.Write((byte)0); // network paused
         }
+    });
+
+    // Car Setups (PacketId 5), real layout per format: 49 B/car in 2023
+    // (no engine braking), 50 B/car from 2024, plus next-front-wing float.
+    // Player car (index 0) carries a recognisable setup.
+    private byte[] CarSetupsPacket() => Build(writer =>
+    {
+        WriteHeader(writer, 5, SessionUid);
+        for (var i = 0; i < CarSlots; i++)
+        {
+            writer.Write((byte)(i == 0 ? 32 : 20)); // front wing
+            writer.Write((byte)28); // rear wing
+            writer.Write((byte)55); // differential on throttle
+            writer.Write((byte)45); // differential off throttle
+            writer.Write(-3.40f); // front camber
+            writer.Write(-1.90f); // rear camber
+            writer.Write(0.05f); // front toe
+            writer.Write(0.15f); // rear toe
+            writer.Write((byte)35); // front suspension
+            writer.Write((byte)12); // rear suspension
+            writer.Write((byte)8); // front anti-roll bar
+            writer.Write((byte)6); // rear anti-roll bar
+            writer.Write((byte)22); // front ride height
+            writer.Write((byte)38); // rear ride height
+            writer.Write((byte)98); // brake pressure
+            writer.Write((byte)56); // brake bias
+            if (_format != 2023)
+                writer.Write((byte)70); // engine braking (F1 24+)
+            writer.Write(21.0f); // rear left pressure psi
+            writer.Write(21.0f); // rear right
+            writer.Write(23.5f); // front left
+            writer.Write(23.5f); // front right
+            writer.Write((byte)0); // ballast
+            writer.Write(12.5f); // fuel load
+        }
+
+        writer.Write(33f); // next front wing value
     });
 
     private static void WriteFixedString(BinaryWriter writer, string value, int length)

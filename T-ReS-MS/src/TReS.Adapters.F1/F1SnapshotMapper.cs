@@ -69,6 +69,25 @@ public static class F1SnapshotMapper
         IReadOnlyDictionary<byte, F1SessionHistoryPacket>? historyByCar,
         IReadOnlyList<TimeSpan>? playerLapHistory,
         DateTimeOffset sourceTimestamp,
+        out SessionSnapshot? snapshot) =>
+        TryCreateSnapshot(session, participants, lapData, fastestLap, motion,
+            bestLapMillisecondsByCar, carTelemetry, carStatus, historyByCar,
+            playerLapHistory, null, sourceTimestamp, out snapshot);
+
+    /// <summary>Full mapping including the Car Setups packet (player setup only).</summary>
+    public static bool TryCreateSnapshot(
+        F1SessionPacket session,
+        F1ParticipantsPacket participants,
+        F1LapDataPacket lapData,
+        F1FastestLapEventPacket? fastestLap,
+        F1MotionPacket? motion,
+        IReadOnlyDictionary<byte, uint>? bestLapMillisecondsByCar,
+        F1CarTelemetryPacket? carTelemetry,
+        F1CarStatusPacket? carStatus,
+        IReadOnlyDictionary<byte, F1SessionHistoryPacket>? historyByCar,
+        IReadOnlyList<TimeSpan>? playerLapHistory,
+        F1CarSetupsPacket? carSetups,
+        DateTimeOffset sourceTimestamp,
         out SessionSnapshot? snapshot)
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -214,6 +233,23 @@ public static class F1SnapshotMapper
                 ? TimeSpan.FromMilliseconds(historySector3)
                 : DerivedSector3(lap);
 
+            // Best sectors of the session for every car, from its completed
+            // laps in Session History (valid-sector flags already applied
+            // by the parser). This is what colours the qualifying tower
+            // purple/green/yellow; without history they stay null.
+            TimeSpan? bestSector1 = null, bestSector2 = null, bestSector3 = null;
+            if (historyByCar is not null &&
+                historyByCar.TryGetValue(participant.Index, out var carHistory) &&
+                Matches(carHistory.Header))
+            {
+                foreach (var completedLap in carHistory.CompletedLaps)
+                {
+                    bestSector1 = MinSector(bestSector1, completedLap.Sector1Milliseconds);
+                    bestSector2 = MinSector(bestSector2, completedLap.Sector2Milliseconds);
+                    bestSector3 = MinSector(bestSector3, completedLap.Sector3Milliseconds);
+                }
+            }
+
             var driverId = $"f1-driver:{participant.DriverId}:{participant.NetworkId}";
             cars.Add(new CarTelemetry(
                 new DriverIdentity(
@@ -261,7 +297,14 @@ public static class F1SnapshotMapper
                 DrsActive = telemetry is null ? null : telemetry.Drs != 0,
                 TyreCompound = status is null ? null : CompoundName(status.VisualTyreCompound),
                 TyreAgeLaps = status?.TyresAgeLaps,
-                TyrePressuresBar = PressuresBar(telemetry)
+                TyrePressuresBar = PressuresBar(telemetry),
+                BestSector1Time = bestSector1,
+                BestSector2Time = bestSector2,
+                BestSector3Time = bestSector3,
+                PitStops = lap.NumPitStops,
+                FuelInTankKg = FiniteOrNull(status?.FuelInTank),
+                FuelRemainingLaps = FiniteOrNull(status?.FuelRemainingLaps),
+                FrontBrakeBiasPercent = status is { FrontBrakeBias: > 0 } ? status.FrontBrakeBias : null
             });
         }
 
@@ -274,10 +317,89 @@ public static class F1SnapshotMapper
             TotalLaps = session.TotalLaps > 0 ? session.TotalLaps : null,
             SessionTimeRemaining = timeRemaining,
             SessionElapsed = elapsed,
-            PlayerLapHistory = playerLapHistory ?? Array.Empty<TimeSpan>()
+            PlayerLapHistory = playerLapHistory ?? Array.Empty<TimeSpan>(),
+            PlayerSetup = PlayerSetupOf(carSetups, header),
+            SessionDetail = SessionDetailName(session.SessionType, header.PacketFormat)
         };
         return true;
     }
+
+    private static TimeSpan? MinSector(TimeSpan? current, int? candidateMilliseconds)
+    {
+        if (candidateMilliseconds is not int candidate || candidate <= 0)
+            return current;
+        var value = TimeSpan.FromMilliseconds(candidate);
+        return current is null || value < current.Value ? value : current;
+    }
+
+    private static double? FiniteOrNull(float? value) =>
+        value is float number && float.IsFinite(number) && number >= 0 ? number : null;
+
+    // Only the player's setup is exposed: the game blanks other players'
+    // setups in multiplayer, so rival values are not reliable truth. A
+    // non-finite or all-zero setup means "not reported yet" and stays null
+    // instead of showing a fake garage sheet.
+    private static CarSetup? PlayerSetupOf(F1CarSetupsPacket? carSetups, F1PacketHeader header)
+    {
+        if (carSetups is null ||
+            carSetups.Header.SessionUid != header.SessionUid ||
+            carSetups.Header.PacketFormat != header.PacketFormat ||
+            header.PlayerCarIndex >= carSetups.Cars.Count)
+            return null;
+        var setup = carSetups.Cars[header.PlayerCarIndex];
+        var psi = setup.TyrePressuresPsi;
+        if (psi.Count != 4)
+            return null;
+        foreach (var value in psi)
+        {
+            if (!float.IsFinite(value) || value <= 0 || value > 60)
+                return null;
+        }
+
+        if (!float.IsFinite(setup.FrontCamber) || !float.IsFinite(setup.RearCamber) ||
+            !float.IsFinite(setup.FrontToe) || !float.IsFinite(setup.RearToe) ||
+            !float.IsFinite(setup.FuelLoad) || setup.FuelLoad < 0)
+            return null;
+
+        return new CarSetup(
+            setup.FrontWing, setup.RearWing, setup.OnThrottle, setup.OffThrottle,
+            setup.FrontCamber, setup.RearCamber, setup.FrontToe, setup.RearToe,
+            setup.FrontSuspension, setup.RearSuspension,
+            setup.FrontAntiRollBar, setup.RearAntiRollBar,
+            setup.FrontSuspensionHeight, setup.RearSuspensionHeight,
+            setup.BrakePressure, setup.BrakeBias, setup.EngineBraking,
+            // Wire order RL, RR, FL, FR -> domain FL, FR, RL, RR.
+            new double[] { psi[2], psi[3], psi[0], psi[1] },
+            setup.Ballast, setup.FuelLoad)
+        {
+            NextFrontWing = float.IsFinite(carSetups.NextFrontWingValue)
+                ? carSetups.NextFrontWingValue
+                : null
+        };
+    }
+
+    // Fine session detail from the session-type appendix. Sprint shootout
+    // (10-14 from 2024) is qualifying for layout purposes but labelled as
+    // sprint so the engineer never calls it Q1/Q2/Q3.
+    private static string? SessionDetailName(byte sessionType, ushort packetFormat) =>
+        sessionType switch
+        {
+            1 => "Práctica 1",
+            2 => "Práctica 2",
+            3 => "Práctica 3",
+            4 => "Práctica corta",
+            5 => "Q1",
+            6 => "Q2",
+            7 => "Q3",
+            8 => "Clasificación corta",
+            9 => "Clasificación a una vuelta",
+            10 or 11 or 12 or 13 or 14 when packetFormat != 2023 => "Clasificación sprint",
+            15 or 16 or 17 when packetFormat != 2023 => "Carrera",
+            10 or 11 or 12 when packetFormat == 2023 => "Carrera",
+            18 when packetFormat != 2023 => "Contrarreloj",
+            13 when packetFormat == 2023 => "Contrarreloj",
+            _ => null
+        };
 
     private static (TimeSpan? Remaining, TimeSpan? Elapsed) SessionTimes(F1SessionPacket session)
     {

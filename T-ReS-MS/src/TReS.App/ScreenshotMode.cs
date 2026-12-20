@@ -21,21 +21,26 @@ namespace TReS.App;
 /// </summary>
 public partial class MainWindow
 {
-    private static (string? Path, string? Tab) ParseScreenshotArgs(string[] args)
+    private static (string? Path, string? Tab, string? Engineer) ParseScreenshotArgs(string[] args)
     {
         string? path = null;
         string? tab = null;
+        string? engineer = null;
         for (var index = 0; index < args.Length - 1; index++)
         {
             if (string.Equals(args[index], "--screenshot", StringComparison.OrdinalIgnoreCase))
                 path = args[index + 1];
             else if (string.Equals(args[index], "--tab", StringComparison.OrdinalIgnoreCase))
                 tab = args[index + 1].ToLowerInvariant();
+            else if (string.Equals(args[index], "--engineer", StringComparison.OrdinalIgnoreCase))
+                engineer = args[index + 1].ToLowerInvariant();
         }
 
         if (tab is not ("timing" or "mapa" or "telemetria" or "estrategia" or "sesion" or "ajustes"))
             tab = null;
-        return (string.IsNullOrWhiteSpace(path) ? null : path, tab);
+        if (engineer is not ("quali" or "race" or "practice"))
+            engineer = null;
+        return (string.IsNullOrWhiteSpace(path) ? null : path, tab, engineer);
     }
 
     private void CaptureScreenshotAndExit()
@@ -211,6 +216,13 @@ public partial class MainWindow
                     ? null
                     : new GapMeasurement(intervals[index], GapKind.TimeToCarAhead, GapUnit.Seconds),
                 CurrentSector = 1 + index % 3,
+                BestSector1Time = TimeSpan.FromSeconds(27.102 + index * 0.055),
+                BestSector2Time = TimeSpan.FromSeconds(25.579 + index * 0.062),
+                BestSector3Time = TimeSpan.FromSeconds(27.616 + index * 0.048),
+                PitStops = index % 2,
+                FuelInTankKg = isPlayer ? 42.5 : null,
+                FuelRemainingLaps = isPlayer ? 24.5 : null,
+                FrontBrakeBiasPercent = isPlayer ? 56 : null,
                 TyreCompound = compounds[index % compounds.Length],
                 TyreAgeLaps = 6 + index % 14,
                 // Full player-car detail only on the player's car, as a real
@@ -233,16 +245,38 @@ public partial class MainWindow
                 {
                     CurrentSector = 3,
                     TyreCompound = "Medio",
-                    TyreAgeLaps = 12
+                    TyreAgeLaps = 12,
+                    BestSector1Time = TimeSpan.FromSeconds(27.214),
+                    BestSector2Time = TimeSpan.FromSeconds(25.891),
+                    BestSector3Time = TimeSpan.FromSeconds(27.877)
                 };
             }
         }
 
+        var engineerPhase = _screenshotEngineer switch
+        {
+            "quali" => SessionPhase.Qualifying,
+            "practice" => SessionPhase.Practice,
+            _ => SessionPhase.Race
+        };
         return new SessionSnapshot(
             "f1", "Melbourne (ejemplo)", null, DateTimeOffset.UtcNow, cars)
         {
             TrackId = "demo-melbourne",
-            Phase = SessionPhase.Race,
+            Phase = engineerPhase,
+            SessionDetail = _screenshotEngineer switch
+            {
+                "quali" => "Q2",
+                "practice" => "Práctica 2",
+                _ => "Carrera"
+            },
+            PlayerSetup = new CarSetup(
+                32, 28, 55, 45, -3.40, -1.90, 0.05, 0.15,
+                35, 12, 8, 6, 22, 38, 98, 56, 70,
+                new double[] { 23.5, 23.5, 21.0, 21.0 }, 0, 12.5)
+            {
+                NextFrontWing = 33
+            },
             TotalLaps = 57,
             SessionElapsed = TimeSpan.FromMinutes(38) + TimeSpan.FromSeconds(24),
             SessionTimeRemaining = TimeSpan.FromMinutes(52) + TimeSpan.FromSeconds(10),

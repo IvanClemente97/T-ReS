@@ -86,3 +86,51 @@ public sealed class AdapterStatusRowViewModel : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
 }
+
+/// <summary>
+/// One engineer-tower row (qualifying sectors / race gaps / practice).
+/// Pooled like <see cref="CarRowViewModel"/> and updated at most at 4 Hz.
+/// Sector brushes carry purple/green/yellow semantics from the analyzer.
+/// </summary>
+public sealed class EngineerRowViewModel : INotifyPropertyChanged
+{
+    private string _position = "—";
+    private string _raceNumber = "—";
+    private string _driver = "—";
+    private string _main = "—";
+    private string _secondary = "—";
+    private string _sector1 = "—";
+    private string _sector2 = "—";
+    private string _sector3 = "—";
+    private bool _isPlayer;
+    private bool _showCutLine;
+    private Brush _teamBrush = Brushes.Gray;
+    private Brush _sector1Brush = Brushes.Gray;
+    private Brush _sector2Brush = Brushes.Gray;
+    private Brush _sector3Brush = Brushes.Gray;
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public string Position { get => _position; set => Set(ref _position, value); }
+    public string RaceNumber { get => _raceNumber; set => Set(ref _raceNumber, value); }
+    public string Driver { get => _driver; set => Set(ref _driver, value); }
+    public string Main { get => _main; set => Set(ref _main, value); }
+    public string Secondary { get => _secondary; set => Set(ref _secondary, value); }
+    public string Sector1 { get => _sector1; set => Set(ref _sector1, value); }
+    public string Sector2 { get => _sector2; set => Set(ref _sector2, value); }
+    public string Sector3 { get => _sector3; set => Set(ref _sector3, value); }
+    public bool IsPlayer { get => _isPlayer; set => Set(ref _isPlayer, value); }
+    public bool ShowCutLine { get => _showCutLine; set => Set(ref _showCutLine, value); }
+    public Brush TeamBrush { get => _teamBrush; set => Set(ref _teamBrush, value); }
+    public Brush Sector1Brush { get => _sector1Brush; set => Set(ref _sector1Brush, value); }
+    public Brush Sector2Brush { get => _sector2Brush; set => Set(ref _sector2Brush, value); }
+    public Brush Sector3Brush { get => _sector3Brush; set => Set(ref _sector3Brush, value); }
+
+    private void Set<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
+    {
+        if (Equals(field, value))
+            return;
+        field = value;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+    }
+}

@@ -38,6 +38,7 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
     private F1CarTelemetryPacket? _carTelemetry;
     private DateTimeOffset _carTelemetryReceived;
     private F1CarStatusPacket? _carStatus;
+    private F1CarSetupsPacket? _carSetups;
     private DateTimeOffset _carStatusReceived;
     private readonly Dictionary<byte, F1SessionHistoryPacket> _historyByCar = new();
     private readonly List<TimeSpan> _playerLapHistory = new();
@@ -193,7 +194,7 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
                 _diagnostics.Format = (ushort)(payload[0] | (payload[1] << 8));
         }
 
-        if (packetId is not (0 or 1 or 2 or 3 or 4 or 6 or 7 or 11))
+        if (packetId is not (0 or 1 or 2 or 3 or 4 or 5 or 6 or 7 or 11))
             return;
 
         if (!F1UdpPacketParser.TryParse(payload, out var packet, out var rejectionReason) || packet is null)
@@ -251,6 +252,12 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
 
                 TrackPlayerLapCompletion(lapData);
                 break;
+            case F1CarSetupsPacket carSetups:
+                // Cached per Session UID like Session/Participants: the
+                // setup only changes in the garage or at a pit stop, and
+                // the game does not guarantee a high send rate for it.
+                _carSetups = carSetups;
+                break;
             case F1CarTelemetryPacket carTelemetry:
                 _carTelemetry = carTelemetry;
                 _carTelemetryReceived = now;
@@ -301,7 +308,7 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
             if (_diagnostics.TrackId is sbyte trackId)
                 builder.Append(CultureInfo.InvariantCulture, $" · circuito id {trackId}");
             builder.Append(" · paquetes:");
-            foreach (var id in new byte[] { 0, 1, 2, 4, 6, 7, 11 })
+            foreach (var id in new byte[] { 0, 1, 2, 4, 5, 6, 7, 11 })
             {
                 var received = _diagnostics.Received.GetValueOrDefault(id);
                 var rejected = _diagnostics.Rejected.GetValueOrDefault(id);
@@ -311,6 +318,7 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
                     1 => "Session",
                     2 => "LapData",
                     4 => "Participants",
+                    5 => "CarSetups",
                     6 => "CarTelemetry",
                     7 => "CarStatus",
                     _ => "History"
@@ -399,6 +407,7 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
         _carTelemetryReceived = default;
         _carStatus = null;
         _carStatusReceived = default;
+        _carSetups = null;
         _historyByCar.Clear();
         _playerLapHistory.Clear();
         _playerHistoryIndex = null;
@@ -436,7 +445,7 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
             ? _carStatus : null;
         if (!F1SnapshotMapper.TryCreateSnapshot(session, participants, lapData, fastestLap, motion,
                 _bestLapMillisecondsByCar, carTelemetry, carStatus, _historyByCar,
-                _playerLapHistory.ToArray(), now, out var snapshot) ||
+                _playerLapHistory.ToArray(), _carSetups, now, out var snapshot) ||
             snapshot is null)
             return;
 

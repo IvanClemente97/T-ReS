@@ -90,6 +90,9 @@ public sealed record F1LapData(
 
     /// <summary>Current-lap sector 2 time (minutes part + ms part); null when not set yet.</summary>
     public int? Sector2Milliseconds { get; init; }
+
+    /// <summary>m_numPitStops: pit stops made so far.</summary>
+    public byte NumPitStops { get; init; }
 }
 
 public sealed record F1LapDataPacket(
@@ -152,11 +155,54 @@ public sealed record F1CarStatusData(
     byte Index,
     byte ActualTyreCompound,
     byte VisualTyreCompound,
-    byte TyresAgeLaps);
+    byte TyresAgeLaps)
+{
+    /// <summary>m_frontBrakeBias (percent), live-adjustable in the car.</summary>
+    public byte FrontBrakeBias { get; init; }
+
+    /// <summary>m_fuelInTank (kg).</summary>
+    public float FuelInTank { get; init; }
+
+    /// <summary>m_fuelRemainingLaps: laps of fuel left at current usage.</summary>
+    public float FuelRemainingLaps { get; init; }
+}
 
 public sealed record F1CarStatusPacket(
     F1PacketHeader Header,
     IReadOnlyList<F1CarStatusData> Cars) : F1Packet(Header);
+
+/// <summary>
+/// One CarSetupData entry. TyrePressuresPsi keeps the wire wheel order
+/// RL, RR, FL, FR; the mapper reorders to FL, FR,
+/// RL, RR. EngineBraking is null in format 2023 (field added in F1 24).
+/// </summary>
+public sealed record F1CarSetupData(
+    byte Index,
+    byte FrontWing,
+    byte RearWing,
+    byte OnThrottle,
+    byte OffThrottle,
+    float FrontCamber,
+    float RearCamber,
+    float FrontToe,
+    float RearToe,
+    byte FrontSuspension,
+    byte RearSuspension,
+    byte FrontAntiRollBar,
+    byte RearAntiRollBar,
+    byte FrontSuspensionHeight,
+    byte RearSuspensionHeight,
+    byte BrakePressure,
+    byte BrakeBias,
+    byte? EngineBraking,
+    IReadOnlyList<float> TyrePressuresPsi,
+    byte Ballast,
+    float FuelLoad);
+
+public sealed record F1CarSetupsPacket(
+    F1PacketHeader Header,
+    IReadOnlyList<F1CarSetupData> Cars,
+    float NextFrontWingValue) : F1Packet(Header);
 
 /// <summary>
 /// Parses every UDP format F1 25 can emit: its native 2025 layout, the legacy
@@ -212,6 +258,7 @@ public static class F1UdpPacketParser
                 2 => ReadLapData(reader, header),
                 3 => ReadEvent(reader, header),
                 4 => ReadParticipants(reader, header),
+                5 => ReadCarSetups(reader, header),
                 6 => ReadCarTelemetry(reader, header),
                 7 => ReadCarStatus(reader, header),
                 11 => ReadSessionHistory(reader, header),
@@ -259,6 +306,11 @@ public static class F1UdpPacketParser
             // was added before m_ersDeployedThisLap. The tyre fields sit
             // before that addition, at the same offsets in every format.
             7 => 29 + cars * (packetFormat == 2026 ? 59 : 55),
+            // Car Setups: 50 B/car from 2024 (m_engineBraking added in
+            // F1 24), 49 B/car in 2023, plus the 4 B next-front-wing
+            // trailer. 2023: 1111 B, 2024/2025: 1133 B, 2026: 1233 B
+            // (24 cars).
+            5 => 29 + cars * (packetFormat == 2023 ? 49 : 50) + 4,
             11 => 1460,
             _ => null
         };
@@ -347,6 +399,51 @@ public static class F1UdpPacketParser
         };
     }
 
+    // Car Setups (PacketId 5): the full garage setup per car. Only the
+    // player's setup is trustworthy (the game blanks other players in
+    // multiplayer), so the mapper exposes just that one; the packet is
+    // still parsed whole so a truncated datagram is rejected, not
+    // half-applied. Stride: 49 B/car in 2023, 50 B/car from 2024 when
+    // m_engineBraking was added between brake bias and tyre pressures.
+    private static F1CarSetupsPacket ReadCarSetups(BinaryReader reader, F1PacketHeader header)
+    {
+        var cars = new List<F1CarSetupData>(header.MaximumCars);
+        for (byte index = 0; index < header.MaximumCars; index++)
+        {
+            var frontWing = reader.ReadByte();
+            var rearWing = reader.ReadByte();
+            var onThrottle = reader.ReadByte();
+            var offThrottle = reader.ReadByte();
+            var frontCamber = reader.ReadSingle();
+            var rearCamber = reader.ReadSingle();
+            var frontToe = reader.ReadSingle();
+            var rearToe = reader.ReadSingle();
+            var frontSuspension = reader.ReadByte();
+            var rearSuspension = reader.ReadByte();
+            var frontAntiRollBar = reader.ReadByte();
+            var rearAntiRollBar = reader.ReadByte();
+            var frontHeight = reader.ReadByte();
+            var rearHeight = reader.ReadByte();
+            var brakePressure = reader.ReadByte();
+            var brakeBias = reader.ReadByte();
+            byte? engineBraking = header.PacketFormat == 2023 ? null : reader.ReadByte();
+            var pressures = new float[4];
+            for (var wheel = 0; wheel < 4; wheel++)
+                pressures[wheel] = reader.ReadSingle(); // PSI, wire order RL, RR, FL, FR
+            var ballast = reader.ReadByte();
+            var fuelLoad = reader.ReadSingle();
+            cars.Add(new F1CarSetupData(
+                index, frontWing, rearWing, onThrottle, offThrottle,
+                frontCamber, rearCamber, frontToe, rearToe,
+                frontSuspension, rearSuspension, frontAntiRollBar, rearAntiRollBar,
+                frontHeight, rearHeight, brakePressure, brakeBias, engineBraking,
+                pressures, ballast, fuelLoad));
+        }
+
+        var nextFrontWing = reader.ReadSingle();
+        return new F1CarSetupsPacket(header, cars, nextFrontWing);
+    }
+
     // Car Telemetry (PacketId 6): speed/throttle/brake/gear/DRS sit at the
     // same offsets in every format; what changes in 2026 is the stride
     // (59 B/car, m_engineTemperature uint8) and therefore the offset of
@@ -393,12 +490,26 @@ public static class F1UdpPacketParser
         var cars = new List<F1CarStatusData>(header.MaximumCars);
         for (byte index = 0; index < header.MaximumCars; index++)
         {
-            SkipExact(reader, 25); // Assists, fuel, RPM, gears, DRS allowed/distance
+            // Layout before the tyre fields is identical in every format:
+            // traction, ABS, fuel mix, front brake bias, pit limiter,
+            // fuel in tank/capacity/remaining laps, RPM, gears, DRS.
+            SkipExact(reader, 3); // Traction control, ABS, fuel mix
+            var frontBrakeBias = reader.ReadByte();
+            _ = reader.ReadByte(); // Pit limiter
+            var fuelInTank = reader.ReadSingle();
+            _ = reader.ReadSingle(); // Fuel capacity
+            var fuelRemainingLaps = reader.ReadSingle();
+            SkipExact(reader, 8); // Max/idle RPM, max gears, DRS allowed + distance
             var actualCompound = reader.ReadByte();
             var visualCompound = reader.ReadByte();
             var tyresAgeLaps = reader.ReadByte();
             SkipExact(reader, stride - 28);
-            cars.Add(new F1CarStatusData(index, actualCompound, visualCompound, tyresAgeLaps));
+            cars.Add(new F1CarStatusData(index, actualCompound, visualCompound, tyresAgeLaps)
+            {
+                FrontBrakeBias = frontBrakeBias,
+                FuelInTank = fuelInTank,
+                FuelRemainingLaps = fuelRemainingLaps
+            });
         }
 
         return new F1CarStatusPacket(header, cars);
@@ -551,7 +662,7 @@ public static class F1UdpPacketParser
         var position = reader.ReadByte();
         var currentLap = reader.ReadByte();
         var pitStatus = reader.ReadByte();
-        _ = reader.ReadByte(); // Number of pit stops
+        var numPitStops = reader.ReadByte(); // Number of pit stops
         var sector = reader.ReadByte();
         var lapInvalid = reader.ReadByte();
         _ = reader.ReadByte(); // Penalties
@@ -590,7 +701,8 @@ public static class F1UdpPacketParser
             resultStatus)
         {
             Sector1Milliseconds = sector1,
-            Sector2Milliseconds = sector2
+            Sector2Milliseconds = sector2,
+            NumPitStops = numPitStops
         };
     }
 

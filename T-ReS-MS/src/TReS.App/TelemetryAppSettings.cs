@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace TReS.App;
 
@@ -23,6 +24,18 @@ public sealed class TelemetryAppSettings
     public string? Ac1SnapshotPath { get; init; }
     public string? EvoServerLogPath { get; init; }
     public string? PreferredSimulator { get; init; }
+
+    /// <summary>Engineer mode on the TIMING tab. Off by default: Ivan opts in.</summary>
+    public bool EngineerEnabled { get; init; }
+
+    /// <summary>Engineer voice (local Windows TTS). Off by default so it never surprises.</summary>
+    public bool EngineerVoiceEnabled { get; init; }
+
+    /// <summary>SAPI voice rate, -10..10.</summary>
+    public int EngineerVoiceRate { get; init; }
+
+    /// <summary>SAPI voice volume, 0..100.</summary>
+    public int EngineerVoiceVolume { get; init; } = 100;
 
     public static string SettingsPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -87,8 +100,52 @@ public sealed class TelemetryAppSettings
             F1Port = f1Port,
             Ac1SnapshotPath = ac1Path,
             EvoServerLogPath = evoLogPath,
-            PreferredSimulator = preferred
+            PreferredSimulator = preferred,
+            EngineerEnabled = EngineerEnabled,
+            EngineerVoiceEnabled = EngineerVoiceEnabled,
+            EngineerVoiceRate = Math.Clamp(EngineerVoiceRate, -10, 10),
+            EngineerVoiceVolume = Math.Clamp(EngineerVoiceVolume, 0, 100)
         };
+    }
+
+    /// <summary>
+    /// Persists only the engineer preferences into settings.json, preserving
+    /// every other key (ports, paths, passwords) exactly as Ivan left it.
+    /// Creates the file/folder when missing. Failures are reported, never
+    /// thrown into the UI.
+    /// </summary>
+    public static string? SaveEngineerPreferences(
+        bool engineerEnabled, bool voiceEnabled, int voiceRate, int voiceVolume)
+    {
+        try
+        {
+            JsonObject root;
+            if (File.Exists(SettingsPath))
+            {
+                root = JsonNode.Parse(File.ReadAllText(SettingsPath),
+                    documentOptions: new JsonDocumentOptions
+                    {
+                        CommentHandling = JsonCommentHandling.Skip
+                    }) as JsonObject ?? new JsonObject();
+            }
+            else
+            {
+                root = new JsonObject();
+            }
+
+            root["engineerEnabled"] = engineerEnabled;
+            root["engineerVoiceEnabled"] = voiceEnabled;
+            root["engineerVoiceRate"] = Math.Clamp(voiceRate, -10, 10);
+            root["engineerVoiceVolume"] = Math.Clamp(voiceVolume, 0, 100);
+            Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
+            File.WriteAllText(SettingsPath,
+                root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return ex.Message;
+        }
     }
 
     private static int ValidPort(int value, int fallback, string name, System.Collections.Generic.List<string> warnings)

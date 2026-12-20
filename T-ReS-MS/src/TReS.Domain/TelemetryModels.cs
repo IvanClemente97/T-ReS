@@ -94,6 +94,60 @@ public sealed record CarTelemetry(
     /// rear-left, rear-right), or null when the source does not report them reliably.
     /// </summary>
     public IReadOnlyList<double>? TyrePressuresBar { get; init; }
+
+    /// <summary>Best sector 1 of the session (completed laps only), when known.</summary>
+    public TimeSpan? BestSector1Time { get; init; }
+
+    /// <summary>Best sector 2 of the session (completed laps only), when known.</summary>
+    public TimeSpan? BestSector2Time { get; init; }
+
+    /// <summary>Best sector 3 of the session (completed laps only), when known.</summary>
+    public TimeSpan? BestSector3Time { get; init; }
+
+    /// <summary>Pit stops made so far, when the source reports them.</summary>
+    public int? PitStops { get; init; }
+
+    /// <summary>Fuel in tank in kg (player car in F1), when reported.</summary>
+    public double? FuelInTankKg { get; init; }
+
+    /// <summary>Estimated laps of fuel remaining (player car in F1), when reported.</summary>
+    public double? FuelRemainingLaps { get; init; }
+
+    /// <summary>Current front brake bias percent (player car in F1), when reported.</summary>
+    public int? FrontBrakeBiasPercent { get; init; }
+}
+
+/// <summary>
+/// Player car setup exactly as reported by the simulator (F1 Car Setups
+/// packet). Read-only: telemetry cannot apply changes to the game, the
+/// driver applies any recommended adjustment in the garage. Tyre pressures
+/// are the setup pressures in psi in FL, FR, RL, RR order. EngineBraking is
+/// null in UDP format 2023, which does not carry the field.
+/// </summary>
+public sealed record CarSetup(
+    int FrontWing,
+    int RearWing,
+    int DifferentialOnThrottlePercent,
+    int DifferentialOffThrottlePercent,
+    double FrontCamberDegrees,
+    double RearCamberDegrees,
+    double FrontToeDegrees,
+    double RearToeDegrees,
+    int FrontSuspension,
+    int RearSuspension,
+    int FrontAntiRollBar,
+    int RearAntiRollBar,
+    int FrontRideHeight,
+    int RearRideHeight,
+    int BrakePressurePercent,
+    int BrakeBiasPercent,
+    int? EngineBrakingPercent,
+    IReadOnlyList<double> TyrePressuresPsi,
+    int Ballast,
+    double FuelLoadKg)
+{
+    /// <summary>Front wing value planned for the next pit stop, when reported.</summary>
+    public double? NextFrontWing { get; init; }
 }
 
 public sealed record SessionSnapshot(
@@ -122,6 +176,20 @@ public sealed record SessionSnapshot(
     /// Empty when no completed lap is known yet; reset when the session changes.
     /// </summary>
     public IReadOnlyList<TimeSpan> PlayerLapHistory { get; init; } = Array.Empty<TimeSpan>();
+
+    /// <summary>
+    /// Player car setup when the source reports it (F1 Car Setups). Rival
+    /// setups are never exposed here: in multiplayer the game blanks them
+    /// and they are not reliable truth.
+    /// </summary>
+    public CarSetup? PlayerSetup { get; init; }
+
+    /// <summary>
+    /// Fine session detail inside <see cref="Phase"/> when known, e.g.
+    /// "Q1", "Q2", "Q3", "Clasificación corta", "Sprint". Null when the
+    /// source only gives the coarse phase.
+    /// </summary>
+    public string? SessionDetail { get; init; }
 }
 
 public enum AdapterConnectionState

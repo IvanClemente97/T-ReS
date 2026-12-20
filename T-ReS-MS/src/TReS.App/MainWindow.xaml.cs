@@ -57,6 +57,7 @@ public partial class MainWindow : Window
     // never started and nothing is persisted in this mode.
     private readonly string? _screenshotPath;
     private readonly string? _screenshotTab;
+    private readonly string? _screenshotEngineer;
     private SessionSnapshot? _demoSnapshot;
 
     private string? _paceSignature;
@@ -117,7 +118,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        (_screenshotPath, _screenshotTab) = ParseScreenshotArgs(Environment.GetCommandLineArgs());
+        (_screenshotPath, _screenshotTab, _screenshotEngineer) = ParseScreenshotArgs(Environment.GetCommandLineArgs());
         _settings = TelemetryAppSettings.Load(out var settingsError);
         _adapters = CreateAdapters(_settings);
         _coordinator = new TelemetryCoordinator(
@@ -132,6 +133,7 @@ public partial class MainWindow : Window
         AdapterStatusItems.ItemsSource = _adapterRows;
         AdapterDetailItems.ItemsSource = _adapterRows;
         SessionAdapterItems.ItemsSource = _adapterRows;
+        InitializeEngineer();
 
         MapCanvas.SizeChanged += (_, _) =>
         {
@@ -153,6 +155,14 @@ public partial class MainWindow : Window
 
         if (_screenshotPath is not null)
         {
+            if (_screenshotEngineer is not null)
+            {
+                // Engineer screenshot variants: engineer on, voice stays off.
+                _engineerEnabled = true;
+                EngineerToggle.IsChecked = true;
+                UpdateEngineerVisibility();
+            }
+
             _demoSnapshot = BuildDemoSnapshot();
             DemoBadge.Visibility = Visibility.Visible;
             Title = "T-ReS MS — captura con datos de ejemplo";
@@ -253,6 +263,7 @@ public partial class MainWindow : Window
             // Shutdown continues even if a telemetry adapter fails to stop cleanly.
         }
 
+        _voiceService?.Dispose();
         Closing -= OnClosing;
         Close();
     }
@@ -278,6 +289,8 @@ public partial class MainWindow : Window
             _lastPaceHistory = Array.Empty<TimeSpan>();
             _lastSessionIdentityKey = string.Empty;
             _forceStaticRebuild = true;
+            _setupChanges.Reset();
+            _voiceEvents.Reset();
         }
         RefreshAdapterStatuses();
 
@@ -314,6 +327,7 @@ public partial class MainWindow : Window
             _lastRenderedSnapshotKey = null;
             RenderEmptyMap(
                 $"La aplicación está escuchando. Esperando datos válidos del simulador.\n{ListeningText()}");
+            UpdateEngineer(null, retained: false, now);
             return;
         }
 
@@ -362,6 +376,9 @@ public partial class MainWindow : Window
             UpdateCarRows(active.Cars);
             UpdatePlayerPanel(active);
         }
+
+        // Engineer text/voice at most 4 Hz, independent of the 60 Hz map.
+        UpdateEngineer(active, view.State == SessionRetentionState.Retained, now);
     }
 
     private static string FormatRetainedAge(TimeSpan age) =>
@@ -550,6 +567,7 @@ public partial class MainWindow : Window
 
     private void SetTab(string tab, bool refresh)
     {
+        _currentTab = tab;
         var mainVisible = tab is "timing" or "mapa" or "telemetria";
         MainPanelsGrid.Visibility = mainVisible ? Visibility.Visible : Visibility.Collapsed;
         StrategyPanel.Visibility = tab == "estrategia" ? Visibility.Visible : Visibility.Collapsed;
@@ -583,6 +601,9 @@ public partial class MainWindow : Window
             button.Foreground = activeTab ? CyanBrush : GreyBrush;
             button.BorderBrush = activeTab ? CyanBrush : Brushes.Transparent;
         }
+
+        // Engineer mode replaces TIMING automatically; other tabs unchanged.
+        UpdateEngineerVisibility();
 
         // Panel sizes changed: static map scene and pace chart must redraw.
         _forceStaticRebuild = true;
