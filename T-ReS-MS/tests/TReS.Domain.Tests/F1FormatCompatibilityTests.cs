@@ -38,6 +38,38 @@ public sealed class F1FormatCompatibilityTests
             Assert.Equal(1.0, car.IntervalGap!.Value);
         });
         Assert.Equal(SessionPhase.Race, snapshot.Phase);
+
+        // GUI redesign data layer, same values in every format: session
+        // clock, player telemetry/status, sectors, team and lap history.
+        Assert.Equal(57, snapshot.TotalLaps);
+        Assert.Equal(TimeSpan.FromSeconds(1800), snapshot.SessionTimeRemaining);
+        Assert.Equal(TimeSpan.FromSeconds(1800), snapshot.SessionElapsed);
+        Assert.Equal(
+            new[] { TimeSpan.FromSeconds(91), TimeSpan.FromSeconds(90), TimeSpan.FromSeconds(92) },
+            snapshot.PlayerLapHistory);
+        var player = snapshot.Cars.Single(car => car.IsPlayer);
+        Assert.Equal(300, player.SpeedKmh);
+        Assert.Equal(0.85, player.Throttle!.Value, precision: 3);
+        Assert.Equal(0.0, player.Brake!.Value);
+        Assert.Equal(7, player.Gear);
+        Assert.True(player.DrsActive);
+        Assert.Equal("Blando", player.TyreCompound);
+        Assert.Equal(5, player.TyreAgeLaps);
+        Assert.NotNull(player.TyrePressuresBar);
+        // Wire RL/RR/FL/FR psi 21.0/21.5/22.0/22.5 -> domain FL/FR/RL/RR bar.
+        Assert.Equal(22.0 * 0.0689476, player.TyrePressuresBar![0], precision: 6);
+        Assert.Equal(22.5 * 0.0689476, player.TyrePressuresBar[1], precision: 6);
+        Assert.Equal(21.0 * 0.0689476, player.TyrePressuresBar[2], precision: 6);
+        Assert.Equal(21.5 * 0.0689476, player.TyrePressuresBar[3], precision: 6);
+        Assert.Equal(3, player.CurrentSector);
+        Assert.Equal(TimeSpan.FromSeconds(30), player.Sector1Time);
+        Assert.Equal(TimeSpan.FromSeconds(31), player.Sector2Time);
+        Assert.Equal(TimeSpan.FromSeconds(30), player.Sector3Time);
+        Assert.Equal("Williams", player.Driver.TeamName);
+        Assert.NotNull(player.TeamColor);
+        Assert.Equal(
+            new[] { "Blando", "Medio", "Duro", "Intermedio" },
+            snapshot.Cars.OrderBy(car => car.OverallPosition).Select(car => car.TyreCompound).ToArray());
     }
 
     [Fact]
@@ -71,6 +103,16 @@ public sealed class F1FormatCompatibilityTests
         Assert.Equal(1350, F1UdpPacketParser.ExpectedSize(2024, 4));
         Assert.Equal(1284, F1UdpPacketParser.ExpectedSize(2025, 4));
         Assert.Equal(1470, F1UdpPacketParser.ExpectedSize(2026, 4));
+        // Car Telemetry 60 B/car (59 in 2026) + 3 B trailer; Car Status
+        // 55 B/car (59 in 2026).
+        Assert.Equal(1352, F1UdpPacketParser.ExpectedSize(2023, 6));
+        Assert.Equal(1352, F1UdpPacketParser.ExpectedSize(2024, 6));
+        Assert.Equal(1352, F1UdpPacketParser.ExpectedSize(2025, 6));
+        Assert.Equal(1448, F1UdpPacketParser.ExpectedSize(2026, 6));
+        Assert.Equal(1239, F1UdpPacketParser.ExpectedSize(2023, 7));
+        Assert.Equal(1239, F1UdpPacketParser.ExpectedSize(2024, 7));
+        Assert.Equal(1239, F1UdpPacketParser.ExpectedSize(2025, 7));
+        Assert.Equal(1445, F1UdpPacketParser.ExpectedSize(2026, 7));
     }
 
     private static async Task<SessionSnapshot> RunFeederAsync(ushort format, Action<F1Feeder> configure)
@@ -90,7 +132,10 @@ public sealed class F1FormatCompatibilityTests
             {
                 snapshot = await adapter.ReadLatestAsync(CancellationToken.None);
                 if (snapshot is { Cars.Count: 4 } &&
-                    snapshot.Cars.All(car => car.WorldPosition is not null && car.BestLap is not null))
+                    snapshot.PlayerLapHistory.Count == 3 &&
+                    snapshot.Cars.All(car => car.WorldPosition is not null && car.BestLap is not null &&
+                        car.SpeedKmh is not null && car.TyreCompound is not null &&
+                        car.Sector3Time is not null))
                     break;
                 await Task.Delay(50);
             }
@@ -98,6 +143,8 @@ public sealed class F1FormatCompatibilityTests
             Assert.NotNull(snapshot);
             Assert.Contains($"formato {format}", adapter.DetailDiagnostics);
             Assert.Contains("Motion", adapter.DetailDiagnostics);
+            Assert.Contains("CarTelemetry", adapter.DetailDiagnostics);
+            Assert.Contains("CarStatus", adapter.DetailDiagnostics);
             Assert.Equal(0, adapter.PacketsRejected);
             return snapshot!;
         }

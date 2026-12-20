@@ -42,6 +42,33 @@ public static class F1SnapshotMapper
         F1MotionPacket? motion,
         IReadOnlyDictionary<byte, uint>? bestLapMillisecondsByCar,
         DateTimeOffset sourceTimestamp,
+        out SessionSnapshot? snapshot) =>
+        TryCreateSnapshot(session, participants, lapData, fastestLap, motion,
+            bestLapMillisecondsByCar, null, null, null, null, sourceTimestamp, out snapshot);
+
+    /// <summary>
+    /// Full mapping. The optional packets (Car Telemetry 6, Car Status 7,
+    /// Session History 11 per car) only enrich the snapshot: when one is
+    /// absent, stale-filtered by the caller, or from another session/format,
+    /// its fields stay null instead of rejecting the whole snapshot.
+    /// Sector semantics: Sector1/2 are the current lap's sector times from
+    /// LapData; Sector3 is the last completed lap's sector 3 from Session
+    /// History (LapData never carries a finished sector 3), falling back to
+    /// lastLap - sector1 - sector2 only while the car is in sector 1, when
+    /// non-zero sector1/2 values can only belong to the previous lap.
+    /// </summary>
+    public static bool TryCreateSnapshot(
+        F1SessionPacket session,
+        F1ParticipantsPacket participants,
+        F1LapDataPacket lapData,
+        F1FastestLapEventPacket? fastestLap,
+        F1MotionPacket? motion,
+        IReadOnlyDictionary<byte, uint>? bestLapMillisecondsByCar,
+        F1CarTelemetryPacket? carTelemetry,
+        F1CarStatusPacket? carStatus,
+        IReadOnlyDictionary<byte, F1SessionHistoryPacket>? historyByCar,
+        IReadOnlyList<TimeSpan>? playerLapHistory,
+        DateTimeOffset sourceTimestamp,
         out SessionSnapshot? snapshot)
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -67,6 +94,13 @@ public static class F1SnapshotMapper
 
         if (activeParticipants.Length != participants.NumberOfActiveCars)
             return false;
+
+        bool Matches(F1PacketHeader extra) =>
+            extra.SessionUid == header.SessionUid && extra.PacketFormat == header.PacketFormat;
+        var telemetryCars = carTelemetry is not null && Matches(carTelemetry.Header)
+            ? carTelemetry.Cars : null;
+        var statusCars = carStatus is not null && Matches(carStatus.Header)
+            ? carStatus.Cars : null;
 
         // In practice/qualifying the game sends LapData deltas as the
         // 65535/255 sentinel (no race leader exists yet), so both columns
@@ -157,9 +191,28 @@ public static class F1SnapshotMapper
                 }
             }
 
+            var (teamName, teamColourFallback) = TeamFor(participant.TeamId, header.PacketFormat);
+            // Real livery colour from Participants wins; the representative
+            // team colour only fills formats without livery colours (2023/2024).
             var teamColor = participant.NumberOfColours > 0 && participant.LiveryColours.Count > 0
                 ? participant.LiveryColours[0].ToHex()
-                : null;
+                : teamColourFallback;
+
+            var telemetry = telemetryCars is not null && participant.Index < telemetryCars.Count
+                ? telemetryCars[participant.Index] : null;
+            var status = statusCars is not null && participant.Index < statusCars.Count
+                ? statusCars[participant.Index] : null;
+            F1LapHistoryEntry? lastCompleted = null;
+            if (historyByCar is not null &&
+                historyByCar.TryGetValue(participant.Index, out var history) &&
+                Matches(history.Header) && history.CompletedLaps.Count > 0)
+            {
+                lastCompleted = history.CompletedLaps[^1];
+            }
+
+            var sector3 = lastCompleted?.Sector3Milliseconds is int historySector3
+                ? TimeSpan.FromMilliseconds(historySector3)
+                : DerivedSector3(lap);
 
             var driverId = $"f1-driver:{participant.DriverId}:{participant.NetworkId}";
             cars.Add(new CarTelemetry(
@@ -168,7 +221,7 @@ public static class F1SnapshotMapper
                     participant.Name,
                     null,
                     null,
-                    null,
+                    teamName,
                     FormulaName(session.Formula)),
                 lap.CarPosition > 0 ? lap.CarPosition : null,
                 null,
@@ -193,17 +246,141 @@ public static class F1SnapshotMapper
                 LeaderGap = leaderGap,
                 IntervalGap = intervalGap,
                 WorldPosition = worldPosition,
-                LapProgress = position?.Progress
+                LapProgress = position?.Progress,
+                CurrentSector = lap.Sector <= 2 ? lap.Sector + 1 : null,
+                Sector1Time = lap.Sector1Milliseconds is int sector1
+                    ? TimeSpan.FromMilliseconds(sector1) : null,
+                Sector2Time = lap.Sector2Milliseconds is int sector2
+                    ? TimeSpan.FromMilliseconds(sector2) : null,
+                Sector3Time = sector3,
+                SpeedKmh = telemetry?.SpeedKmh,
+                Throttle = Pedal(telemetry?.Throttle),
+                Brake = Pedal(telemetry?.Brake),
+                Gear = telemetry is not null && telemetry.Gear is >= -1 and <= 8
+                    ? telemetry.Gear : null,
+                DrsActive = telemetry is null ? null : telemetry.Drs != 0,
+                TyreCompound = status is null ? null : CompoundName(status.VisualTyreCompound),
+                TyreAgeLaps = status?.TyresAgeLaps,
+                TyrePressuresBar = PressuresBar(telemetry)
             });
         }
 
+        var (timeRemaining, elapsed) = SessionTimes(session);
         snapshot = new SessionSnapshot("f1", F1TrackNames.NameFor(session.TrackId), null, sourceTimestamp, cars)
         {
             SessionId = $"{header.PacketFormat}:{header.SessionUid:X16}",
             TrackId = session.TrackId >= 0 ? session.TrackId.ToString() : null,
-            Phase = phase
+            Phase = phase,
+            TotalLaps = session.TotalLaps > 0 ? session.TotalLaps : null,
+            SessionTimeRemaining = timeRemaining,
+            SessionElapsed = elapsed,
+            PlayerLapHistory = playerLapHistory ?? Array.Empty<TimeSpan>()
         };
         return true;
+    }
+
+    private static (TimeSpan? Remaining, TimeSpan? Elapsed) SessionTimes(F1SessionPacket session)
+    {
+        // Both fields are uint16 seconds. A zero duration means the session
+        // is not time-limited (or not started): elapsed is then unknowable,
+        // and a zero time-left only means "expired" when a duration exists.
+        if (session.SessionTimeLeftSeconds is not ushort left)
+            return (null, null);
+        if (session.SessionDurationSeconds is not ushort duration || duration == 0)
+            return (left > 0 ? TimeSpan.FromSeconds(left) : null, null);
+        var remaining = TimeSpan.FromSeconds(left);
+        var elapsed = left <= duration ? TimeSpan.FromSeconds(duration - left) : (TimeSpan?)null;
+        return (remaining, elapsed);
+    }
+
+    private static TimeSpan? DerivedSector3(F1LapData lap)
+    {
+        // Only in sector 1 (wire sector 0) can non-zero sector1/2 values
+        // belong to the lap that just finished; later in the lap they are
+        // the current lap's and subtracting them from the last lap time
+        // would fabricate a sector 3.
+        if (lap.Sector != 0 ||
+            lap.Sector1Milliseconds is not int sector1 ||
+            lap.Sector2Milliseconds is not int sector2 ||
+            lap.LastLapTimeMilliseconds is 0 or uint.MaxValue)
+            return null;
+        var sector3 = (long)lap.LastLapTimeMilliseconds - sector1 - sector2;
+        return sector3 > 0 ? TimeSpan.FromMilliseconds(sector3) : null;
+    }
+
+    private static double? Pedal(float? value) =>
+        value is float pedal && float.IsFinite(pedal)
+            ? Math.Clamp(pedal, 0f, 1f)
+            : null;
+
+    private static IReadOnlyList<double>? PressuresBar(F1CarTelemetryData? telemetry)
+    {
+        // Wire order is RL, RR, FL, FR (spec FAQ); the domain contract is
+        // FL, FR, RL, RR. Pressures are real in every format
+        // 2023-2026, but an all-zero or non-finite set means "not reported"
+        // (inactive car), so the whole list stays null rather than 0.00 bar.
+        if (telemetry is null || telemetry.TyrePressuresPsi.Count != 4)
+            return null;
+        var psi = telemetry.TyrePressuresPsi;
+        foreach (var value in psi)
+        {
+            if (!float.IsFinite(value) || value <= 0 || value > 60)
+                return null;
+        }
+
+        const double psiToBar = 0.0689476;
+        return new[]
+        {
+            psi[2] * psiToBar, // FL
+            psi[3] * psiToBar, // FR
+            psi[0] * psiToBar, // RL
+            psi[1] * psiToBar  // RR
+        };
+    }
+
+    // Visual compound (m_visualTyreCompound): 16 soft, 17 medium, 18 hard,
+    // 7 inter, 8 wet in F1; F2 uses 19 super soft, 20 soft, 21 medium,
+    // 22 hard, 15 wet; classic 9 dry, 10 wet. Anything else is unknown.
+    private static string? CompoundName(byte visualCompound) => visualCompound switch
+    {
+        16 or 20 => "Blando",
+        17 or 21 => "Medio",
+        18 or 22 => "Duro",
+        7 => "Intermedio",
+        8 or 15 or 10 => "Lluvia",
+        19 => "Superblando",
+        9 => "Seco",
+        _ => null
+    };
+
+    // Team IDs from the spec appendices. Base ids 0-9 are the current F1
+    // grid (6 = AlphaTauri and 9 = Alfa Romeo in the 2023 appendix; RB and
+    // Sauber from 2024 on), 185-194 are the '24 cars and 476-486 the '26
+    // cars (485 Audi, 486 Cadillac, no representative colour known yet).
+    // Generic/custom/F2 ids stay null instead of inventing a team.
+    private static (string? Name, string? Colour) TeamFor(ushort teamId, ushort packetFormat)
+    {
+        var legacy2023 = packetFormat == 2023;
+        return teamId switch
+        {
+            0 or 185 or 476 => ("Mercedes", "#27F4D2"),
+            1 or 186 or 477 => ("Ferrari", "#E80020"),
+            2 or 187 or 478 => ("Red Bull Racing", "#3671C6"),
+            3 or 188 or 479 => ("Williams", "#64C4FF"),
+            4 or 189 or 480 => ("Aston Martin", "#229971"),
+            5 or 190 or 481 => ("Alpine", "#0093CC"),
+            6 => legacy2023 ? ("AlphaTauri", "#5E8FAA") : ("RB", "#6692FF"),
+            191 or 482 => ("RB", "#6692FF"),
+            7 or 192 or 483 => ("Haas", "#B6BABD"),
+            8 or 193 or 484 => ("McLaren", "#FF8000"),
+            9 => legacy2023 ? ("Alfa Romeo", "#B12039") : ("Sauber", "#52E252"),
+            194 => ("Sauber", "#52E252"),
+            485 => ("Audi", null),
+            486 => ("Cadillac", null),
+            129 or 155 => ("Konnersport", null),
+            142 or 154 => ("APXGP", null),
+            _ => (null, null)
+        };
     }
 
     private static TimeSpan? ToLapTime(uint milliseconds) =>

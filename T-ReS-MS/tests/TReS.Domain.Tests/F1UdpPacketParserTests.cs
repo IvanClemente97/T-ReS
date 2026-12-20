@@ -26,6 +26,8 @@ public sealed class F1UdpPacketParserTests
         Assert.Equal((ulong)123456, session.Header.SessionUid);
         Assert.Equal((ushort)7000, session.TrackLengthMeters);
         Assert.Equal((byte)10, session.SessionType);
+        Assert.Equal((ushort)1800, session.SessionTimeLeftSeconds);
+        Assert.Equal((ushort)3600, session.SessionDurationSeconds);
     }
 
     [Fact]
@@ -162,6 +164,88 @@ public sealed class F1UdpPacketParserTests
         Assert.Single(snapshot.Cars);
     }
 
+    [Theory]
+    [InlineData((ushort)2023)]
+    [InlineData((ushort)2024)]
+    [InlineData((ushort)2025)]
+    [InlineData((ushort)2026)]
+    public void Parses_car_telemetry_and_status_in_every_format(ushort format)
+    {
+        var telemetry = Assert.IsType<F1CarTelemetryPacket>(
+            Parse(BuildCarTelemetryPacket(format)));
+        Assert.Equal(format == 2026 ? 24 : 22, telemetry.Cars.Count);
+        var player = telemetry.Cars[0];
+        Assert.Equal((ushort)287, player.SpeedKmh);
+        Assert.Equal(0.5f, player.Throttle);
+        Assert.Equal(0.25f, player.Brake);
+        Assert.Equal((sbyte)-1, player.Gear);
+        Assert.Equal((byte)1, player.Drs);
+        // Wire wheel order RL, RR, FL, FR.
+        Assert.Equal(new[] { 21f, 21.5f, 22f, 22.5f }, player.TyrePressuresPsi);
+        // Last slot proves the per-format stride: a wrong stride would read
+        // garbage speed/pressures for the final car.
+        Assert.Equal((ushort)100, telemetry.Cars[^1].SpeedKmh);
+        Assert.Equal(23f, telemetry.Cars[^1].TyrePressuresPsi[0]);
+
+        var status = Assert.IsType<F1CarStatusPacket>(Parse(BuildCarStatusPacket(format)));
+        Assert.Equal((byte)16, status.Cars[0].VisualTyreCompound);
+        Assert.Equal((byte)9, status.Cars[0].TyresAgeLaps);
+        Assert.Equal((byte)8, status.Cars[^1].VisualTyreCompound);
+        Assert.Equal((byte)3, status.Cars[^1].TyresAgeLaps);
+    }
+
+    [Fact]
+    public void Truncated_car_telemetry_and_status_are_rejected_not_fatal()
+    {
+        Assert.False(F1UdpPacketParser.TryParse(BuildCarTelemetryPacket(2026)[..200], out _));
+        Assert.False(F1UdpPacketParser.TryParse(BuildCarStatusPacket(2026)[..200], out _));
+        Assert.False(F1UdpPacketParser.TryParse(BuildCarTelemetryPacket(2025)[..^1], out _));
+    }
+
+    [Fact]
+    public void Nan_pedals_and_pressures_map_to_null_not_zero()
+    {
+        var session = Assert.IsType<F1SessionPacket>(Parse(BuildSessionPacket(2025, 25)));
+        var participants = Assert.IsType<F1ParticipantsPacket>(Parse(BuildParticipantsPacket(2025, 25)));
+        var lapData = Assert.IsType<F1LapDataPacket>(Parse(BuildLapPacket(2025, 25)));
+        var telemetry = Assert.IsType<F1CarTelemetryPacket>(
+            Parse(BuildCarTelemetryPacket(2025, nanPlayer: true)));
+
+        Assert.True(F1SnapshotMapper.TryCreateSnapshot(session, participants, lapData,
+            null, null, null, telemetry, null, null, null, DateTimeOffset.UtcNow, out var snapshot));
+        var car = Assert.Single(snapshot!.Cars);
+        Assert.Null(car.Throttle);
+        Assert.Null(car.Brake);
+        Assert.Null(car.TyrePressuresBar);
+        Assert.Equal(287, car.SpeedKmh);
+        // No Car Status packet: compound/age stay null, never invented.
+        Assert.Null(car.TyreCompound);
+        Assert.Null(car.TyreAgeLaps);
+        Assert.Equal(57, snapshot.TotalLaps);
+        Assert.Equal(TimeSpan.FromSeconds(1800), snapshot.SessionTimeRemaining);
+        Assert.Equal(TimeSpan.FromSeconds(1800), snapshot.SessionElapsed);
+        Assert.Empty(snapshot.PlayerLapHistory);
+    }
+
+    [Fact]
+    public void Known_team_id_maps_to_name_and_unknown_stays_null()
+    {
+        var session = Assert.IsType<F1SessionPacket>(Parse(BuildSessionPacket(2025, 25)));
+        var lapData = Assert.IsType<F1LapDataPacket>(Parse(BuildLapPacket(2025, 25)));
+
+        var participants = Assert.IsType<F1ParticipantsPacket>(Parse(BuildParticipantsPacket(2025, 25)));
+        Assert.True(F1SnapshotMapper.TryCreateSnapshot(session, participants, lapData,
+            DateTimeOffset.UtcNow, out var snapshot));
+        Assert.Equal("Williams", Assert.Single(snapshot!.Cars).Driver.TeamName);
+
+        var packet = BuildParticipantsPacket(2025, 25);
+        packet[33] = 99; // teamId byte of car 0 in the 2025 layout
+        var unknown = Assert.IsType<F1ParticipantsPacket>(Parse(packet));
+        Assert.True(F1SnapshotMapper.TryCreateSnapshot(session, unknown, lapData,
+            DateTimeOffset.UtcNow, out var unknownSnapshot));
+        Assert.Null(Assert.Single(unknownSnapshot!.Cars).Driver.TeamName);
+    }
+
     [Fact]
     public void Rejects_unsupported_packet_format_and_truncated_data()
     {
@@ -192,6 +276,8 @@ public sealed class F1UdpPacketParserTests
         writer.Write((byte)10);
         writer.Write((sbyte)5);
         writer.Write((byte)0);
+        writer.Write((ushort)1800); // sessionTimeLeft
+        writer.Write((ushort)3600); // sessionDuration
     });
 
     private static byte[] BuildParticipantsPacket(ushort format, byte year) => Build(writer =>
@@ -275,6 +361,53 @@ public sealed class F1UdpPacketParserTests
         }
         writer.Write((byte)255);
         writer.Write((byte)255);
+    });
+
+    private static byte[] BuildCarTelemetryPacket(ushort format, bool nanPlayer = false) => Build(writer =>
+    {
+        WriteHeader(writer, format, 25, 6);
+        var maxCars = format == 2026 ? 24 : 22;
+        for (var i = 0; i < maxCars; i++)
+        {
+            var last = i == maxCars - 1;
+            writer.Write((ushort)(i == 0 ? 287 : last ? 100 : 0));
+            writer.Write(nanPlayer && i == 0 ? float.NaN : 0.5f);
+            writer.Write(0f);
+            writer.Write(nanPlayer && i == 0 ? float.NaN : 0.25f);
+            writer.Write((byte)0);
+            writer.Write((sbyte)(i == 0 ? -1 : 0));
+            writer.Write((ushort)12000);
+            writer.Write((byte)(i == 0 ? 1 : 0));
+            writer.Write((byte)0);
+            writer.Write((ushort)0);
+            writer.Write(new byte[16]);
+            if (format == 2026)
+                writer.Write((byte)110);
+            else
+                writer.Write((ushort)110);
+            writer.Write(nanPlayer && i == 0 ? float.NaN : last ? 23f : 21f);
+            writer.Write(21.5f);
+            writer.Write(22f);
+            writer.Write(22.5f);
+            writer.Write(new byte[4]);
+        }
+
+        writer.Write(new byte[3]);
+    });
+
+    private static byte[] BuildCarStatusPacket(ushort format) => Build(writer =>
+    {
+        WriteHeader(writer, format, 25, 7);
+        var maxCars = format == 2026 ? 24 : 22;
+        for (var i = 0; i < maxCars; i++)
+        {
+            var last = i == maxCars - 1;
+            writer.Write(new byte[25]);
+            writer.Write((byte)18);
+            writer.Write((byte)(i == 0 ? 16 : last ? 8 : 0));
+            writer.Write((byte)(i == 0 ? 9 : last ? 3 : 0));
+            writer.Write(new byte[(format == 2026 ? 59 : 55) - 28]);
+        }
     });
 
     private static void WriteHeader(BinaryWriter writer, ushort format, byte year, byte packetId)

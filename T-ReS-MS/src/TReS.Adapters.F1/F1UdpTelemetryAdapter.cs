@@ -35,6 +35,14 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
     private string? _lastError;
     private long _lastPacketAtTicks;
     private readonly Dictionary<byte, uint> _bestLapMillisecondsByCar = new();
+    private F1CarTelemetryPacket? _carTelemetry;
+    private DateTimeOffset _carTelemetryReceived;
+    private F1CarStatusPacket? _carStatus;
+    private DateTimeOffset _carStatusReceived;
+    private readonly Dictionary<byte, F1SessionHistoryPacket> _historyByCar = new();
+    private readonly List<TimeSpan> _playerLapHistory = new();
+    private byte? _playerHistoryIndex;
+    private int? _lastPlayerCompletedLaps;
     private readonly PacketDiagnostics _diagnostics = new();
 
     /// <summary>
@@ -185,7 +193,7 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
                 _diagnostics.Format = (ushort)(payload[0] | (payload[1] << 8));
         }
 
-        if (packetId is not (0 or 1 or 2 or 3 or 4 or 11))
+        if (packetId is not (0 or 1 or 2 or 3 or 4 or 6 or 7 or 11))
             return;
 
         if (!F1UdpPacketParser.TryParse(payload, out var packet, out var rejectionReason) || packet is null)
@@ -241,9 +249,32 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
                     }
                 }
 
+                TrackPlayerLapCompletion(lapData);
                 break;
-            case F1SessionHistoryPacket history when history.BestLapTimeMilliseconds is uint bestLap:
-                _bestLapMillisecondsByCar[history.CarIndex] = bestLap;
+            case F1CarTelemetryPacket carTelemetry:
+                _carTelemetry = carTelemetry;
+                _carTelemetryReceived = now;
+                break;
+            case F1CarStatusPacket carStatus:
+                _carStatus = carStatus;
+                _carStatusReceived = now;
+                break;
+            case F1SessionHistoryPacket history:
+                _historyByCar[history.CarIndex] = history;
+                if (history.BestLapTimeMilliseconds is uint bestLap)
+                    _bestLapMillisecondsByCar[history.CarIndex] = bestLap;
+                if (history.CarIndex == history.Header.PlayerCarIndex)
+                {
+                    // Session History is authoritative for the player's lap
+                    // history: it replaces the detected list wholesale, so a
+                    // lap seen by both paths never appears twice and a
+                    // flashback that rewrites history is reflected as-is.
+                    _playerHistoryIndex = history.CarIndex;
+                    _playerLapHistory.Clear();
+                    foreach (var lap in history.CompletedLaps)
+                        _playerLapHistory.Add(TimeSpan.FromMilliseconds(lap.LapTimeMilliseconds));
+                }
+
                 break;
             case F1FastestLapEventPacket fastestLap when fastestLap.EventCode == "FTLP" && fastestLap.LapTimeSeconds is > 0:
                 _fastestLap = fastestLap;
@@ -270,7 +301,7 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
             if (_diagnostics.TrackId is sbyte trackId)
                 builder.Append(CultureInfo.InvariantCulture, $" · circuito id {trackId}");
             builder.Append(" · paquetes:");
-            foreach (var id in new byte[] { 0, 1, 2, 4, 11 })
+            foreach (var id in new byte[] { 0, 1, 2, 4, 6, 7, 11 })
             {
                 var received = _diagnostics.Received.GetValueOrDefault(id);
                 var rejected = _diagnostics.Rejected.GetValueOrDefault(id);
@@ -280,6 +311,8 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
                     1 => "Session",
                     2 => "LapData",
                     4 => "Participants",
+                    6 => "CarTelemetry",
+                    7 => "CarStatus",
                     _ => "History"
                 };
                 builder.Append(CultureInfo.InvariantCulture, $" {name} {received}");
@@ -310,6 +343,43 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
         }
     }
 
+    // Fallback lap-history detection between Session History cycles: when
+    // the player's completed-lap count advances by exactly one and the
+    // history list is aligned with it, the new last lap is appended. If we
+    // joined mid-session the list is not aligned and nothing is appended;
+    // the next Session History packet for the player fills it authoritatively.
+    private void TrackPlayerLapCompletion(F1LapDataPacket lapData)
+    {
+        var playerIndex = lapData.Header.PlayerCarIndex;
+        if (_playerHistoryIndex is byte knownIndex && knownIndex != playerIndex)
+        {
+            _playerLapHistory.Clear();
+            _lastPlayerCompletedLaps = null;
+        }
+
+        _playerHistoryIndex = playerIndex;
+        if (playerIndex >= lapData.Cars.Count)
+            return;
+        var player = lapData.Cars[playerIndex];
+        var completed = player.CurrentLapNumber > 0 ? player.CurrentLapNumber - 1 : 0;
+        if (_lastPlayerCompletedLaps is int previous)
+        {
+            if (completed == previous + 1 &&
+                _playerLapHistory.Count == previous &&
+                player.LastLapTimeMilliseconds is > 0 and < uint.MaxValue)
+            {
+                _playerLapHistory.Add(TimeSpan.FromMilliseconds(player.LastLapTimeMilliseconds));
+            }
+            else if (completed < previous && _playerLapHistory.Count > completed)
+            {
+                // Flashback/restart within the same Session UID.
+                _playerLapHistory.RemoveRange(completed, _playerLapHistory.Count - completed);
+            }
+        }
+
+        _lastPlayerCompletedLaps = completed;
+    }
+
     private void EnsureSession(F1PacketHeader header)
     {
         if (_activeSessionUid == header.SessionUid && _activeFormat == header.PacketFormat)
@@ -325,6 +395,14 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
         _fastestLap = null;
         _lapDataReceived = default;
         _bestLapMillisecondsByCar.Clear();
+        _carTelemetry = null;
+        _carTelemetryReceived = default;
+        _carStatus = null;
+        _carStatusReceived = default;
+        _historyByCar.Clear();
+        _playerLapHistory.Clear();
+        _playerHistoryIndex = null;
+        _lastPlayerCompletedLaps = null;
         _snapshotStore.Clear(SimulatorId);
     }
 
@@ -347,7 +425,18 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
         // Motion positions are only used while fresh; a frozen XY must not be
         // presented as the car's current place on the map.
         var motion = _motion is not null && now - _motionReceived <= _maximumAge ? _motion : null;
-        if (!F1SnapshotMapper.TryCreateSnapshot(session, participants, lapData, fastestLap, motion, _bestLapMillisecondsByCar, now, out var snapshot) ||
+        // Same freshness rule for the player's live telemetry: a frozen
+        // speed/gear must not be presented as current. Publishing is
+        // triggered by every packet, so at the game's send rate the player
+        // panel refreshes with Car Telemetry itself and never waits for the
+        // slow Session/Participants packets (cached per Session UID above).
+        var carTelemetry = _carTelemetry is not null && now - _carTelemetryReceived <= _maximumAge
+            ? _carTelemetry : null;
+        var carStatus = _carStatus is not null && now - _carStatusReceived <= _maximumAge
+            ? _carStatus : null;
+        if (!F1SnapshotMapper.TryCreateSnapshot(session, participants, lapData, fastestLap, motion,
+                _bestLapMillisecondsByCar, carTelemetry, carStatus, _historyByCar,
+                _playerLapHistory.ToArray(), now, out var snapshot) ||
             snapshot is null)
             return;
 

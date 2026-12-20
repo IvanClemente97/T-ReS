@@ -55,6 +55,45 @@ public sealed record CarTelemetry(
 
     /// <summary>Normalized lap progress 0..1 when known, regardless of position kind.</summary>
     public double? LapProgress { get; init; }
+
+    /// <summary>Current sector, 1-based (1, 2 or 3), when the source reports it.</summary>
+    public int? CurrentSector { get; init; }
+
+    /// <summary>Sector 1 time. Source semantics (current lap vs last completed lap) are documented per adapter.</summary>
+    public TimeSpan? Sector1Time { get; init; }
+
+    /// <summary>Sector 2 time; see <see cref="Sector1Time"/>.</summary>
+    public TimeSpan? Sector2Time { get; init; }
+
+    /// <summary>Sector 3 time; see <see cref="Sector1Time"/>.</summary>
+    public TimeSpan? Sector3Time { get; init; }
+
+    /// <summary>Instantaneous speed in km/h, when the source reports it.</summary>
+    public int? SpeedKmh { get; init; }
+
+    /// <summary>Throttle application, 0..1.</summary>
+    public double? Throttle { get; init; }
+
+    /// <summary>Brake application, 0..1.</summary>
+    public double? Brake { get; init; }
+
+    /// <summary>Selected gear: -1 = reverse, 0 = neutral, 1..8 forward.</summary>
+    public int? Gear { get; init; }
+
+    /// <summary>Whether DRS is open/active right now (not merely available).</summary>
+    public bool? DrsActive { get; init; }
+
+    /// <summary>Visual tyre compound label (e.g. Blando/Medio/Duro/Intermedio/Lluvia), when known.</summary>
+    public string? TyreCompound { get; init; }
+
+    /// <summary>Age of the fitted tyre set in laps.</summary>
+    public int? TyreAgeLaps { get; init; }
+
+    /// <summary>
+    /// Tyre pressures in bar in FL, FR, RL, RR order (front-left, front-right,
+    /// rear-left, rear-right), or null when the source does not report them reliably.
+    /// </summary>
+    public IReadOnlyList<double>? TyrePressuresBar { get; init; }
 }
 
 public sealed record SessionSnapshot(
@@ -68,6 +107,21 @@ public sealed record SessionSnapshot(
     public string? TrackId { get; init; }
     public bool IsProvisional { get; init; }
     public SessionPhase Phase { get; init; } = SessionPhase.Unknown;
+
+    /// <summary>Total race laps, when the session is lap-limited and the source reports it.</summary>
+    public int? TotalLaps { get; init; }
+
+    /// <summary>Session time remaining, when the source reports it.</summary>
+    public TimeSpan? SessionTimeRemaining { get; init; }
+
+    /// <summary>Session time elapsed (duration minus remaining), when both are known.</summary>
+    public TimeSpan? SessionElapsed { get; init; }
+
+    /// <summary>
+    /// Player's completed lap times in this session, chronological order.
+    /// Empty when no completed lap is known yet; reset when the session changes.
+    /// </summary>
+    public IReadOnlyList<TimeSpan> PlayerLapHistory { get; init; } = Array.Empty<TimeSpan>();
 }
 
 public enum AdapterConnectionState

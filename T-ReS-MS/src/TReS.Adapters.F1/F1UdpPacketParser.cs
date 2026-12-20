@@ -33,7 +33,14 @@ public sealed record F1SessionPacket(
     ushort TrackLengthMeters,
     byte SessionType,
     sbyte TrackId,
-    byte Formula) : F1Packet(Header);
+    byte Formula) : F1Packet(Header)
+{
+    /// <summary>m_sessionTimeLeft, seconds; null when constructed without it.</summary>
+    public ushort? SessionTimeLeftSeconds { get; init; }
+
+    /// <summary>m_sessionDuration, seconds; null when constructed without it.</summary>
+    public ushort? SessionDurationSeconds { get; init; }
+}
 
 public sealed record F1Color(byte Red, byte Green, byte Blue)
 {
@@ -76,7 +83,14 @@ public sealed record F1LapData(
     byte CurrentLapInvalid,
     byte GridPosition,
     byte DriverStatus,
-    byte ResultStatus);
+    byte ResultStatus)
+{
+    /// <summary>Current-lap sector 1 time (minutes part + ms part); null when not set yet.</summary>
+    public int? Sector1Milliseconds { get; init; }
+
+    /// <summary>Current-lap sector 2 time (minutes part + ms part); null when not set yet.</summary>
+    public int? Sector2Milliseconds { get; init; }
+}
 
 public sealed record F1LapDataPacket(
     F1PacketHeader Header,
@@ -92,10 +106,57 @@ public sealed record F1MotionPacket(
     F1PacketHeader Header,
     IReadOnlyList<F1CarMotion> Cars) : F1Packet(Header);
 
+/// <summary>One LapHistoryData entry (14 B in every format 2023-2026).</summary>
+public sealed record F1LapHistoryEntry(
+    uint LapTimeMilliseconds,
+    int? Sector1Milliseconds,
+    int? Sector2Milliseconds,
+    int? Sector3Milliseconds,
+    byte LapValidBitFlags);
+
 public sealed record F1SessionHistoryPacket(
     F1PacketHeader Header,
     byte CarIndex,
-    uint? BestLapTimeMilliseconds) : F1Packet(Header);
+    uint? BestLapTimeMilliseconds) : F1Packet(Header)
+{
+    /// <summary>m_numLaps: laps in the data, including the current partial lap.</summary>
+    public byte NumLaps { get; init; }
+
+    /// <summary>
+    /// Completed laps (lap time &gt; 0) among the first m_numLaps entries, in
+    /// chronological order. The current partial lap has no lap time yet and
+    /// is excluded; entries past m_numLaps are stale slots and are excluded.
+    /// </summary>
+    public IReadOnlyList<F1LapHistoryEntry> CompletedLaps { get; init; } = Array.Empty<F1LapHistoryEntry>();
+}
+
+/// <summary>
+/// One CarTelemetryData entry. TyrePressuresPsi keeps the wire wheel order
+/// RL, RR, FL, FR (spec FAQ); the mapper reorders to FL, FR, RL, RR in bar.
+/// </summary>
+public sealed record F1CarTelemetryData(
+    byte Index,
+    ushort SpeedKmh,
+    float Throttle,
+    float Brake,
+    sbyte Gear,
+    byte Drs,
+    IReadOnlyList<float> TyrePressuresPsi);
+
+public sealed record F1CarTelemetryPacket(
+    F1PacketHeader Header,
+    IReadOnlyList<F1CarTelemetryData> Cars) : F1Packet(Header);
+
+/// <summary>One CarStatusData entry: only the fields T-ReS MS consumes.</summary>
+public sealed record F1CarStatusData(
+    byte Index,
+    byte ActualTyreCompound,
+    byte VisualTyreCompound,
+    byte TyresAgeLaps);
+
+public sealed record F1CarStatusPacket(
+    F1PacketHeader Header,
+    IReadOnlyList<F1CarStatusData> Cars) : F1Packet(Header);
 
 /// <summary>
 /// Parses every UDP format F1 25 can emit: its native 2025 layout, the legacy
@@ -151,6 +212,8 @@ public static class F1UdpPacketParser
                 2 => ReadLapData(reader, header),
                 3 => ReadEvent(reader, header),
                 4 => ReadParticipants(reader, header),
+                6 => ReadCarTelemetry(reader, header),
+                7 => ReadCarStatus(reader, header),
                 11 => ReadSessionHistory(reader, header),
                 _ => null
             };
@@ -187,6 +250,15 @@ public static class F1UdpPacketParser
                 2026 => 30 + 24 * 60,
                 _ => 30 + 22 * 57
             },
+            // CarTelemetry: 60 B/car in 2023-2025 (1352 B), 59 B/car in 2026
+            // (1448 B, 24 cars) because m_engineTemperature shrank from
+            // uint16 to uint8, shifting m_tyresPressure one byte earlier.
+            6 => 29 + cars * (packetFormat == 2026 ? 59 : 60) + 3,
+            // CarStatus: 55 B/car in 2023-2025 (1239 B), 59 B/car in 2026
+            // (1445 B, 24 cars) because m_ersHarvestedLimitPerLap (float)
+            // was added before m_ersDeployedThisLap. The tyre fields sit
+            // before that addition, at the same offsets in every format.
+            7 => 29 + cars * (packetFormat == 2026 ? 59 : 55),
             11 => 1460,
             _ => null
         };
@@ -238,22 +310,105 @@ public static class F1UdpPacketParser
     private static F1SessionHistoryPacket ReadSessionHistory(BinaryReader reader, F1PacketHeader header)
     {
         var carIndex = reader.ReadByte();
-        _ = reader.ReadByte(); // Num laps including current partial lap
+        var numLaps = reader.ReadByte(); // Num laps including current partial lap
         _ = reader.ReadByte(); // Num tyre stints
         var bestLapNumber = reader.ReadByte();
         _ = reader.ReadBytes(3); // Best sector lap numbers
         uint? bestLap = null;
+        var completed = new List<F1LapHistoryEntry>();
         for (var lap = 1; lap <= 100; lap++)
         {
+            // LapHistoryData (14 B): lapTime, sector1/2/3 (ms part + minutes
+            // part each), lapValidBitFlags (0x01 lap, 0x02/0x04/0x08 sectors).
             var lapTime = reader.ReadUInt32();
-            var skipped = reader.ReadBytes(10);
-            if (skipped.Length != 10)
-                throw new EndOfStreamException("F1 session history packet is truncated.");
+            var sector1 = CombineSector(reader.ReadUInt16(), reader.ReadByte());
+            var sector2 = CombineSector(reader.ReadUInt16(), reader.ReadByte());
+            var sector3 = CombineSector(reader.ReadUInt16(), reader.ReadByte());
+            var validFlags = reader.ReadByte();
             if (lap == bestLapNumber && lapTime > 0)
                 bestLap = lapTime;
+            // Only the first m_numLaps entries are data; the current partial
+            // lap (last of them) still has lapTime 0 and drops out here.
+            if (lap <= numLaps && lapTime > 0)
+            {
+                completed.Add(new F1LapHistoryEntry(
+                    lapTime,
+                    (validFlags & 0x02) != 0 ? sector1 : null,
+                    (validFlags & 0x04) != 0 ? sector2 : null,
+                    (validFlags & 0x08) != 0 ? sector3 : null,
+                    validFlags));
+            }
         }
 
-        return new F1SessionHistoryPacket(header, carIndex, bestLap);
+        return new F1SessionHistoryPacket(header, carIndex, bestLap)
+        {
+            NumLaps = numLaps,
+            CompletedLaps = completed
+        };
+    }
+
+    // Car Telemetry (PacketId 6): speed/throttle/brake/gear/DRS sit at the
+    // same offsets in every format; what changes in 2026 is the stride
+    // (59 B/car, m_engineTemperature uint8) and therefore the offset of
+    // m_tyresPressure within each car (39 instead of 40). Trailer after the
+    // car array: mfdPanelIndex, mfdPanelIndexSecondaryPlayer, suggestedGear.
+    private static F1CarTelemetryPacket ReadCarTelemetry(BinaryReader reader, F1PacketHeader header)
+    {
+        var cars = new List<F1CarTelemetryData>(header.MaximumCars);
+        for (byte index = 0; index < header.MaximumCars; index++)
+        {
+            var speed = reader.ReadUInt16();
+            var throttle = reader.ReadSingle();
+            _ = reader.ReadSingle(); // Steering
+            var brake = reader.ReadSingle();
+            _ = reader.ReadByte();   // Clutch
+            var gear = reader.ReadSByte();
+            _ = reader.ReadUInt16(); // Engine RPM
+            var drs = reader.ReadByte();
+            _ = reader.ReadByte();   // Rev lights percent
+            _ = reader.ReadUInt16(); // Rev lights bit value
+            SkipExact(reader, 8 + 4 + 4); // Brakes temp[4] u16, tyre surface[4], tyre inner[4]
+            if (header.PacketFormat == 2026)
+                _ = reader.ReadByte();   // Engine temperature (uint8 in 2026)
+            else
+                _ = reader.ReadUInt16(); // Engine temperature (uint16 up to 2025)
+            var pressures = new float[4];
+            for (var wheel = 0; wheel < 4; wheel++)
+                pressures[wheel] = reader.ReadSingle(); // PSI, wire order RL, RR, FL, FR
+            SkipExact(reader, 4); // Surface type[4]
+            cars.Add(new F1CarTelemetryData(index, speed, throttle, brake, gear, drs, pressures));
+        }
+
+        SkipExact(reader, 3); // MFD panel indices + suggested gear
+        return new F1CarTelemetryPacket(header, cars);
+    }
+
+    // Car Status (PacketId 7): the tyre compound/age fields are at offsets
+    // 25/26/27 within each car in every format. The stride grows in 2026
+    // (55 -> 59 B/car) only because of a float added after them, so the
+    // tail is skipped by stride instead of being read field by field.
+    private static F1CarStatusPacket ReadCarStatus(BinaryReader reader, F1PacketHeader header)
+    {
+        var stride = header.PacketFormat == 2026 ? 59 : 55;
+        var cars = new List<F1CarStatusData>(header.MaximumCars);
+        for (byte index = 0; index < header.MaximumCars; index++)
+        {
+            SkipExact(reader, 25); // Assists, fuel, RPM, gears, DRS allowed/distance
+            var actualCompound = reader.ReadByte();
+            var visualCompound = reader.ReadByte();
+            var tyresAgeLaps = reader.ReadByte();
+            SkipExact(reader, stride - 28);
+            cars.Add(new F1CarStatusData(index, actualCompound, visualCompound, tyresAgeLaps));
+        }
+
+        return new F1CarStatusPacket(header, cars);
+    }
+
+    private static void SkipExact(BinaryReader reader, int count)
+    {
+        var skipped = reader.ReadBytes(count);
+        if (skipped.Length != count)
+            throw new EndOfStreamException("F1 packet is truncated.");
     }
 
     private static F1FastestLapEventPacket ReadEvent(BinaryReader reader, F1PacketHeader header)
@@ -281,8 +436,17 @@ public static class F1UdpPacketParser
         var sessionType = reader.ReadByte();
         var trackId = reader.ReadSByte();
         var formula = reader.ReadByte();
+        // m_sessionTimeLeft / m_sessionDuration (uint16 seconds each) follow
+        // m_formula at the same offset in every format 2023-2026, even though
+        // the tail of the Session packet differs per format.
+        var sessionTimeLeft = reader.ReadUInt16();
+        var sessionDuration = reader.ReadUInt16();
         return new F1SessionPacket(header, weather, trackTemperature, airTemperature,
-            totalLaps, trackLength, sessionType, trackId, formula);
+            totalLaps, trackLength, sessionType, trackId, formula)
+        {
+            SessionTimeLeftSeconds = sessionTimeLeft,
+            SessionDurationSeconds = sessionDuration
+        };
     }
 
     // Participants layouts: 2023 = 58 B/car (name[48], no tech level, no
@@ -362,10 +526,8 @@ public static class F1UdpPacketParser
         var legacy = packetFormat == 2023;
         var lastLap = reader.ReadUInt32();
         var currentLapTime = reader.ReadUInt32();
-        _ = reader.ReadUInt16(); // Sector 1 milliseconds part
-        _ = reader.ReadByte();   // Sector 1 minutes part
-        _ = reader.ReadUInt16(); // Sector 2 milliseconds part
-        _ = reader.ReadByte();   // Sector 2 minutes part
+        var sector1 = CombineSector(reader.ReadUInt16(), reader.ReadByte());
+        var sector2 = CombineSector(reader.ReadUInt16(), reader.ReadByte());
         int? deltaAhead;
         int? deltaLeader;
         if (legacy)
@@ -425,7 +587,22 @@ public static class F1UdpPacketParser
             lapInvalid,
             gridPosition,
             driverStatus,
-            resultStatus);
+            resultStatus)
+        {
+            Sector1Milliseconds = sector1,
+            Sector2Milliseconds = sector2
+        };
+    }
+
+    // Sector times are a minutes part plus a milliseconds part in LapData
+    // and Session History in every format 2023-2026. 0 means "not set yet"
+    // and 65535/255 is the no-data sentinel; both become null.
+    private static int? CombineSector(ushort millisecondsPart, byte minutesPart)
+    {
+        if (millisecondsPart == ushort.MaxValue || minutesPart == byte.MaxValue)
+            return null;
+        var total = (minutesPart * 60_000) + millisecondsPart;
+        return total > 0 ? total : null;
     }
 
     private static int? CombineDelta(ushort milliseconds, byte minutes)

@@ -76,8 +76,9 @@ public abstract class SyntheticFeeder : IDisposable
 /// <summary>
 /// F1 over UDP in any format the game can emit (2023/2024 legacy, 2025
 /// native, 2026 Season Pack): Session + Participants at low frequency
-/// (every 5 s, like the real game and the issue #4 regression), LapData and
-/// Motion (world XYZ for every car) at 20 Hz, Session History cycling cars.
+/// (every 5 s, like the real game and the issue #4 regression), LapData,
+/// Motion (world XYZ for every car), Car Telemetry and Car Status at 20 Hz,
+/// Session History cycling cars.
 /// Packet sizes/strides follow the official EA specification per format, so
 /// a parser that assumes one format's layout fails here exactly as it would
 /// in the real game (that is how 2026 Motion, 54 B/car, was being rejected).
@@ -132,11 +133,13 @@ public sealed class F1Feeder : SyntheticFeeder
                     versionProbePending = false;
                     Send(LapPacket(elapsed, version));
                     Send(MotionPacket(elapsed));
+                    Send(CarTelemetryPacket());
+                    Send(CarStatusPacket());
                     Send(SessionHistoryPacket(tick % 4));
                 }
                 else if (mode == FeederMode.Garbage && tick % 4 == 0)
                 {
-                    SendGarbage(tick / 4 % 9, elapsed);
+                    SendGarbage(tick / 4 % 13, elapsed);
                 }
             }
             catch (SocketException)
@@ -181,8 +184,20 @@ public sealed class F1Feeder : SyntheticFeeder
             case 7:
                 Send(MotionPacket(elapsed)[..100]); // truncated Motion
                 break;
-            default:
+            case 8:
                 Send(MotionPacket(elapsed, nanPosition: true));
+                break;
+            case 9:
+                Send(CarTelemetryPacket()[..100]); // truncated Car Telemetry
+                break;
+            case 10:
+                Send(CarStatusPacket()[..100]); // truncated Car Status
+                break;
+            case 11:
+                Send(CarTelemetryPacket(nanPedals: true)); // NaN throttle/brake/pressures
+                break;
+            default:
+                Send(CarStatusPacket(unknownCompound: true)); // visual compound 99
                 break;
         }
     }
@@ -226,6 +241,8 @@ public sealed class F1Feeder : SyntheticFeeder
         writer.Write(_format == 2023 && SessionType == 15 ? (byte)10 : SessionType);
         writer.Write((sbyte)5);
         writer.Write((byte)0);
+        writer.Write((ushort)1800); // sessionTimeLeft seconds
+        writer.Write((ushort)3600); // sessionDuration seconds
     });
 
     private byte[] ParticipantsPacket(byte activeCars, byte colours) => Build(writer =>
@@ -282,9 +299,9 @@ public sealed class F1Feeder : SyntheticFeeder
             var distance = i < 4 ? (float)((elapsedSeconds * 55 + i * 400) % TrackLength) : 0f;
             writer.Write((uint)120000);
             writer.Write((uint)60000);
-            writer.Write((ushort)40000);
+            writer.Write((ushort)30000); // sector 1 of current lap
             writer.Write((byte)0);
-            writer.Write((ushort)41000);
+            writer.Write((ushort)31000); // sector 2 of current lap
             writer.Write((byte)0);
             if (_format == 2023)
             {
@@ -304,10 +321,10 @@ public sealed class F1Feeder : SyntheticFeeder
             writer.Write(0f);
             writer.Write((byte)(i < 4 ? (duplicatePositions ? 1 : i + 1) : 0));
             writer.Write((byte)(i < 4 ? 4 : 0));
-            writer.Write((byte)0);
-            writer.Write((byte)0);
-            writer.Write((byte)0);
-            writer.Write((byte)0);
+            writer.Write((byte)0); // pit status
+            writer.Write((byte)0); // pit stops
+            writer.Write((byte)(i < 4 ? 2 : 0)); // sector: 2 = in sector 3
+            writer.Write((byte)0); // lap invalid
             writer.Write(new byte[5]);
             writer.Write((byte)(i < 4 ? i + 1 : 0));
             writer.Write((byte)4);
@@ -351,13 +368,111 @@ public sealed class F1Feeder : SyntheticFeeder
         writer.Write(new byte[3]); // best sector lap numbers
         for (var lap = 1; lap <= 100; lap++)
         {
-            // Best lap of car i is 90 s + i seconds, so qualifying gaps
-            // derived from best laps are leader +i, interval +1.
-            writer.Write(lap == 2 ? (uint)(90000 + carIndex * 1000) : 0u);
-            writer.Write(new byte[10]);
+            // Three completed laps (numLaps 4 includes the current partial):
+            // 91+i, 90+i (best, so qualifying gaps are leader +i, interval
+            // +1) and 92+i seconds, each split into sectors summing to the
+            // lap time; the last completed sector 3 is 30 s for every car.
+            var lapTime = lap switch
+            {
+                1 => (uint)(91000 + carIndex * 1000),
+                2 => (uint)(90000 + carIndex * 1000),
+                3 => (uint)(92000 + carIndex * 1000),
+                _ => 0u
+            };
+            writer.Write(lapTime);
+            if (lapTime > 0)
+            {
+                writer.Write((ushort)(lap == 2 ? 29000 : 30000)); // sector 1 ms part
+                writer.Write((byte)0);
+                writer.Write((ushort)(lap == 3 ? 32000 : 31000)); // sector 2 ms part
+                writer.Write((byte)0);
+                writer.Write((ushort)30000); // sector 3 ms part
+                writer.Write((byte)0);
+                writer.Write((byte)0x0F); // lap + all sectors valid
+            }
+            else
+            {
+                writer.Write(new byte[10]);
+            }
         }
 
         writer.Write(new byte[24]); // tyre stint history
+    });
+
+    // Car Telemetry (PacketId 6), real layout per format: 60 B/car in
+    // 2023-2025, 59 B/car in 2026 (engine temperature uint8). Player (car 0)
+    // at 300 km/h, full throttle, gear 7, DRS open; pressures on the wire
+    // are RL 21.0, RR 21.5, FL 22.0, FR 22.5 psi for every car.
+    private byte[] CarTelemetryPacket(bool nanPedals = false) => Build(writer =>
+    {
+        WriteHeader(writer, 6, SessionUid);
+        for (var i = 0; i < CarSlots; i++)
+        {
+            writer.Write((ushort)(i < 4 ? 300 - i * 10 : 0)); // speed km/h
+            writer.Write(nanPedals && i == 0 ? float.NaN : i < 4 ? 0.85f : 0f); // throttle
+            writer.Write(0f); // steer
+            writer.Write(nanPedals && i == 0 ? float.NaN : 0f); // brake
+            writer.Write((byte)0); // clutch
+            writer.Write((sbyte)(i < 4 ? 7 : 0)); // gear
+            writer.Write((ushort)12000); // engine RPM
+            writer.Write((byte)(i == 0 ? 1 : 0)); // DRS
+            writer.Write((byte)90); // rev lights percent
+            writer.Write((ushort)0); // rev lights bit value
+            writer.Write(new byte[8]); // brakes temperature[4] uint16
+            writer.Write(new byte[4]); // tyres surface temperature[4]
+            writer.Write(new byte[4]); // tyres inner temperature[4]
+            if (_format == 2026)
+                writer.Write((byte)110); // engine temperature uint8
+            else
+                writer.Write((ushort)110); // engine temperature uint16
+            writer.Write(nanPedals && i == 0 ? float.NaN : 21.0f); // RL psi
+            writer.Write(21.5f); // RR psi
+            writer.Write(22.0f); // FL psi
+            writer.Write(22.5f); // FR psi
+            writer.Write(new byte[4]); // surface type[4]
+        }
+
+        writer.Write((byte)255); // MFD panel index
+        writer.Write((byte)255); // MFD panel index secondary player
+        writer.Write((sbyte)0); // suggested gear
+    });
+
+    // Car Status (PacketId 7), real layout per format: 55 B/car in
+    // 2023-2025, 59 B/car in 2026 (extra ERS harvest-limit float after the
+    // tyre fields). Visual compounds: Blando/Medio/Duro/Intermedio for cars
+    // 0-3, tyre age 5+i laps.
+    private byte[] CarStatusPacket(bool unknownCompound = false) => Build(writer =>
+    {
+        WriteHeader(writer, 7, SessionUid);
+        byte[] visualCompounds = { 16, 17, 18, 7 };
+        for (var i = 0; i < CarSlots; i++)
+        {
+            writer.Write(new byte[5]); // traction, ABS, fuel mix, brake bias, pit limiter
+            writer.Write(50f); // fuel in tank
+            writer.Write(110f); // fuel capacity
+            writer.Write(20f); // fuel remaining laps
+            writer.Write((ushort)15000); // max RPM
+            writer.Write((ushort)4000); // idle RPM
+            writer.Write((byte)8); // max gears
+            writer.Write((byte)1); // DRS allowed
+            writer.Write((ushort)0); // DRS activation distance
+            writer.Write((byte)18); // actual compound
+            writer.Write(unknownCompound && i == 0
+                ? (byte)99
+                : i < 4 ? visualCompounds[i] : (byte)0); // visual compound
+            writer.Write((byte)(i < 4 ? 5 + i : 0)); // tyres age laps
+            writer.Write((sbyte)1); // vehicle FIA flags
+            writer.Write(0f); // engine power ICE
+            writer.Write(0f); // engine power MGU-K
+            writer.Write(0f); // ERS store energy
+            writer.Write((byte)0); // ERS deploy mode
+            writer.Write(0f); // ERS harvested MGU-K
+            writer.Write(0f); // ERS harvested MGU-H
+            if (_format == 2026)
+                writer.Write(0f); // ERS harvested limit per lap (2026 only)
+            writer.Write(0f); // ERS deployed this lap
+            writer.Write((byte)0); // network paused
+        }
     });
 
     private static void WriteFixedString(BinaryWriter writer, string value, int length)
@@ -1071,5 +1186,83 @@ public sealed class SyntheticHarness : IAsyncDisposable, IDisposable
         catch (IOException)
         {
         }
+    }
+}
+
+/// <summary>
+/// ACC not running yet: the registration datagram to a closed UDP port
+/// triggers an ICMP port unreachable, surfaced as ConnectionReset
+/// (WSAECONNRESET 10054) on Windows / ConnectionRefused on Linux. That must
+/// read as "waiting for ACC", never as a fault, and the adapter must connect
+/// on its own once a Broadcasting server appears on the port.
+/// </summary>
+[Collection("SyntheticTelemetry")]
+public sealed class AccAdapterWithoutServerTests
+{
+    [Theory]
+    [InlineData(SocketError.ConnectionReset, true)]
+    [InlineData(SocketError.ConnectionRefused, true)]
+    [InlineData(SocketError.HostUnreachable, true)]
+    [InlineData(SocketError.NetworkUnreachable, true)]
+    [InlineData(SocketError.AddressAlreadyInUse, false)]
+    [InlineData(SocketError.AccessDenied, false)]
+    [InlineData(SocketError.HostNotFound, false)]
+    [InlineData(SocketError.Success, false)]
+    public void Classifies_no_server_socket_errors(SocketError socketError, bool expected) =>
+        Assert.Equal(expected, AccUdpTelemetryAdapter.IsServerUnavailableError(socketError));
+
+    [Fact]
+    public async Task Waits_instead_of_faulting_without_acc_and_connects_when_it_appears()
+    {
+        var port = SyntheticFeeder.FreeUdpPort();
+        await using var adapter = new AccUdpTelemetryAdapter(host: "127.0.0.1", port: port);
+
+        // Nobody listens on the port: starting must not throw or fault,
+        // even after the ICMP unreachable has had time to surface and at
+        // least one registration retry has gone out.
+        await adapter.StartAsync(CancellationToken.None);
+        try
+        {
+            await Task.Delay(1500).ConfigureAwait(false);
+            Assert.Equal(TReS.Domain.AdapterConnectionState.Connecting, adapter.State);
+            Assert.Contains("Esperando a ACC", adapter.LastError);
+            Assert.DoesNotContain("forzado", adapter.LastError, StringComparison.OrdinalIgnoreCase);
+
+            // ACC "opens": a minimal Broadcasting server on the same port
+            // answers the adapter's next registration retry.
+            using var server = new UdpClient(new IPEndPoint(IPAddress.Loopback, port));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            while (true)
+            {
+                var request = await server.ReceiveAsync(timeout.Token).ConfigureAwait(false);
+                if (request.Buffer.Length == 0 || request.Buffer[0] != 1)
+                    continue;
+                var result = RegistrationResultSuccess();
+                await server.SendAsync(result, result.Length, request.RemoteEndPoint).ConfigureAwait(false);
+                break;
+            }
+
+            var deadline = DateTimeOffset.UtcNow.AddSeconds(5);
+            while (adapter.State != TReS.Domain.AdapterConnectionState.Connected && DateTimeOffset.UtcNow < deadline)
+                await Task.Delay(50).ConfigureAwait(false);
+            Assert.Equal(TReS.Domain.AdapterConnectionState.Connected, adapter.State);
+            Assert.Null(adapter.LastError);
+        }
+        finally
+        {
+            await adapter.StopAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    // Broadcasting registration result: type 1, connection id, success,
+    // read-only flag and an empty error string (same shape AccFeeder sends).
+    private static byte[] RegistrationResultSuccess()
+    {
+        var packet = new byte[9];
+        packet[0] = 1;
+        BinaryPrimitives.WriteInt32LittleEndian(packet.AsSpan(1), 42);
+        packet[5] = 1;
+        packet[6] = 1;
+        return packet;
     }
 }

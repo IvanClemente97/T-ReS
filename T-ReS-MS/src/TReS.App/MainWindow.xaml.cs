@@ -25,9 +25,14 @@ namespace TReS.App;
 
 public partial class MainWindow : Window
 {
-    private static readonly Brush WaitingBrush = FrozenBrush(255, 210, 122);
-    private static readonly Brush ConnectedBrush = FrozenBrush(85, 214, 190);
-    private static readonly Brush MapLineBrush = FrozenBrush(74, 91, 110);
+    private static readonly Brush WaitingBrush = FrozenBrush(245, 181, 68);
+    private static readonly Brush ConnectedBrush = FrozenBrush(74, 222, 128);
+    private static readonly Brush CyanBrush = FrozenBrush(34, 211, 238);
+    private static readonly Brush GoldBrush = FrozenBrush(245, 181, 68);
+    private static readonly Brush ErrorBrush = FrozenBrush(248, 113, 113);
+    private static readonly Brush GreyBrush = FrozenBrush(126, 145, 166);
+    private static readonly Brush MapLineBrush = FrozenBrush(110, 160, 190);
+    private static readonly Brush MapGlowBrush = FrozenBrush(18, 58, 80);
     private static readonly Brush MarkerStrokeBrush = FrozenBrush(8, 12, 18);
     private static readonly Brush MarkerLabelBrush = FrozenBrush(224, 232, 240);
     private static readonly Brush RivalBrush = FrozenBrush(126, 145, 166);
@@ -45,6 +50,17 @@ public partial class MainWindow : Window
 
     private readonly TelemetryAppSettings _settings;
     private readonly ObservableCollection<CarRowViewModel> _carRows = new();
+    private readonly ObservableCollection<AdapterStatusRowViewModel> _adapterRows = new();
+
+    // Screenshot mode (--screenshot <ruta.png>): synthetic demo snapshot,
+    // clearly badged in the UI. Null in every normal start; adapters are
+    // never started and nothing is persisted in this mode.
+    private readonly string? _screenshotPath;
+    private readonly string? _screenshotTab;
+    private SessionSnapshot? _demoSnapshot;
+
+    private string? _paceSignature;
+    private IReadOnlyList<TimeSpan> _lastPaceHistory = Array.Empty<TimeSpan>();
     private readonly TelemetryCoordinator _coordinator;
     private readonly IReadOnlyList<ITelemetryAdapter> _adapters;
     private readonly TelemetryDiagnosticsCollector _diagnosticsCollector;
@@ -56,7 +72,6 @@ public partial class MainWindow : Window
 
     private bool _isClosing;
     private bool _renderingSubscribed;
-    private string _lastAdapterSignature = string.Empty;
     private DateTimeOffset _lastAdapterRefreshUtc = DateTimeOffset.MinValue;
     private DateTimeOffset _lastClassificationRefreshUtc = DateTimeOffset.MinValue;
     private DateTimeOffset _lastSessionLabelRefreshUtc = DateTimeOffset.MinValue;
@@ -96,6 +111,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        (_screenshotPath, _screenshotTab) = ParseScreenshotArgs(Environment.GetCommandLineArgs());
         _settings = TelemetryAppSettings.Load(out var settingsError);
         _adapters = CreateAdapters(_settings);
         _coordinator = new TelemetryCoordinator(
@@ -105,7 +121,11 @@ public partial class MainWindow : Window
         _diagnosticsCollector = new TelemetryDiagnosticsCollector(_coordinator, _adapters);
         _trackDirectory = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "T-ReS-MS", "tracks");
         _trackCatalog = TrackDefinitionCatalog.Load(_trackDirectory);
-        ClassificationGrid.ItemsSource = _carRows;
+        TowerItems.ItemsSource = _carRows;
+        StrategyItems.ItemsSource = _carRows;
+        AdapterStatusItems.ItemsSource = _adapterRows;
+        AdapterDetailItems.ItemsSource = _adapterRows;
+        SessionAdapterItems.ItemsSource = _adapterRows;
 
         MapCanvas.SizeChanged += (_, _) =>
         {
@@ -113,11 +133,26 @@ public partial class MainWindow : Window
             _forceStaticRebuild = true;
             _lastRenderedSnapshotKey = null;
         };
+        PaceCanvas.SizeChanged += (_, _) =>
+        {
+            _paceSignature = null;
+            DrawPace(_lastPaceHistory);
+        };
         Loaded += OnLoaded;
         Closing += OnClosing;
         var hint = BuildConfigurationHint(_settings, settingsError);
         ConfigHintLabel.Text = hint;
         ConfigHintLabel.ToolTip = hint;
+        ListeningLabel.Text = ListeningText();
+
+        if (_screenshotPath is not null)
+        {
+            _demoSnapshot = BuildDemoSnapshot();
+            DemoBadge.Visibility = Visibility.Visible;
+            Title = "T-ReS MS — captura con datos de ejemplo";
+        }
+
+        SetTab(_screenshotTab ?? "timing", refresh: false);
     }
 
     private static Brush FrozenBrush(byte red, byte green, byte blue)
@@ -151,6 +186,17 @@ public partial class MainWindow : Window
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
+        if (_demoSnapshot is not null)
+        {
+            // Screenshot mode: render the demo snapshot once and exit.
+            // Adapters/coordinator are never started.
+            RefreshDashboard();
+            Dispatcher.BeginInvoke(
+                new Action(CaptureScreenshotAndExit),
+                System.Windows.Threading.DispatcherPriority.ContextIdle);
+            return;
+        }
+
         if (!_renderingSubscribed)
         {
             // Synchronised to the display refresh instead of a 33 ms timer:
@@ -166,7 +212,8 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             ConnectionLabel.Text = $"ERROR DE INICIO: {ex.Message}";
-            ConnectionLabel.Foreground = Brushes.OrangeRed;
+            ConnectionLabel.Foreground = ErrorBrush;
+            LiveDot.Fill = ErrorBrush;
         }
 
         RefreshDashboard();
@@ -180,7 +227,7 @@ public partial class MainWindow : Window
 
     private async void OnClosing(object? sender, CancelEventArgs e)
     {
-        if (_isClosing)
+        if (_demoSnapshot is not null || _isClosing)
             return;
 
         e.Cancel = true;
@@ -210,8 +257,8 @@ public partial class MainWindow : Window
     private void RefreshDashboard()
     {
         var now = DateTimeOffset.UtcNow;
-        var snapshots = _coordinator.GetLatestSnapshots();
-        var active = SelectSnapshot(snapshots, _settings.PreferredSimulator);
+        var active = _demoSnapshot ?? SelectSnapshot(
+            _coordinator.GetLatestSnapshots(), _settings.PreferredSimulator);
         RefreshAdapterStatuses();
 
         if (active is null)
@@ -220,12 +267,18 @@ public partial class MainWindow : Window
             {
                 _lastSessionIdentityKey = "none";
                 _lastSessionLabelRefreshUtc = now;
-                ConnectionLabel.Text = "ESPERANDO TELEMETRÍA";
+                ConnectionLabel.Text = "ESPERANDO";
                 ConnectionLabel.Foreground = WaitingBrush;
-                TrackLabel.Text = "Esperando datos del circuito";
-                SessionPhaseLabel.Text = "Sin snapshot válido";
-                CarCountLabel.Text = "—";
+                LiveDot.Fill = WaitingBrush;
+                SessionSummaryLabel.Text = "Sin telemetría · escuchando simuladores";
+                PlayerLapLabel.Text = "VUELTA —";
+                SessionClockLabel.Text = "—";
                 ProvisionalLabel.Text = string.Empty;
+                TowerEmptyLabel.Text = $"Esperando telemetría.\n{ListeningText()}";
+                SessionDetailLabel.Text =
+                    $"Sin telemetría todavía.\n\n{ListeningText()}\n\n" +
+                    "En cuanto un simulador envíe datos válidos, la sesión aparecerá aquí.";
+                UpdatePlayerPanel(null);
             }
 
             if (_carRows.Count > 0 && now - _lastClassificationRefreshUtc >= ClassificationRefreshInterval)
@@ -239,7 +292,8 @@ public partial class MainWindow : Window
             UpdateRelearnButtonState();
             SetLayerControlsVisible(false);
             _lastRenderedSnapshotKey = null;
-            RenderEmptyMap("La aplicación está escuchando. Esperando datos válidos del simulador.");
+            RenderEmptyMap(
+                $"La aplicación está escuchando. Esperando datos válidos del simulador.\n{ListeningText()}");
             return;
         }
 
@@ -263,20 +317,25 @@ public partial class MainWindow : Window
         {
             _lastSessionIdentityKey = sessionIdentityKey;
             _lastSessionLabelRefreshUtc = now;
-            ConnectionLabel.Text = $"{active.SimulatorId.ToUpperInvariant()} · DATOS RECIBIDOS";
+            ConnectionLabel.Text = "LIVE";
             ConnectionLabel.Foreground = ConnectedBrush;
-            TrackLabel.Text = _trackCatalog.TryGet(active.SimulatorId, active.TrackId, active.TrackName, active.TrackLayout, out var trackDefinition) && trackDefinition is not null
+            LiveDot.Fill = ConnectedBrush;
+            var track = _trackCatalog.TryGet(active.SimulatorId, active.TrackId, active.TrackName, active.TrackLayout, out var trackDefinition) && trackDefinition is not null
                 ? string.IsNullOrWhiteSpace(trackDefinition.Layout) ? trackDefinition.DisplayName : $"{trackDefinition.DisplayName} · {trackDefinition.Layout}"
                 : BuildTrackLabel(active);
-            SessionPhaseLabel.Text = active.Phase.ToString();
-            CarCountLabel.Text = active.Cars.Count.ToString(CultureInfo.InvariantCulture);
+            SessionSummaryLabel.Text =
+                $"{SimulatorDisplayName(active.SimulatorId)} · {track} · {FormatPhase(active.Phase)} · {active.Cars.Count} pilotos";
             ProvisionalLabel.Text = active.IsProvisional ? "CLASIFICACIÓN PROVISIONAL" : string.Empty;
+            SessionClockLabel.Text = FormatSessionClock(active);
+            PlayerLapLabel.Text = FormatPlayerLap(active);
+            SessionDetailLabel.Text = BuildSessionDetail(active, track);
         }
 
         if (now - _lastClassificationRefreshUtc >= ClassificationRefreshInterval)
         {
             _lastClassificationRefreshUtc = now;
             UpdateCarRows(active.Cars);
+            UpdatePlayerPanel(active);
         }
     }
 
@@ -306,31 +365,401 @@ public partial class MainWindow : Window
 
     private void UpdateCarRows(IReadOnlyList<CarTelemetry> cars)
     {
-        var rows = cars
+        // Rows are pooled: the collection only grows/shrinks when the field
+        // size changes, and each row raises change notifications only for the
+        // cells whose text actually changed (10 Hz without recreating rows).
+        var sorted = cars
             .OrderBy(car => car.OverallPosition.HasValue ? 0 : 1)
             .ThenBy(car => car.OverallPosition ?? int.MaxValue)
-            .Select(car => new CarRowViewModel(
-                car.OverallPosition?.ToString(CultureInfo.InvariantCulture) ?? "—",
-                car.ClassPosition?.ToString(CultureInfo.InvariantCulture) ?? "—",
-                car.RaceNumber?.ToString(CultureInfo.InvariantCulture) ?? "—",
-                car.IsPlayer ? $"{car.Driver.DisplayName} ★" : car.Driver.DisplayName,
-                car.Driver.CarModel ?? "—",
-                car.Driver.TeamName ?? "—",
-                car.Driver.VehicleClass ?? "—",
-                car.CompletedLaps?.ToString(CultureInfo.InvariantCulture) ?? "—",
-                FormatLapTime(car.LastLap),
-                FormatLapTime(car.BestLap),
-                FormatLeaderGap(car),
-                FormatIntervalGap(car),
-                FormatAge(car.LastUpdatedAt)))
             .ToArray();
 
-        if (_carRows.SequenceEqual(rows))
-            return;
+        while (_carRows.Count < sorted.Length)
+            _carRows.Add(new CarRowViewModel());
+        while (_carRows.Count > sorted.Length)
+            _carRows.RemoveAt(_carRows.Count - 1);
 
-        _carRows.Clear();
-        foreach (var row in rows)
-            _carRows.Add(row);
+        for (var index = 0; index < sorted.Length; index++)
+        {
+            var car = sorted[index];
+            var row = _carRows[index];
+            row.Position = car.OverallPosition?.ToString(CultureInfo.InvariantCulture) ?? "—";
+            row.RaceNumber = car.RaceNumber?.ToString(CultureInfo.InvariantCulture) ?? "—";
+            row.Driver = car.Driver.DisplayName;
+            row.Team = car.Driver.TeamName ?? "—";
+            row.Laps = car.CompletedLaps?.ToString(CultureInfo.InvariantCulture) ?? "—";
+            row.LastLap = FormatLapTime(car.LastLap);
+            row.BestLap = FormatLapTime(car.BestLap);
+            row.GapLeader = FormatLeaderGap(car);
+            row.Interval = FormatIntervalGap(car);
+            row.TyreCompound = string.IsNullOrWhiteSpace(car.TyreCompound) ? "—" : car.TyreCompound;
+            row.TyreAge = car.TyreAgeLaps is int age
+                ? age == 1 ? "1 vuelta" : $"{age} vueltas"
+                : "—";
+            row.Sector = car.CurrentSector is int sector and >= 1 and <= 3 ? $"S{sector}" : "—";
+            row.IsPlayer = car.IsPlayer;
+            row.IsLeader = car.OverallPosition == 1;
+            row.TeamBrush = GetTeamBarBrush(car);
+        }
+
+        TowerFooterLabel.Text = sorted.Length == 0
+            ? "0 pilotos"
+            : $"{sorted.Length}/{sorted.Length} pilotos";
+        TowerEmptyLabel.Visibility = sorted.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private static string SimulatorDisplayName(string simulatorId) => simulatorId.ToLowerInvariant() switch
+    {
+        "f1" => "F1",
+        "lmu" => "LMU",
+        "acc" => "ACC",
+        "ac1" => "AC1",
+        "evo" => "EVO",
+        _ => simulatorId.ToUpperInvariant()
+    };
+
+    private static string FormatPhase(SessionPhase phase) => phase switch
+    {
+        SessionPhase.Race => "Carrera",
+        SessionPhase.Qualifying => "Clasificación",
+        SessionPhase.Practice => "Entrenamiento",
+        SessionPhase.TimeAttack => "Contrarreloj",
+        SessionPhase.Unknown => "Sesión desconocida",
+        _ => phase.ToString()
+    };
+
+    private static string FormatClock(TimeSpan? time)
+    {
+        if (time is null)
+            return "—";
+        var value = time.Value < TimeSpan.Zero ? TimeSpan.Zero : time.Value;
+        return value.TotalHours >= 1
+            ? $"{(int)value.TotalHours}:{value.Minutes:00}:{value.Seconds:00}"
+            : $"{value.Minutes:00}:{value.Seconds:00}";
+    }
+
+    private static string FormatSessionClock(SessionSnapshot snapshot)
+    {
+        if (snapshot.SessionElapsed is not null)
+            return FormatClock(snapshot.SessionElapsed);
+        // Only remaining time known: show it as a countdown, never as elapsed.
+        return snapshot.SessionTimeRemaining is not null
+            ? $"-{FormatClock(snapshot.SessionTimeRemaining)}"
+            : "—";
+    }
+
+    private static string FormatPlayerLap(SessionSnapshot snapshot)
+    {
+        var player = snapshot.Cars.FirstOrDefault(car => car.IsPlayer);
+        if (player?.CompletedLaps is not int completed)
+            return "VUELTA —";
+        var current = completed + 1;
+        if (snapshot.TotalLaps is int total && total > 0)
+            return $"VUELTA {Math.Min(current, total)}/{total}";
+        return $"VUELTA {current}";
+    }
+
+    private string BuildSessionDetail(SessionSnapshot snapshot, string track)
+    {
+        var lines = new List<string>
+        {
+            $"Simulador: {SimulatorDisplayName(snapshot.SimulatorId)}",
+            $"Circuito: {track}",
+            $"Sesión: {FormatPhase(snapshot.Phase)}",
+            $"Participantes: {snapshot.Cars.Count}",
+            $"Vueltas totales: {(snapshot.TotalLaps is int total ? total.ToString(CultureInfo.InvariantCulture) : "—")}",
+            $"Tiempo transcurrido: {FormatClock(snapshot.SessionElapsed)}",
+            $"Tiempo restante: {FormatClock(snapshot.SessionTimeRemaining)}",
+            $"Clasificación provisional: {(snapshot.IsProvisional ? "sí" : "no")}",
+            $"Último snapshot: {snapshot.SourceTimestamp.ToLocalTime():HH:mm:ss}"
+        };
+        if (_demoSnapshot is not null)
+            lines.Add("Datos de ejemplo para captura; no es una sesión real.");
+        return string.Join("\n", lines);
+    }
+
+    /// <summary>What the app is listening on, for the intentional empty state.</summary>
+    private string ListeningText()
+    {
+        var ac1 = string.IsNullOrWhiteSpace(_settings.Ac1SnapshotPath)
+            ? "AC1 puente JSON (sin configurar)"
+            : "AC1 puente JSON";
+        return $"Escuchando: LMU UDP {_settings.LmuPort} · ACC {_settings.AccHost}:{_settings.AccPort} · " +
+               $"F1 UDP {_settings.F1Port} · {ac1} · EVO memoria compartida.";
+    }
+
+    // --- Tabs: MAPA / TELEMETRÍA reuse the main panels, the rest are real
+    // views over the same data. No dead tabs. ---
+    private void OnTabClicked(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string tab })
+            SetTab(tab, refresh: true);
+    }
+
+    private void SetTab(string tab, bool refresh)
+    {
+        var mainVisible = tab is "timing" or "mapa" or "telemetria";
+        MainPanelsGrid.Visibility = mainVisible ? Visibility.Visible : Visibility.Collapsed;
+        StrategyPanel.Visibility = tab == "estrategia" ? Visibility.Visible : Visibility.Collapsed;
+        SessionPanel.Visibility = tab == "sesion" ? Visibility.Visible : Visibility.Collapsed;
+        SettingsPanel.Visibility = tab == "ajustes" ? Visibility.Visible : Visibility.Collapsed;
+
+        TowerPanel.Visibility = tab == "mapa" ? Visibility.Collapsed : Visibility.Visible;
+        MapPanel.Visibility = tab == "telemetria" ? Visibility.Collapsed : Visibility.Visible;
+        PlayerPanel.Visibility = tab == "mapa" ? Visibility.Collapsed : Visibility.Visible;
+
+        switch (tab)
+        {
+            case "mapa":
+                SetColumns(0, 0, 0, 1, 420, 0, 0, 0);
+                break;
+            case "telemetria":
+                SetColumns(1, 392, 0, 0, 0, 8, 1.5, 308);
+                break;
+            default:
+                SetColumns(1.25, 392, 8, 1.55, 420, 8, 0.95, 308);
+                break;
+        }
+
+        foreach (var (button, name) in new[]
+                 {
+                     (TabTiming, "timing"), (TabMap, "mapa"), (TabTelemetry, "telemetria"),
+                     (TabStrategy, "estrategia"), (TabSession, "sesion"), (TabSettings, "ajustes")
+                 })
+        {
+            var activeTab = name == tab;
+            button.Foreground = activeTab ? CyanBrush : GreyBrush;
+            button.BorderBrush = activeTab ? CyanBrush : Brushes.Transparent;
+        }
+
+        // Panel sizes changed: static map scene and pace chart must redraw.
+        _forceStaticRebuild = true;
+        _lastRenderedSnapshotKey = null;
+        _paceSignature = null;
+        if (refresh && !_isClosing)
+            RefreshDashboard();
+    }
+
+    private void SetColumns(
+        double tower, double towerMin, double spacer1,
+        double map, double mapMin, double spacer2,
+        double player, double playerMin)
+    {
+        TowerColumn.Width = new GridLength(tower, GridUnitType.Star);
+        TowerColumn.MinWidth = towerMin;
+        SpacerColumn1.Width = new GridLength(spacer1);
+        MapColumn.Width = new GridLength(map, GridUnitType.Star);
+        MapColumn.MinWidth = mapMin;
+        SpacerColumn2.Width = new GridLength(spacer2);
+        PlayerColumn.Width = new GridLength(player, GridUnitType.Star);
+        PlayerColumn.MinWidth = playerMin;
+    }
+
+    private void OnDiagnosticsToggled(object sender, RoutedEventArgs e)
+    {
+        var show = DiagnosticsPanel.Visibility != Visibility.Visible;
+        DiagnosticsPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        DiagToggleButton.Content = show ? "Diagnóstico ▴" : "Diagnóstico ▾";
+    }
+
+    // --- "Tu coche" panel. Every value comes from the snapshot contract;
+    // missing data is "—", never invented. ---
+    private void UpdatePlayerPanel(SessionSnapshot? snapshot)
+    {
+        var player = snapshot?.Cars.FirstOrDefault(car => car.IsPlayer);
+        if (snapshot is null || player is null)
+        {
+            PlayerStateLabel.Text = snapshot is null ? "ESPERANDO" : "SIN JUGADOR";
+            PlayerStateLabel.Foreground = WaitingBrush;
+            PlayerPositionLabel.Text = "P—";
+            PlayerNumberLabel.Text = "—";
+            PlayerNameLabel.Text = "—";
+            PlayerTeamLabel.Text = "—";
+            PlayerEmptyLabel.Text = snapshot is null
+                ? $"Esperando telemetría.\n{ListeningText()}"
+                : "La fuente no identifica tu coche en este snapshot.";
+            PlayerEmptyLabel.Visibility = Visibility.Visible;
+            GapAheadLabel.Text = "—";
+            GapBehindLabel.Text = "—";
+            PlayerLastLapLabel.Text = "—";
+            PlayerBestLapLabel.Text = "—";
+            PlayerLapsLabel.Text = "—";
+            PlayerSectorLabel.Text = "—";
+            SectorTimesLabel.Text = "S1 — · S2 — · S3 —";
+            SpeedBar.Value = 0;
+            ThrottleBar.Value = 0;
+            BrakeBar.Value = 0;
+            SpeedValueLabel.Text = "— km/h";
+            ThrottleValueLabel.Text = "— %";
+            BrakeValueLabel.Text = "— %";
+            GearLabel.Text = "—";
+            SetDrs(null);
+            TyreCompoundLabel.Text = "—";
+            TyreAgeLabel.Text = "—";
+            TyrePressuresLabel.Text = "Presiones: —";
+            _lastPaceHistory = Array.Empty<TimeSpan>();
+            DrawPace(_lastPaceHistory);
+            return;
+        }
+
+        PlayerStateLabel.Text = "EN PISTA";
+        PlayerStateLabel.Foreground = ConnectedBrush;
+        PlayerEmptyLabel.Visibility = Visibility.Collapsed;
+        PlayerPositionLabel.Text = player.OverallPosition is int position ? $"P{position}" : "P—";
+        PlayerNumberLabel.Text = player.RaceNumber?.ToString(CultureInfo.InvariantCulture) ?? "—";
+        PlayerNameLabel.Text = player.Driver.DisplayName;
+        PlayerTeamLabel.Text = player.Driver.TeamName ?? player.Driver.CarModel ?? "—";
+
+        var ahead = player.OverallPosition is int playerPos
+            ? snapshot.Cars
+                .Where(car => car.OverallPosition is int pos && pos < playerPos)
+                .OrderByDescending(car => car.OverallPosition)
+                .FirstOrDefault()
+            : null;
+        var behind = player.OverallPosition is int playerPos2
+            ? snapshot.Cars
+                .Where(car => car.OverallPosition is int pos && pos > playerPos2)
+                .OrderBy(car => car.OverallPosition)
+                .FirstOrDefault()
+            : null;
+        GapAheadLabel.Text = ahead is null
+            ? "—"
+            : $"P{ahead.OverallPosition} {ahead.Driver.DisplayName}  {FormatGapValue(player.IntervalGap)}";
+        GapBehindLabel.Text = behind is null
+            ? "—"
+            : $"P{behind.OverallPosition} {behind.Driver.DisplayName}  {FormatGapValue(behind.IntervalGap)}";
+
+        PlayerLastLapLabel.Text = FormatLapTime(player.LastLap);
+        var sessionBest = snapshot.Cars
+            .Where(car => car.BestLap is not null)
+            .Select(car => car.BestLap!.Value)
+            .DefaultIfEmpty()
+            .Min();
+        var isSessionBest = player.BestLap is TimeSpan best && best == sessionBest;
+        PlayerBestLapLabel.Text = player.BestLap is null
+            ? "—"
+            : FormatLapTime(player.BestLap) + (isSessionBest ? " · PB" : string.Empty);
+        PlayerLapsLabel.Text = player.CompletedLaps is int completed
+            ? snapshot.TotalLaps is int total && total > 0
+                ? $"{completed}/{total}"
+                : completed.ToString(CultureInfo.InvariantCulture)
+            : "—";
+        PlayerSectorLabel.Text = player.CurrentSector is int sector and >= 1 and <= 3
+            ? $"S{sector}"
+            : "—";
+        SectorTimesLabel.Text =
+            $"S1 {FormatLapTime(player.Sector1Time)} · S2 {FormatLapTime(player.Sector2Time)} · S3 {FormatLapTime(player.Sector3Time)}";
+
+        SpeedBar.Value = player.SpeedKmh is int speed ? Math.Clamp(speed, 0, 350) : 0;
+        SpeedValueLabel.Text = player.SpeedKmh is int kmh ? $"{kmh} km/h" : "— km/h";
+        ThrottleBar.Value = player.Throttle is double throttle && double.IsFinite(throttle)
+            ? Math.Clamp(throttle, 0, 1) * 100
+            : 0;
+        ThrottleValueLabel.Text = player.Throttle is double throttleValue && double.IsFinite(throttleValue)
+            ? $"{Math.Clamp(throttleValue, 0, 1) * 100:0} %"
+            : "— %";
+        BrakeBar.Value = player.Brake is double brake && double.IsFinite(brake)
+            ? Math.Clamp(brake, 0, 1) * 100
+            : 0;
+        BrakeValueLabel.Text = player.Brake is double brakeValue && double.IsFinite(brakeValue)
+            ? $"{Math.Clamp(brakeValue, 0, 1) * 100:0} %"
+            : "— %";
+        GearLabel.Text = player.Gear switch
+        {
+            null => "—",
+            <= -1 => "R",
+            0 => "N",
+            int gear => gear.ToString(CultureInfo.InvariantCulture)
+        };
+        SetDrs(player.DrsActive);
+
+        TyreCompoundLabel.Text = string.IsNullOrWhiteSpace(player.TyreCompound) ? "—" : player.TyreCompound;
+        TyreAgeLabel.Text = player.TyreAgeLaps is int age
+            ? age == 1 ? "1 vuelta" : $"{age} vueltas"
+            : "—";
+        TyrePressuresLabel.Text = player.TyrePressuresBar is { Count: > 0 } pressures
+            ? "Presiones: " + string.Join(" · ",
+                pressures.Select(value => value.ToString("0.00", CultureInfo.GetCultureInfo("es-ES")))) + " bar"
+            : "Presiones: —";
+
+        _lastPaceHistory = snapshot.PlayerLapHistory is { } history
+            ? history
+            : Array.Empty<TimeSpan>();
+        DrawPace(_lastPaceHistory);
+    }
+
+    private void SetDrs(bool? active)
+    {
+        DrsLabel.Text = active switch
+        {
+            true => "ABIERTO",
+            false => "CERRADO",
+            null => "—"
+        };
+        DrsLabel.Foreground = active == true ? ConnectedBrush : GreyBrush;
+        DrsBadge.BorderBrush = active == true ? ConnectedBrush : GreyBrush;
+    }
+
+    /// <summary>Pace chart: last 5 player laps, faster = higher. Redrawn only on change.</summary>
+    private void DrawPace(IReadOnlyList<TimeSpan> history)
+    {
+        var laps = history.TakeLast(5).ToArray();
+        var width = PaceCanvas.ActualWidth;
+        var height = PaceCanvas.ActualHeight;
+        var signature = $"{width:0}x{height:0}|{string.Join(",", laps.Select(lap => lap.Ticks))}";
+        if (signature == _paceSignature)
+            return;
+        _paceSignature = signature;
+        PaceCanvas.Children.Clear();
+
+        if (laps.Length < 2 || width < 40 || height < 30)
+        {
+            PaceMessageLabel.Visibility = Visibility.Visible;
+            PaceRangeLabel.Text = string.Empty;
+            return;
+        }
+
+        PaceMessageLabel.Visibility = Visibility.Collapsed;
+        var min = laps.Min().TotalSeconds;
+        var max = laps.Max().TotalSeconds;
+        PaceRangeLabel.Text = $"{FormatLapTime(laps.Min())} – {FormatLapTime(laps.Max())}";
+        if (max - min < 0.2)
+        {
+            min -= 0.1;
+            max += 0.1;
+        }
+
+        const double padX = 8;
+        const double padY = 8;
+        var points = new PointCollection();
+        for (var index = 0; index < laps.Length; index++)
+        {
+            var x = padX + index * (width - 2 * padX) / (laps.Length - 1);
+            var fraction = (laps[index].TotalSeconds - min) / (max - min);
+            var y = padY + fraction * (height - 2 * padY);
+            points.Add(new Point(x, y));
+        }
+
+        PaceCanvas.Children.Add(new Polyline
+        {
+            Stroke = CyanBrush,
+            StrokeThickness = 2,
+            StrokeLineJoin = PenLineJoin.Round,
+            Points = points,
+            IsHitTestVisible = false
+        });
+        foreach (var point in points)
+        {
+            var dot = new Ellipse
+            {
+                Width = 6,
+                Height = 6,
+                Fill = CyanBrush,
+                IsHitTestVisible = false
+            };
+            Canvas.SetLeft(dot, point.X - 3);
+            Canvas.SetTop(dot, point.Y - 3);
+            PaceCanvas.Children.Add(dot);
+        }
     }
 
     private static string FormatLapTime(TimeSpan? time) =>
@@ -339,7 +768,7 @@ public partial class MainWindow : Window
     private static string FormatLeaderGap(CarTelemetry car)
     {
         if (car.OverallPosition == 1)
-            return "Líder";
+            return "—";
         return FormatGapValue(car.LeaderGap ?? car.Gap);
     }
 
@@ -382,26 +811,82 @@ public partial class MainWindow : Window
 
     private void RefreshAdapterStatuses()
     {
+        if (_demoSnapshot is not null)
+        {
+            FillDemoAdapterRows();
+            return;
+        }
+
         // Counters change on almost every poll, so refreshing this panel at render rate
         // only recreates its items 60 times a second. Once a second is plenty here.
+        // Rows are pooled and updated in place, like the timing tower.
         var now = DateTimeOffset.UtcNow;
         if (now - _lastAdapterRefreshUtc < TimeSpan.FromSeconds(1))
             return;
 
         _lastAdapterRefreshUtc = now;
-        var diagnostics = _diagnosticsCollector.GetSnapshot();
-        var signature = string.Join("|", diagnostics.Select(item =>
-            $"{item.SimulatorId}:{item.State}:{item.PacketsReceived}:{item.PacketsRejected}:{item.SamplesRead}:{item.SamplesRejected}:{item.PollCount}:{item.StatusDetail}:{item.LastError}"));
-        if (signature == _lastAdapterSignature)
-            return;
+        var diagnostics = _diagnosticsCollector.GetSnapshot()
+            .OrderBy(item => AdapterOrder(item.SimulatorId))
+            .ToArray();
 
-        _lastAdapterSignature = signature;
-        AdapterStatusItems.ItemsSource = diagnostics.Select(item => new AdapterStatusRowViewModel(
-            item.DisplayName,
-            FormatAdapterState(item.State),
-            FormatTraffic(item),
-            FormatAge(item.LastPacketAt ?? item.LastSampleAt ?? item.LastSnapshotAt),
-            item.StatusDetail ?? item.LastError ?? string.Empty)).ToArray();
+        while (_adapterRows.Count < diagnostics.Length)
+            _adapterRows.Add(new AdapterStatusRowViewModel());
+        while (_adapterRows.Count > diagnostics.Length)
+            _adapterRows.RemoveAt(_adapterRows.Count - 1);
+
+        for (var index = 0; index < diagnostics.Length; index++)
+        {
+            var item = diagnostics[index];
+            var row = _adapterRows[index];
+            var lastData = LatestOf(item.LastPacketAt, item.LastSampleAt, item.LastSnapshotAt);
+            var live = item.State == AdapterConnectionState.Connected &&
+                       lastData is not null &&
+                       now - lastData.Value < TimeSpan.FromSeconds(5);
+
+            row.DisplayName = item.DisplayName;
+            row.ShortName = SimulatorDisplayName(item.SimulatorId);
+            row.State = live ? "En vivo" : FormatAdapterState(item.State);
+            row.StateShort = item.State switch
+            {
+                AdapterConnectionState.Faulted => "error",
+                _ when live => "en vivo",
+                AdapterConnectionState.Connected => "esperando",
+                AdapterConnectionState.Connecting => "buscando",
+                _ => "no activo"
+            };
+            row.DotBrush = item.State switch
+            {
+                AdapterConnectionState.Faulted => ErrorBrush,
+                _ when live => ConnectedBrush,
+                AdapterConnectionState.Connected or AdapterConnectionState.Connecting => WaitingBrush,
+                _ => GreyBrush
+            };
+            row.Traffic = FormatTraffic(item);
+            row.LastSample = FormatAge(lastData);
+            row.Detail = item.StatusDetail ?? item.LastError ?? string.Empty;
+        }
+    }
+
+    private static int AdapterOrder(string simulatorId) => simulatorId.ToLowerInvariant() switch
+    {
+        "lmu" => 0,
+        "acc" => 1,
+        "f1" => 2,
+        "ac1" => 3,
+        "evo" => 4,
+        _ => 5
+    };
+
+    private static DateTimeOffset? LatestOf(params DateTimeOffset?[] values)
+    {
+        DateTimeOffset? latest = null;
+        foreach (var value in values)
+        {
+            if (value is not null && (latest is null || value > latest))
+                latest = value;
+        }
+
+        return latest;
     }
 
     private static string FormatTraffic(AdapterDiagnostics diagnostics)
@@ -661,6 +1146,9 @@ public partial class MainWindow : Window
 
     private bool TrySaveLearnedOutline(TrackIdentity identity, IReadOnlyList<TrackCoordinate> points)
     {
+        if (_demoSnapshot is not null)
+            return false; // screenshot demo data is never persisted
+
         try
         {
             LearnedTrackOutlineStore.Save(_trackDirectory, identity, points);
@@ -1244,6 +1732,15 @@ public partial class MainWindow : Window
         if (closed && !points[^1].Equals(points[0]))
             linePoints.Add(ToCanvas(points[0]));
 
+        // Soft glow under the outline, both in the cached static scene.
+        MapCanvas.Children.Add(new Polyline
+        {
+            Stroke = MapGlowBrush,
+            StrokeThickness = 10,
+            StrokeLineJoin = PenLineJoin.Round,
+            Points = linePoints,
+            IsHitTestVisible = false
+        });
         MapCanvas.Children.Add(new Polyline
         {
             Stroke = MapLineBrush,
@@ -1295,6 +1792,7 @@ public partial class MainWindow : Window
             var visual = new MarkerVisual();
             MarkerCanvas.Children.Add(visual.Ellipse);
             MarkerCanvas.Children.Add(visual.Label);
+            MarkerCanvas.Children.Add(visual.NameLabel);
             _markerPool.Add(visual);
         }
 
@@ -1307,6 +1805,7 @@ public partial class MainWindow : Window
                 {
                     visual.Ellipse.Visibility = Visibility.Collapsed;
                     visual.Label.Visibility = Visibility.Collapsed;
+                    visual.NameLabel.Visibility = Visibility.Collapsed;
                 }
 
                 continue;
@@ -1319,12 +1818,16 @@ public partial class MainWindow : Window
                 visual.Label.Visibility = Visibility.Visible;
             }
 
-            var size = marker.Car.IsPlayer ? 14d : 10d;
+            // Numbered circles; player largest with a cyan ring and name,
+            // leader with a gold ring (matches the legend).
+            var isLeader = marker.Car.OverallPosition == 1;
+            var size = marker.Car.IsPlayer ? 24d : isLeader ? 20d : 18d;
             if (visual.Size != size)
             {
                 visual.Size = size;
                 visual.Ellipse.Width = size;
                 visual.Ellipse.Height = size;
+                visual.Label.Width = size;
             }
 
             var fill = GetCarBrush(marker.Car);
@@ -1332,6 +1835,14 @@ public partial class MainWindow : Window
             {
                 visual.Fill = fill;
                 visual.Ellipse.Fill = fill;
+            }
+
+            var stroke = marker.Car.IsPlayer ? CyanBrush : isLeader ? GoldBrush : MarkerStrokeBrush;
+            if (!ReferenceEquals(visual.Stroke, stroke))
+            {
+                visual.Stroke = stroke;
+                visual.Ellipse.Stroke = stroke;
+                visual.Ellipse.StrokeThickness = marker.Car.IsPlayer || isLeader ? 2.5 : 1.5;
             }
 
             var toolTip = $"{marker.Car.Driver.DisplayName} · {marker.Car.Driver.CarModel ?? "Coche no identificado"}";
@@ -1350,37 +1861,52 @@ public partial class MainWindow : Window
                 visual.Label.Text = labelText;
             }
 
+            var nameText = marker.Car.IsPlayer ? marker.Car.Driver.DisplayName : null;
+            if (visual.NameText != nameText)
+            {
+                visual.NameText = nameText;
+                visual.NameLabel.Text = nameText ?? string.Empty;
+                visual.NameLabel.Visibility = nameText is null ? Visibility.Collapsed : Visibility.Visible;
+            }
+
             Canvas.SetLeft(visual.Ellipse, marker.X - size / 2);
             Canvas.SetTop(visual.Ellipse, marker.Y - size / 2);
-            Canvas.SetLeft(visual.Label, marker.X + 7);
+            Canvas.SetLeft(visual.Label, marker.X - size / 2);
             Canvas.SetTop(visual.Label, marker.Y - 7);
+            Canvas.SetLeft(visual.NameLabel, marker.X + size / 2 + 4);
+            Canvas.SetTop(visual.NameLabel, marker.Y - 8);
         }
     }
 
-    private Brush GetCarBrush(CarTelemetry car)
+    private Brush? TryGetTeamBrush(CarTelemetry car)
     {
-        if (!string.IsNullOrWhiteSpace(car.TeamColor))
-        {
-            if (_teamBrushes.TryGetValue(car.TeamColor, out var cached))
-                return cached;
+        if (string.IsNullOrWhiteSpace(car.TeamColor))
+            return null;
+        if (_teamBrushes.TryGetValue(car.TeamColor, out var cached))
+            return cached;
 
-            try
+        try
+        {
+            if (ColorConverter.ConvertFromString(car.TeamColor) is Color color)
             {
-                if (ColorConverter.ConvertFromString(car.TeamColor) is Color color)
-                {
-                    var brush = new SolidColorBrush(color);
-                    brush.Freeze();
-                    _teamBrushes[car.TeamColor] = brush;
-                    return brush;
-                }
-            }
-            catch (FormatException)
-            {
+                var brush = new SolidColorBrush(color);
+                brush.Freeze();
+                _teamBrushes[car.TeamColor] = brush;
+                return brush;
             }
         }
+        catch (FormatException)
+        {
+        }
 
-        return car.IsPlayer ? ConnectedBrush : RivalBrush;
+        return null;
     }
+
+    /// <summary>Team colour bar in the tower; grey when the source gives none.</summary>
+    private Brush GetTeamBarBrush(CarTelemetry car) => TryGetTeamBrush(car) ?? GreyBrush;
+
+    private Brush GetCarBrush(CarTelemetry car) =>
+        TryGetTeamBrush(car) ?? (car.IsPlayer ? CyanBrush : RivalBrush);
 
     private static (double X, double Y)? GetWorldPoint(CarTelemetry car)
     {
@@ -1431,6 +1957,12 @@ public partial class MainWindow : Window
             ReferenceImageCheckBox.Visibility = visibility;
         if (OutlineCheckBox.Visibility != visibility)
             OutlineCheckBox.Visibility = visibility;
+        // AJUSTES mirrors the same toggles; disable them when no calibrated
+        // image exists for this circuit instead of pretending they do something.
+        if (ReferenceImageCheckBoxSettings.IsEnabled != visible)
+            ReferenceImageCheckBoxSettings.IsEnabled = visible;
+        if (OutlineCheckBoxSettings.IsEnabled != visible)
+            OutlineCheckBoxSettings.IsEnabled = visible;
     }
 
     private void UpdateRelearnButtonState()
@@ -1438,6 +1970,8 @@ public partial class MainWindow : Window
         var enabled = _currentIdentity is { IsKnown: true } && _currentHasWorldPoints;
         if (RelearnButton.IsEnabled != enabled)
             RelearnButton.IsEnabled = enabled;
+        if (RelearnButtonSettings.IsEnabled != enabled)
+            RelearnButtonSettings.IsEnabled = enabled;
     }
 
     private void OnMapLayerToggled(object sender, RoutedEventArgs e)
@@ -1471,29 +2005,44 @@ public partial class MainWindow : Window
         {
             Ellipse = new Ellipse
             {
-                Width = 10,
-                Height = 10,
+                Width = 18,
+                Height = 18,
                 Fill = RivalBrush,
                 Stroke = MarkerStrokeBrush,
                 StrokeThickness = 1.5
             };
             Label = new TextBlock
             {
+                Width = 18,
                 Foreground = MarkerLabelBrush,
-                FontSize = 9,
-                FontWeight = FontWeights.SemiBold,
+                FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+                FontSize = 10,
+                FontWeight = FontWeights.Bold,
+                TextAlignment = TextAlignment.Center,
                 IsHitTestVisible = false
+            };
+            NameLabel = new TextBlock
+            {
+                Foreground = CyanBrush,
+                FontSize = 11,
+                FontWeight = FontWeights.Bold,
+                IsHitTestVisible = false,
+                Visibility = Visibility.Collapsed
             };
             Panel.SetZIndex(Ellipse, 1);
             Panel.SetZIndex(Label, 2);
+            Panel.SetZIndex(NameLabel, 2);
         }
 
         public Ellipse Ellipse { get; }
         public TextBlock Label { get; }
+        public TextBlock NameLabel { get; }
         public string? LabelText { get; set; }
+        public string? NameText { get; set; }
         public Brush? Fill { get; set; }
+        public Brush? Stroke { get; set; }
         public string? ToolTipText { get; set; }
-        public double Size { get; set; } = 10;
+        public double Size { get; set; } = 18;
     }
 
     private sealed class OverlayState
