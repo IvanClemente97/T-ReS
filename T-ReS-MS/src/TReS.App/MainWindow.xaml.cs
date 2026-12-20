@@ -76,6 +76,12 @@ public partial class MainWindow : Window
     private DateTimeOffset _lastClassificationRefreshUtc = DateTimeOffset.MinValue;
     private DateTimeOffset _lastSessionLabelRefreshUtc = DateTimeOffset.MinValue;
     private string _lastSessionIdentityKey = string.Empty;
+
+    // Retained-session lifecycle: pausing (ESC), finishing or closing the
+    // game freezes the last snapshot for review instead of blanking the
+    // dashboard; "Cerrar carrera" clears it and a new session resets it.
+    private readonly RetainedSessionTracker _sessionTracker = new();
+    private SessionRetentionState _retentionState = SessionRetentionState.Waiting;
     private string? _lastRenderedSnapshotKey;
     private string _lastMapLabelSignature = string.Empty;
 
@@ -257,8 +263,22 @@ public partial class MainWindow : Window
     private void RefreshDashboard()
     {
         var now = DateTimeOffset.UtcNow;
-        var active = _demoSnapshot ?? SelectSnapshot(
+        var fresh = _demoSnapshot ?? SelectSnapshot(
             _coordinator.GetLatestSnapshots(), _settings.PreferredSimulator);
+        var view = _demoSnapshot is not null
+            ? new RetainedSessionView(fresh, SessionRetentionState.Live, TimeSpan.Zero, false)
+            : _sessionTracker.Observe(fresh, now);
+        var active = view.Snapshot;
+        _retentionState = view.State;
+        CloseRaceButton.IsEnabled = active is not null;
+        if (view.SessionChanged)
+        {
+            // New race/session: never mix the previous one's pace or labels.
+            _paceSignature = null;
+            _lastPaceHistory = Array.Empty<TimeSpan>();
+            _lastSessionIdentityKey = string.Empty;
+            _forceStaticRebuild = true;
+        }
         RefreshAdapterStatuses();
 
         if (active is null)
@@ -311,15 +331,20 @@ public partial class MainWindow : Window
 
         var sessionIdentityKey =
             $"{active.SimulatorId}|{active.TrackId}|{active.TrackName}|{active.TrackLayout}" +
-            $"|{active.Phase}|{active.Cars.Count}|{active.IsProvisional}";
+            $"|{active.Phase}|{active.Cars.Count}|{active.IsProvisional}|{view.State}|{(int)view.RetainedFor.TotalSeconds}";
         if (sessionIdentityKey != _lastSessionIdentityKey ||
             now - _lastSessionLabelRefreshUtc >= SessionLabelRefreshInterval)
         {
             _lastSessionIdentityKey = sessionIdentityKey;
             _lastSessionLabelRefreshUtc = now;
-            ConnectionLabel.Text = "LIVE";
-            ConnectionLabel.Foreground = ConnectedBrush;
-            LiveDot.Fill = ConnectedBrush;
+            var retained = view.State == SessionRetentionState.Retained;
+            ConnectionLabel.Text = retained
+                ? active.Phase == SessionPhase.Finished
+                    ? "SESIÓN FINALIZADA · REVISIÓN"
+                    : $"PAUSADO · DATOS RETENIDOS HACE {FormatRetainedAge(view.RetainedFor)}"
+                : "LIVE";
+            ConnectionLabel.Foreground = retained ? WaitingBrush : ConnectedBrush;
+            LiveDot.Fill = retained ? WaitingBrush : ConnectedBrush;
             var track = _trackCatalog.TryGet(active.SimulatorId, active.TrackId, active.TrackName, active.TrackLayout, out var trackDefinition) && trackDefinition is not null
                 ? string.IsNullOrWhiteSpace(trackDefinition.Layout) ? trackDefinition.DisplayName : $"{trackDefinition.DisplayName} · {trackDefinition.Layout}"
                 : BuildTrackLabel(active);
@@ -337,6 +362,34 @@ public partial class MainWindow : Window
             UpdateCarRows(active.Cars);
             UpdatePlayerPanel(active);
         }
+    }
+
+    private static string FormatRetainedAge(TimeSpan age) =>
+        age.TotalMinutes >= 1
+            ? $"{(int)age.TotalMinutes} min {age.Seconds:00} s"
+            : $"{Math.Max(0, (int)age.TotalSeconds)} s";
+
+    private void OnCloseRaceClicked(object sender, RoutedEventArgs e)
+    {
+        if (!_sessionTracker.HasData)
+            return;
+
+        var answer = MessageBox.Show(
+            this,
+            "Se borrará la telemetría de la carrera actual y la aplicación volverá a esperar datos.\n\n¿Cerrar la carrera?",
+            "Cerrar carrera",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+        if (answer != MessageBoxResult.Yes)
+            return;
+
+        _sessionTracker.Close();
+        _retentionState = SessionRetentionState.Waiting;
+        _lastSessionIdentityKey = string.Empty;
+        _lastRenderedSnapshotKey = null;
+        _paceSignature = null;
+        _lastPaceHistory = Array.Empty<TimeSpan>();
+        RefreshDashboard();
     }
 
     private static SessionSnapshot? SelectSnapshot(
@@ -601,8 +654,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        PlayerStateLabel.Text = "EN PISTA";
-        PlayerStateLabel.Foreground = ConnectedBrush;
+        PlayerStateLabel.Text = _retentionState == SessionRetentionState.Retained ? "RETENIDO" : "EN PISTA";
+        PlayerStateLabel.Foreground = _retentionState == SessionRetentionState.Retained ? WaitingBrush : ConnectedBrush;
         PlayerEmptyLabel.Visibility = Visibility.Collapsed;
         PlayerPositionLabel.Text = player.OverallPosition is int position ? $"P{position}" : "P—";
         PlayerNumberLabel.Text = player.RaceNumber?.ToString(CultureInfo.InvariantCulture) ?? "—";

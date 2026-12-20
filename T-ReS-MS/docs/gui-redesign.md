@@ -80,3 +80,38 @@ internas `#0F243D`, filas alternas `#0E2238`, fila del jugador `#0E3A56`
 con borde cian, mapa `#071426` con rejilla blueprint y trazado cian
 luminoso `#2DD4FF`. En estado esperando solo el mapa muestra el detalle
 de puertos escuchados; torre y panel del coche muestran un mensaje breve.
+
+## Sesión retenida, cerrar carrera y reset automático
+
+Al pulsar ESC, pausar, terminar la carrera o cerrar el juego, la
+telemetría deja de llegar pero la aplicación **no borra nada**: congela el
+último snapshot completo (torre, mapa con los coches en su última posición
+exacta, panel TU COCHE, sectores, ritmo, neumáticos y estrategia) y lo
+marca en la barra superior como «PAUSADO · DATOS RETENIDOS HACE Xs» (o
+«SESIÓN FINALIZADA · REVISIÓN» si la fuente declara la sesión finalizada),
+con el punto en ámbar. Todo sigue navegable por pestañas para revisar. Si
+la telemetría de la misma sesión vuelve, se reanuda en vivo sin reset.
+
+El botón **«Cerrar carrera»** de la barra superior borra la sesión
+retenida o en vivo (con confirmación) y vuelve a estado esperando. Si esa
+misma sesión sigue enviando datos, queda suprimida hasta que la telemetría
+pare o empiece otra sesión, para que no reaparezca al instante.
+
+Al empezar una **sesión nueva** la telemetría anterior se resetea sola
+(historial de ritmo, sectores y etiquetas nunca se mezclan entre
+sesiones). Regla de identidad por simulador:
+
+- **F1**: `sessionUID` del paquete UDP. Reanudar tras ESC y los
+  flashbacks/reinicios dentro de la misma sesión conservan el UID, así que
+  no resetean; una carrera nueva trae UID nuevo y resetea.
+- **LMU, ACC, AC1 y EVO**: su fuente no da un UID de sesión, así que la
+  identidad es simulador + circuito + layout + tipo de sesión. Cambiar de
+  clasificación a carrera o de circuito resetea; pausar y reanudar la
+  misma sesión no. Límite conocido: repetir la misma sesión en el mismo
+  circuito sin que la telemetría llegue a parar puede no detectarse como
+  nueva; en ese caso el botón «Cerrar carrera» fuerza el borrado.
+
+La lógica vive en `RetainedSessionTracker` (TReS.Telemetry) con tests en
+`RetainedSessionTrackerTests`: silencio que retiene, reanudación sin
+reset, sesión nueva que resetea, cerrar carrera que limpia y suprime, y
+regla sin UID.
