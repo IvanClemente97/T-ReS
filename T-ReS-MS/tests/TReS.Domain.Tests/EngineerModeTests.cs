@@ -27,14 +27,14 @@ public sealed class EngineerModeTests
         var setups = Assert.IsType<F1CarSetupsPacket>(parsed);
         Assert.Equal(format == 2026 ? 24 : 22, setups.Cars.Count);
         var player = setups.Cars[0];
-        Assert.Equal(32, player.FrontWing);
-        Assert.Equal(28, player.RearWing);
+        Assert.Equal((byte)32, player.FrontWing);
+        Assert.Equal((byte)28, player.RearWing);
         Assert.Equal(-3.40f, player.FrontCamber);
-        Assert.Equal(56, player.BrakeBias);
+        Assert.Equal((byte)56, player.BrakeBias);
         if (format == 2023)
             Assert.Null(player.EngineBraking);
         else
-            Assert.Equal(70, player.EngineBraking);
+            Assert.Equal((byte?)70, player.EngineBraking);
         // Wire order RL, RR, FL, FR.
         Assert.Equal(new[] { 21.0f, 21.0f, 23.5f, 23.5f }, player.TyrePressuresPsi);
         Assert.Equal(33f, setups.NextFrontWingValue);
