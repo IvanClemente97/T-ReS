@@ -55,15 +55,29 @@ public sealed record TrackOutlineState(
 public sealed class TrackOutlineRecorder
 {
     private const int CoverageBins = 72;
-    // Dense sampling of the real driven trajectory, with no smoothing or
-        // simplification afterwards: the outline is the path the car actually
-        // drove, at the game's own coordinate scale.
-        private const double MinimumSampleDistanceMeters = 1.5;
+
+    /// <summary>
+    /// Dense sampling of the real driven trajectory, with no smoothing or
+    /// simplification afterwards: the outline is the path the car actually
+    /// drove, at the game's own coordinate scale. Persisted in learned files
+    /// as sampleDistanceMeters so a future sampling change is detectable.
+    /// </summary>
+    public const double SampleDistanceMeters = 1.5;
+
+    private const double MinimumSampleDistanceMeters = SampleDistanceMeters;
     private const double MaximumSegmentJumpMeters = 250;
     private const double MinimumPathLengthMeters = 800;
     private const int MinimumPoints = 40;
 
     private readonly List<TrackCoordinate> _points = new();
+
+    // Lap progress of each sampled point, parallel to _points (null when the
+    // simulator gave none at sampling time). On closing, the outline is
+    // rotated so it starts at the point closest to progress 0: that is what
+    // makes arc-length projection over the learned outline agree with the
+    // game's real lap progress (and lets reference-image calibration points
+    // be pinned by lap fraction).
+    private readonly List<double?> _pointProgress = new();
     private readonly bool[] _coveredBins = new bool[CoverageBins];
     private TrackIdentity? _identity;
     private string? _participantId;
@@ -89,7 +103,7 @@ public sealed class TrackOutlineRecorder
 
         if (_identity is null || _identity.Key != identity.Key)
         {
-            Reset(identity, participantId, completedLaps);
+            ResetFor(identity, participantId, completedLaps);
         }
         else if (!string.IsNullOrWhiteSpace(participantId) &&
                  !string.IsNullOrWhiteSpace(_participantId) &&
@@ -99,13 +113,18 @@ public sealed class TrackOutlineRecorder
             // The reference car changed mid-learning: its trajectory is a
             // different segment of the same circuit, so restart sampling
             // rather than stitching two cars into a false outline.
-            Reset(identity, participantId, completedLaps);
+            ResetFor(identity, participantId, completedLaps);
         }
 
         var justClosed = false;
         if (!_closed)
         {
-            if (lapProgress is double progress && double.IsFinite(progress) && progress is >= 0 and <= 1)
+            double? validProgress = lapProgress is double candidate &&
+                double.IsFinite(candidate) && candidate is >= 0 and <= 1
+                ? candidate
+                : null;
+
+            if (validProgress is double progress)
             {
                 _sawProgress = true;
                 _coveredBins[Math.Min(CoverageBins - 1, (int)(progress * CoverageBins))] = true;
@@ -124,6 +143,7 @@ public sealed class TrackOutlineRecorder
             if (_points.Count == 0)
             {
                 _points.Add(point);
+                _pointProgress.Add(validProgress);
             }
             else
             {
@@ -133,18 +153,22 @@ public sealed class TrackOutlineRecorder
                     // Teleport/flashback/pit reset: do not draw a chord across
                     // the circuit. Keep coverage, restart the polyline here.
                     _points.Clear();
+                    _pointProgress.Clear();
                     _points.Add(point);
+                    _pointProgress.Add(validProgress);
                     _pathLengthMeters = 0;
                 }
                 else if (distance >= MinimumSampleDistanceMeters)
                 {
                     _points.Add(point);
+                    _pointProgress.Add(validProgress);
                     _pathLengthMeters += distance;
                 }
             }
 
             if (IsLoopComplete(point))
             {
+                RotateToStartFinish();
                 _closed = true;
                 justClosed = true;
             }
@@ -159,6 +183,73 @@ public sealed class TrackOutlineRecorder
     }
 
     public double Coverage => _coveredBins.Count(covered => covered) / (double)CoverageBins;
+
+    /// <summary>
+    /// Forgets everything learned so far, including circuit identity and a
+    /// closed outline, so the next observation starts learning from scratch.
+    /// This backs the UI's "relearn" action; changing circuit identity also
+    /// resets implicitly, but an explicit reset is how the user forces a
+    /// re-learn of the same circuit (for example an outline recorded by an
+    /// older version).
+    /// </summary>
+    public void Reset()
+    {
+        _identity = null;
+        _participantId = null;
+        _points.Clear();
+        _pointProgress.Clear();
+        Array.Clear(_coveredBins);
+        _pathLengthMeters = 0;
+        _lastProgress = null;
+        _initialCompletedLaps = null;
+        _crossedStartFinish = false;
+        _sawProgress = false;
+        _closed = false;
+    }
+
+    /// <summary>
+    /// Rotates the sampled points so the first one is the closest to lap
+    /// progress 0 (start/finish), when progress was recorded per point.
+    /// Without this the outline would start wherever recording happened to
+    /// begin and projecting a lap fraction along it would be offset by that
+    /// much. Circular distance is used: a point at 0.999 is as close to the
+    /// line as one at 0.001. Ties prefer the smaller progress (just past the
+    /// line) so progress 0 sits at or after start/finish.
+    /// </summary>
+    private void RotateToStartFinish()
+    {
+        var bestIndex = -1;
+        var bestDistance = double.PositiveInfinity;
+        var bestProgress = double.PositiveInfinity;
+        for (var i = 0; i < _pointProgress.Count; i++)
+        {
+            if (_pointProgress[i] is not double progress)
+                continue;
+
+            var distance = Math.Min(progress, 1 - progress);
+            if (distance < bestDistance ||
+                (distance == bestDistance && progress < bestProgress))
+            {
+                bestIndex = i;
+                bestDistance = distance;
+                bestProgress = progress;
+            }
+        }
+
+        if (bestIndex <= 0)
+            return;
+
+        var points = _points.ToArray();
+        var progressValues = _pointProgress.ToArray();
+        _points.Clear();
+        _pointProgress.Clear();
+        for (var i = 0; i < points.Length; i++)
+        {
+            var source = (bestIndex + i) % points.Length;
+            _points.Add(points[source]);
+            _pointProgress.Add(progressValues[source]);
+        }
+    }
 
     private bool IsLoopComplete(TrackCoordinate currentPoint)
     {
@@ -175,11 +266,12 @@ public sealed class TrackOutlineRecorder
                Distance(_points[0], currentPoint) <= 75;
     }
 
-    private void Reset(TrackIdentity identity, string? participantId, int? completedLaps)
+    private void ResetFor(TrackIdentity identity, string? participantId, int? completedLaps)
     {
         _identity = identity;
         _participantId = participantId;
         _points.Clear();
+        _pointProgress.Clear();
         Array.Clear(_coveredBins);
         _pathLengthMeters = 0;
         _lastProgress = null;
@@ -207,6 +299,17 @@ public sealed class TrackOutlineRecorder
 /// </summary>
 public static class LearnedTrackOutlineStore
 {
+    /// <summary>
+    /// Current learned-outline format/algorithm version, written to every
+    /// learned file as learnedVersion. Version 1 (including files with no
+    /// learnedVersion at all) predates dense 1.5 m sampling without
+    /// smoothing and outlines rotated to start at start/finish, so a stored
+    /// outline below this version should be relearned rather than trusted
+    /// for lap-progress projection or reference-image calibration. Bump this
+    /// whenever sampling or outline semantics change incompatibly.
+    /// </summary>
+    public const int CurrentLearnedVersion = 2;
+
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
     public static TrackDefinition ToDefinition(TrackIdentity identity, IReadOnlyList<TrackCoordinate> points)
@@ -233,7 +336,8 @@ public static class LearnedTrackOutlineStore
             points.ToArray())
         {
             Calibration = calibration,
-            IsLearnedOutline = true
+            IsLearnedOutline = true,
+            LearnedVersion = CurrentLearnedVersion
         };
     }
 
@@ -263,6 +367,8 @@ public static class LearnedTrackOutlineStore
             displayName = identity.EffectiveDisplayName,
             layout = identity.Layout,
             learned = true,
+            learnedVersion = CurrentLearnedVersion,
+            sampleDistanceMeters = TrackOutlineRecorder.SampleDistanceMeters,
             centerline = points.Select(point => new { x = point.X, y = point.Y }).ToArray(),
             calibration = new
             {

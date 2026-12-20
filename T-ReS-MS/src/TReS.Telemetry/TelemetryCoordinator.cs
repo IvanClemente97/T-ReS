@@ -10,7 +10,7 @@ namespace TReS.Telemetry;
 
 /// <summary>
 /// Starts and polls all configured simulator adapters, validates their snapshots and exposes a thread-safe latest view for the UI.
-/// Polling and visual rendering are deliberately separate; the WPF dashboard can render at 30 Hz without forcing every source to emit at that rate.
+/// Polling and visual rendering are deliberately separate; the WPF dashboard can render at 60 Hz without forcing every source to emit at that rate.
 /// </summary>
 public sealed class TelemetryCoordinator : IAsyncDisposable
 {

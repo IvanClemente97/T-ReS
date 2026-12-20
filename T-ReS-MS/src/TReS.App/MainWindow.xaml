@@ -52,7 +52,7 @@
             <Border Grid.Column="4" Background="#FF171D27" CornerRadius="8" Padding="14">
                 <StackPanel>
                     <TextBlock Text="ACTUALIZACIÓN VISUAL" Foreground="#FF8D9BAD" FontSize="11"/>
-                    <TextBlock Text="Objetivo: 30 Hz" FontSize="18" FontWeight="SemiBold" Margin="0,5,0,0"/>
+                    <TextBlock Text="Mapa 60 Hz" FontSize="18" FontWeight="SemiBold" Margin="0,5,0,0"/>
                 </StackPanel>
             </Border>
         </Grid>
@@ -68,14 +68,38 @@
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
                     <DockPanel>
-                        <TextBlock Text="POSICIONES EN PISTA" FontWeight="SemiBold" FontSize="14"/>
-                        <TextBlock x:Name="MapModeLabel" DockPanel.Dock="Right" Text="" Foreground="#FF8D9BAD" FontSize="10"/>
+                        <TextBlock Text="POSICIONES EN PISTA" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Top"/>
+                        <TextBlock x:Name="MapModeLabel" DockPanel.Dock="Right" Text="" Foreground="#FF8D9BAD" FontSize="10"
+                                   TextAlignment="Right" TextWrapping="Wrap" MaxWidth="430" Margin="10,0,0,0"/>
                     </DockPanel>
-                    <Grid Grid.Row="1" Margin="0,10,0,0">
+                    <!-- Layer toggles only appear when a calibrated reference image
+                         resolved for this circuit; the relearn button stays visible
+                         but disabled until the circuit is known and XY arrives. -->
+                    <WrapPanel Grid.Row="1" Margin="0,8,0,0" VerticalAlignment="Center">
+                        <CheckBox x:Name="ReferenceImageCheckBox" Content="Imagen original" IsChecked="True"
+                                  Visibility="Collapsed" Foreground="#FFEAF0F6" FontSize="11"
+                                  Margin="0,0,14,4" VerticalAlignment="Center"
+                                  Checked="OnMapLayerToggled" Unchecked="OnMapLayerToggled"/>
+                        <CheckBox x:Name="OutlineCheckBox" Content="Trazado" IsChecked="True"
+                                  Visibility="Collapsed" Foreground="#FFEAF0F6" FontSize="11"
+                                  Margin="0,0,14,4" VerticalAlignment="Center"
+                                  Checked="OnMapLayerToggled" Unchecked="OnMapLayerToggled"/>
+                        <Button x:Name="RelearnButton" Content="Reaprender circuito" IsEnabled="False"
+                                Background="#FF202A37" Foreground="#FFEAF0F6" BorderBrush="#FF293544"
+                                Padding="10,3" FontSize="11" Margin="0,0,0,4" VerticalAlignment="Center"
+                                ToolTip="Vuelve a aprender el trazado en una vuelta completa, conservando el actual hasta terminar"
+                                Click="OnRelearnClicked"/>
+                    </WrapPanel>
+                    <Grid Grid.Row="2" Margin="0,10,0,0">
+                        <!-- Static scene (reference image + outline) is rebuilt only
+                             when its key changes; markers live in their own canvas
+                             as a reused pool updated at display refresh rate. -->
                         <Canvas x:Name="MapCanvas" Background="#FF111822" ClipToBounds="True"/>
+                        <Canvas x:Name="MarkerCanvas" ClipToBounds="True"/>
                         <TextBlock x:Name="MapMessage"
                                    Text="Esperando coordenadas válidas."
                                    Foreground="#FF8D9BAD"

@@ -17,4 +17,14 @@ public sealed record TrackDefinition(
     /// only ever applied to that exact layout.
     /// </summary>
     public bool IsLearnedOutline { get; init; }
+
+    /// <summary>
+    /// Version of the learning algorithm that produced a learned outline
+    /// (see <see cref="LearnedTrackOutlineStore.CurrentLearnedVersion"/>).
+    /// Learned files written before versioning existed load as version 1;
+    /// anything below the current version was sampled/smoothed differently
+    /// (or does not start at start/finish) and should be relearned.
+    /// Non-learned definitions are 0.
+    /// </summary>
+    public int LearnedVersion { get; init; }
 }

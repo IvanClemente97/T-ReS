@@ -84,3 +84,17 @@ segunda con la aplicación abierta) y comprobar que queda una sola entrada en
 Aplicaciones, que la configuración y los circuitos siguen ahí y que la
 versión nueva arranca. El CI solo compila el instalador con ISCC, lo que
 valida la sintaxis del script, no el comportamiento de la actualización.
+
+## Mapa a 60 Hz, reaprendizaje e imagen original
+
+- El mapa se pinta sincronizado al refresco de pantalla (60 Hz típico) con
+  capa estática cacheada y marcadores reutilizados; la tabla se refresca a
+  10 Hz y los adaptadores a 1 Hz. Validar en sesión real que el movimiento
+  es fluido y que la CPU no se dispara: el CI no ejercita la UI WPF.
+- Un trazado aprendido de versión antigua se reaprende automáticamente en la
+  siguiente vuelta completa, conservando el viejo hasta cerrar; también hay
+  botón «Reaprender circuito». Reutilizar el trazado entre formatos UDP
+  (2025/2026) es correcto: la identidad del circuito y las coordenadas del
+  mundo no dependen del formato.
+- Superposición de la imagen original del circuito calibrada a partir del
+  trazado aprendido: ver [overlay-imagen-original.md](overlay-imagen-original.md).
