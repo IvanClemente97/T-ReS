@@ -1223,7 +1223,7 @@ public sealed class AccAdapterWithoutServerTests
         await adapter.StartAsync(CancellationToken.None);
         try
         {
-            await Task.Delay(1500).ConfigureAwait(false);
+            await Task.Delay(1500);
             Assert.Equal(TReS.Domain.AdapterConnectionState.Connecting, adapter.State);
             Assert.Contains("Esperando a ACC", adapter.LastError);
             Assert.DoesNotContain("forzado", adapter.LastError, StringComparison.OrdinalIgnoreCase);
@@ -1234,23 +1234,23 @@ public sealed class AccAdapterWithoutServerTests
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             while (true)
             {
-                var request = await server.ReceiveAsync(timeout.Token).ConfigureAwait(false);
+                var request = await server.ReceiveAsync(timeout.Token);
                 if (request.Buffer.Length == 0 || request.Buffer[0] != 1)
                     continue;
                 var result = RegistrationResultSuccess();
-                await server.SendAsync(result, result.Length, request.RemoteEndPoint).ConfigureAwait(false);
+                await server.SendAsync(result, result.Length, request.RemoteEndPoint);
                 break;
             }
 
             var deadline = DateTimeOffset.UtcNow.AddSeconds(5);
             while (adapter.State != TReS.Domain.AdapterConnectionState.Connected && DateTimeOffset.UtcNow < deadline)
-                await Task.Delay(50).ConfigureAwait(false);
+                await Task.Delay(50);
             Assert.Equal(TReS.Domain.AdapterConnectionState.Connected, adapter.State);
             Assert.Null(adapter.LastError);
         }
         finally
         {
-            await adapter.StopAsync(CancellationToken.None).ConfigureAwait(false);
+            await adapter.StopAsync(CancellationToken.None);
         }
     }
 
