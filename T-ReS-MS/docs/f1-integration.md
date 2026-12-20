@@ -64,3 +64,9 @@ No se ha cambiado ninguna configuración del PC ni del juego. El adaptador solo 
 
 - EA Sports F1 25 UDP specification: https://forums.ea.com/discussions/f1-25-technical-issues-en/2025-udp-specification/11874969
 - EA Sports 2026 UDP specification / 2026 Season Pack: https://forums.ea.com/discussions/f1-26-technical-issues-en/2026-udp-specification/12986673
+
+## Exactitud del mapa
+
+- Con Motion fresco, cada coche se dibuja en su XY real del juego (plano XZ), nunca proyectado por progreso. La proyección por progreso es solo el último recurso cuando la fuente no da coordenadas, y la UI la etiqueta «POSICIONES PROYECTADAS (APROX.)».
+- El juego no envía el contorno del circuito. El contorno mostrado es la trayectoria real aprendida conduciendo una vuelta completa (muestreo denso cada 1,5 m, sin suavizado ni simplificación, escala uniforme sin deformar proporciones), etiquetado «TRAZADO APRENDIDO». Es la línea que condujo el coche de referencia, no los bordes oficiales de la pista.
+- Geometrías abiertas evaluadas y no incluidas: `bacinger/f1-circuits` (GeoJSON, MIT según su repo, pero datos no oficiales trazados desde Google Maps y layouts que pueden no coincidir con el del juego) y OpenStreetMap (ODbL, centerline real con precisión típica de 2-10 m). Ambas están en latitud/longitud: sin una calibración por circuito contra las coordenadas del juego, los coches solo podrían colocarse por progreso, es decir, aproximados. Por eso no se incluye catálogo de terceros: el trazado aprendido en coordenadas del propio juego es más exacto para este uso.

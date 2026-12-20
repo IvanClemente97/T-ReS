@@ -218,3 +218,42 @@ public static class TrackMapProjection
         return Math.Sqrt((dx * dx) + (dy * dy));
     }
 }
+
+
+/// <summary>
+/// Fits track coordinates into a viewport with ONE uniform scale for both
+/// axes, centred, flipping Y for screen coordinates. Stretching each axis
+/// independently to fill the panel would deform the circuit proportions
+/// (a wide circuit drawn tall and thin), so the limiting axis decides the
+/// scale and the other axis simply leaves empty space.
+/// </summary>
+public readonly record struct MapViewportTransform(double Scale, double OffsetX, double OffsetY, double MinX, double MinY, double ViewportHeight)
+{
+    public static bool TryCreate(
+        double minX, double maxX, double minY, double maxY,
+        double viewportWidth, double viewportHeight, double margin,
+        out MapViewportTransform transform)
+    {
+        transform = default;
+        if (!double.IsFinite(minX) || !double.IsFinite(maxX) ||
+            !double.IsFinite(minY) || !double.IsFinite(maxY) ||
+            viewportWidth <= 2 * margin || viewportHeight <= 2 * margin)
+            return false;
+
+        var rangeX = Math.Max(1, maxX - minX);
+        var rangeY = Math.Max(1, maxY - minY);
+        var scale = Math.Min(
+            (viewportWidth - 2 * margin) / rangeX,
+            (viewportHeight - 2 * margin) / rangeY);
+        transform = new MapViewportTransform(
+            scale,
+            (viewportWidth - rangeX * scale) / 2,
+            (viewportHeight - rangeY * scale) / 2,
+            minX, minY, viewportHeight);
+        return true;
+    }
+
+    public TrackCoordinate ToViewport(TrackCoordinate point) => new(
+        OffsetX + (point.X - MinX) * Scale,
+        ViewportHeight - OffsetY - (point.Y - MinY) * Scale);
+}

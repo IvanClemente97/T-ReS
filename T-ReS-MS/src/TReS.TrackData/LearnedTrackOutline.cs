@@ -55,7 +55,10 @@ public sealed record TrackOutlineState(
 public sealed class TrackOutlineRecorder
 {
     private const int CoverageBins = 72;
-    private const double MinimumSampleDistanceMeters = 4;
+    // Dense sampling of the real driven trajectory, with no smoothing or
+        // simplification afterwards: the outline is the path the car actually
+        // drove, at the game's own coordinate scale.
+        private const double MinimumSampleDistanceMeters = 1.5;
     private const double MaximumSegmentJumpMeters = 250;
     private const double MinimumPathLengthMeters = 800;
     private const int MinimumPoints = 40;
@@ -295,3 +298,4 @@ public static class LearnedTrackOutlineStore
         return sanitized.Length == 0 ? "unknown" : sanitized;
     }
 }
+

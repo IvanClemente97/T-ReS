@@ -354,18 +354,25 @@ public partial class MainWindow : Window
         // user-calibrated or previously learned for this exact circuit, wins.
         var identity = new TrackIdentity(
             snapshot.SimulatorId, snapshot.TrackId, snapshot.TrackLayout, snapshot.TrackName);
-        if (_trackCatalog.TryGet(snapshot.SimulatorId, snapshot.TrackId, snapshot.TrackName, snapshot.TrackLayout, out var track) &&
-            track is not null)
-        {
-            RenderTrackDefinition(snapshot, track);
-            return;
-        }
-
         var worldPoints = snapshot.Cars
             .Select((car, index) => new { Car = car, Index = index, Point = GetWorldPoint(car) })
             .Where(item => item.Point is not null)
             .Select(item => new MapPoint(item.Car, item.Index, item.Point!.Value.X, item.Point.Value.Y))
             .ToArray();
+
+        // Exact XY always wins over progress projection. A catalog definition
+        // is only used when it can place the cars from their real coordinates
+        // (learned outline in world coordinates, or a user calibration), or
+        // when the source gives no XY at all and projection is the labelled
+        // fallback. An uncalibrated catalog geometry must never demote exact
+        // positions to approximate ones.
+        if (_trackCatalog.TryGet(snapshot.SimulatorId, snapshot.TrackId, snapshot.TrackName, snapshot.TrackLayout, out var track) &&
+            track is not null &&
+            (worldPoints.Length == 0 || track.IsLearnedOutline || track.Calibration is not null))
+        {
+            RenderTrackDefinition(snapshot, track);
+            return;
+        }
 
         if (worldPoints.Length > 0)
         {
@@ -395,8 +402,8 @@ public partial class MainWindow : Window
                             learned is not null)
                         {
                             RenderTrackDefinition(snapshot, learned);
-                            MapModeLabel.Text = "CIRCUITO APRENDIDO";
-                            MapMessage.Text = $"{identity.EffectiveDisplayName}: trazado aprendido y guardado para próximas sesiones.";
+                            MapModeLabel.Text = "POSICIONES XY EXACTAS · TRAZADO APRENDIDO";
+                            MapMessage.Text = $"{identity.EffectiveDisplayName}: coches en su XY real; contorno aprendido de la trayectoria y guardado.";
                             return;
                         }
                     }
@@ -406,17 +413,17 @@ public partial class MainWindow : Window
             RenderWorldPoints(worldPoints, outline?.Points, outline?.IsClosed ?? false);
             if (!identity.IsKnown)
             {
-                MapModeLabel.Text = "XY · CIRCUITO NO IDENTIFICADO";
+                MapModeLabel.Text = "POSICIONES XY EXACTAS · SIN TRAZADO";
                 MapMessage.Text = "Posiciones XY reales. El simulador no identifica el circuito: no se aprende ni se aplica ningún trazado.";
             }
             else if (outline is { IsClosed: true })
             {
-                MapModeLabel.Text = "CIRCUITO APRENDIDO";
-                MapMessage.Text = $"{identity.EffectiveDisplayName}: trazado completo aprendido en esta sesión.";
+                MapModeLabel.Text = "POSICIONES XY EXACTAS · TRAZADO APRENDIDO";
+                MapMessage.Text = $"{identity.EffectiveDisplayName}: coches en su XY real; contorno = trayectoria real aprendida en esta sesión.";
             }
             else
             {
-                MapModeLabel.Text = "XY · APRENDIENDO TRAZADO";
+                MapModeLabel.Text = "POSICIONES XY EXACTAS · APRENDIENDO TRAZADO";
                 MapMessage.Text = outline is null
                     ? $"{identity.EffectiveDisplayName}: esperando trayectoria para aprender el trazado."
                     : $"{identity.EffectiveDisplayName}: aprendiendo trazado ({outline.Coverage:P0}). Da una vuelta completa para ver el circuito entero.";
@@ -443,7 +450,7 @@ public partial class MainWindow : Window
         if (progressPoints.Length > 0)
         {
             RenderProgressPoints(progressPoints.Select(item => new MapPoint(item.Car, item.Index, item.Progress!.Value, 0)).ToArray());
-            MapModeLabel.Text = "PROGRESO DE VUELTA · SIN TRAZADO";
+            MapModeLabel.Text = "PROGRESO DE VUELTA (APROX.) · SIN TRAZADO";
             MapMessage.Text = "Sin coordenadas XY ni trazado para este circuito: esto es solo progreso de vuelta, no el mapa del circuito.";
             MapMessage.HorizontalAlignment = HorizontalAlignment.Left;
             MapMessage.VerticalAlignment = VerticalAlignment.Top;
@@ -477,6 +484,8 @@ public partial class MainWindow : Window
             TrackMapTransform.TryCreate(track.Calibration, out transform);
 
         var projected = new List<MapPoint>();
+        var exactCount = 0;
+        var projectedCount = 0;
         for (var index = 0; index < snapshot.Cars.Count; index++)
         {
             var car = snapshot.Cars[index];
@@ -486,29 +495,37 @@ public partial class MainWindow : Window
 
             TrackCoordinate coordinate;
             var success = false;
+            var exact = false;
             if (transform is not null && car.WorldPosition is { Kind: PositionKind.World3D } world &&
                 world.X is double wx && world.Y is double wy && world.Z is double wz)
             {
                 success = transform.TryProject(wx, wy, wz, out coordinate);
+                exact = success;
             }
             else if (transform is not null && car.WorldPosition is { Kind: PositionKind.TrackLocal2D } local &&
                      local.X is double lx && local.Y is double ly)
             {
                 success = transform.TryProject(lx, 0, ly, out coordinate);
+                exact = success;
             }
-            else if (position is { Kind: PositionKind.TrackProgress, Progress: double progress })
+            else if (position is { Kind: PositionKind.TrackProgress, Progress: double progress } &&
+                     car.WorldPosition is null)
             {
+                // Last resort only, and labelled approximate in the UI: the
+                // source gave no real coordinates for this car.
                 success = TrackMapProjection.TryProjectProgress(track, progress, out coordinate);
             }
             else if (transform is not null && position is { Kind: PositionKind.World3D } &&
                      position.X is double worldX && position.Y is double worldY && position.Z is double worldZ)
             {
                 success = transform.TryProject(worldX, worldY, worldZ, out coordinate);
+                exact = success;
             }
             else if (transform is not null && position is { Kind: PositionKind.TrackLocal2D } &&
                      position.X is double localX && position.Y is double localY)
             {
                 success = transform.TryProject(localX, 0, localY, out coordinate);
+                exact = success;
             }
             else
             {
@@ -516,7 +533,10 @@ public partial class MainWindow : Window
             }
 
             if (success)
+            {
                 projected.Add(new MapPoint(car, index, coordinate.X, coordinate.Y));
+                if (exact) exactCount++; else projectedCount++;
+            }
         }
 
         RenderTrackGeometry(track.Centerline, projected);
@@ -533,8 +553,26 @@ public partial class MainWindow : Window
             return;
         }
 
-        MapModeLabel.Text = transform is null ? "GEOMETRÍA / PROGRESO" : "MAPA CALIBRADO";
-        MapMessage.Text = "CIRCUITO CARGADO · POSICIONES PROYECTADAS";
+        var outlineSource = track.IsLearnedOutline
+            ? "contorno aprendido de la trayectoria real"
+            : "geometría de catálogo calibrada por el usuario";
+        if (projectedCount == 0)
+        {
+            MapModeLabel.Text = track.IsLearnedOutline
+                ? "POSICIONES XY EXACTAS · TRAZADO APRENDIDO"
+                : "POSICIONES XY EXACTAS · GEOMETRÍA CALIBRADA";
+            MapMessage.Text = $"Coches en su XY real sobre {outlineSource}.";
+        }
+        else if (exactCount == 0)
+        {
+            MapModeLabel.Text = "POSICIONES PROYECTADAS (APROX.)";
+            MapMessage.Text = $"Sin XY de la fuente: posiciones estimadas por progreso sobre {outlineSource}.";
+        }
+        else
+        {
+            MapModeLabel.Text = "XY EXACTAS + PROYECTADAS (APROX.)";
+            MapMessage.Text = $"{exactCount} coches en su XY real y {projectedCount} estimados por progreso sobre {outlineSource}.";
+        }
         MapMessage.HorizontalAlignment = HorizontalAlignment.Left;
         MapMessage.VerticalAlignment = VerticalAlignment.Top;
         MapMessage.Margin = new Thickness(10, 8, 0, 0);
@@ -557,15 +595,16 @@ public partial class MainWindow : Window
         var maxX = centerline.Max(point => point.X);
         var minY = centerline.Min(point => point.Y);
         var maxY = centerline.Max(point => point.Y);
-        var rangeX = Math.Max(1, maxX - minX);
-        var rangeY = Math.Max(1, maxY - minY);
-        var scale = Math.Min((width - 2 * margin) / rangeX, (height - 2 * margin) / rangeY);
-        var offsetX = (width - rangeX * scale) / 2;
-        var offsetY = (height - rangeY * scale) / 2;
+        // Uniform scale on both axes: the circuit keeps its real proportions
+        // instead of stretching to fill the panel.
+        if (!MapViewportTransform.TryCreate(minX, maxX, minY, maxY, width, height, margin, out var viewport))
+            return;
 
-        Point ToCanvas(TrackCoordinate point) => new(
-            offsetX + (point.X - minX) * scale,
-            height - offsetY - (point.Y - minY) * scale);
+        Point ToCanvas(TrackCoordinate point)
+        {
+            var mapped = viewport.ToViewport(point);
+            return new Point(mapped.X, mapped.Y);
+        }
 
         var linePoints = new PointCollection(centerline.Select(ToCanvas));
         // The centerline is a closed loop; close it unless the data already repeats the start.
@@ -583,9 +622,8 @@ public partial class MainWindow : Window
 
         foreach (var marker in markers)
         {
-            var x = offsetX + (marker.X - minX) * scale;
-            var y = height - offsetY - (marker.Y - minY) * scale;
-            AddMapMarker(marker, x, y);
+            var mapped = viewport.ToViewport(new TrackCoordinate(marker.X, marker.Y));
+            AddMapMarker(marker, mapped.X, mapped.Y);
         }
     }
 
@@ -607,15 +645,14 @@ public partial class MainWindow : Window
         var maxX = boundsPoints.Max(point => point.X);
         var minY = boundsPoints.Min(point => point.Y);
         var maxY = boundsPoints.Max(point => point.Y);
-        var rangeX = Math.Max(1, maxX - minX);
-        var rangeY = Math.Max(1, maxY - minY);
-        var scale = Math.Min((width - 2 * margin) / rangeX, (height - 2 * margin) / rangeY);
-        var offsetX = (width - rangeX * scale) / 2;
-        var offsetY = (height - rangeY * scale) / 2;
+        if (!MapViewportTransform.TryCreate(minX, maxX, minY, maxY, width, height, margin, out var viewport))
+            return;
 
-        Point ToCanvas(double x, double y) => new(
-            offsetX + (x - minX) * scale,
-            height - offsetY - (y - minY) * scale);
+        Point ToCanvas(double x, double y)
+        {
+            var mapped = viewport.ToViewport(new TrackCoordinate(x, y));
+            return new Point(mapped.X, mapped.Y);
+        }
 
         if (outline is { Count: >= 2 })
         {
