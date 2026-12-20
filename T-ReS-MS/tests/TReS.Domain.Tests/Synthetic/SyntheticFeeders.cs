@@ -253,9 +253,9 @@ public sealed class F1Feeder : SyntheticFeeder
             writer.Write((byte)0);
             writer.Write((ushort)41000);
             writer.Write((byte)0);
-            writer.Write((ushort)(i * 1000));
+            writer.Write((ushort)(i == 0 ? 0 : 1000)); // delta to car ahead
             writer.Write((byte)0);
-            writer.Write((ushort)(i * 1500));
+            writer.Write((ushort)(i * 1000)); // delta to leader
             writer.Write((byte)0);
             writer.Write(nanDistance && i == 0 ? float.NaN : distance);
             writer.Write(distance);
