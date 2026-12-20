@@ -3,23 +3,67 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="T-ReS MS"
         Height="900" Width="1600" MinHeight="680" MinWidth="1180"
-        Background="#FF0A0E14" Foreground="#FFE6EDF5"
+        Background="#FF050D18" Foreground="#FFEAF2FB"
         FontFamily="Segoe UI"
         WindowStartupLocation="CenterScreen">
     <Window.Resources>
-        <SolidColorBrush x:Key="PanelBrush" Color="#FF10161F"/>
-        <SolidColorBrush x:Key="PanelBorderBrush" Color="#FF1E2936"/>
-        <SolidColorBrush x:Key="MutedBrush" Color="#FF8D9BAD"/>
-        <SolidColorBrush x:Key="CyanBrush" Color="#FF22D3EE"/>
+        <!-- Paleta azul noche de la maqueta aprobada: fondo muy oscuro,
+             cajas azules claramente más claras y bordes/acentos cian. -->
+        <SolidColorBrush x:Key="WindowBrush" Color="#FF050D18"/>
+        <LinearGradientBrush x:Key="PanelBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#FF12263F" Offset="0"/>
+            <GradientStop Color="#FF0B1A2E" Offset="1"/>
+        </LinearGradientBrush>
+        <SolidColorBrush x:Key="HeaderBrush" Color="#FF142C49"/>
+        <SolidColorBrush x:Key="InnerCardBrush" Color="#FF0F243D"/>
+        <SolidColorBrush x:Key="RowAltBrush" Color="#FF0E2238"/>
+        <SolidColorBrush x:Key="MapBrush" Color="#FF071426"/>
+        <SolidColorBrush x:Key="PanelBorderBrush" Color="#FF24567D"/>
+        <SolidColorBrush x:Key="RowSeparatorBrush" Color="#FF173653"/>
+        <SolidColorBrush x:Key="MutedBrush" Color="#FF9DB4CC"/>
+        <SolidColorBrush x:Key="CyanBrush" Color="#FF2DD4FF"/>
+        <SolidColorBrush x:Key="PlayerRowBrush" Color="#FF0E3A56"/>
+        <!-- Rejilla blueprint sutil del mapa, cacheada como recurso. -->
+        <DrawingBrush x:Key="MapGridBrush" TileMode="Tile" Viewport="0,0,44,44"
+                      ViewportUnits="Absolute">
+            <DrawingBrush.Drawing>
+                <GeometryDrawing>
+                    <GeometryDrawing.Geometry>
+                        <GeometryGroup>
+                            <LineGeometry StartPoint="0,0" EndPoint="44,0"/>
+                            <LineGeometry StartPoint="0,0" EndPoint="0,44"/>
+                        </GeometryGroup>
+                    </GeometryDrawing.Geometry>
+                    <GeometryDrawing.Pen>
+                        <Pen Brush="#FF102A44" Thickness="1"/>
+                    </GeometryDrawing.Pen>
+                </GeometryDrawing>
+            </DrawingBrush.Drawing>
+        </DrawingBrush>
         <Style x:Key="Panel" TargetType="Border">
             <Setter Property="Background" Value="{StaticResource PanelBrush}"/>
             <Setter Property="BorderBrush" Value="{StaticResource PanelBorderBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="CornerRadius" Value="8"/>
             <Setter Property="Padding" Value="12"/>
         </Style>
+        <Style x:Key="InnerCard" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource InnerCardBrush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource PanelBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Padding" Value="10,8"/>
+        </Style>
+        <Style x:Key="PanelHeaderBand" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource HeaderBrush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource PanelBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="0,0,0,1"/>
+            <Setter Property="CornerRadius" Value="6,6,0,0"/>
+            <Setter Property="Padding" Value="10,7"/>
+            <Setter Property="Margin" Value="-10,-10,-10,0"/>
+        </Style>
         <Style x:Key="SectionHeader" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>
+            <Setter Property="Foreground" Value="#FFA9C6E2"/>
             <Setter Property="FontSize" Value="10"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
         </Style>
@@ -57,9 +101,9 @@
             </Setter>
         </Style>
         <Style x:Key="SmallButton" TargetType="Button">
-            <Setter Property="Background" Value="#FF16202C"/>
+            <Setter Property="Background" Value="#FF12304F"/>
             <Setter Property="Foreground" Value="#FFE6EDF5"/>
-            <Setter Property="BorderBrush" Value="{StaticResource PanelBorderBrush}"/>
+            <Setter Property="BorderBrush" Value="#FF2A6B8F"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="10,4"/>
             <Setter Property="FontSize" Value="11"/>
@@ -76,11 +120,11 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Background" Value="#FF1D2A3A"/>
+                                <Setter Property="Background" Value="#FF17405F"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Foreground" Value="#FF5B6B7D"/>
-                                <Setter Property="Background" Value="#FF111922"/>
+                                <Setter Property="Foreground" Value="#FF6E87A3"/>
+                                <Setter Property="Background" Value="#FF0B1E33"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -94,13 +138,29 @@
         </Style>
         <Style x:Key="TelemetryBar" TargetType="ProgressBar">
             <Setter Property="Height" Value="10"/>
-            <Setter Property="Background" Value="#FF1A2531"/>
-            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Background" Value="#FF16324F"/>
+            <Setter Property="BorderBrush" Value="#FF24567D"/>
+            <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Minimum" Value="0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ProgressBar">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="3">
+                            <Grid x:Name="PART_Track">
+                                <Border x:Name="PART_Indicator" HorizontalAlignment="Left"
+                                        Background="{TemplateBinding Foreground}" CornerRadius="2"/>
+                            </Grid>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
         <!-- Adapter detail (diagnostics panel + SESIÓN view share this template). -->
         <DataTemplate x:Key="AdapterDetailTemplate">
-            <Border Background="#FF141D28" BorderBrush="{StaticResource PanelBorderBrush}"
+            <Border Background="{StaticResource InnerCardBrush}" BorderBrush="{StaticResource PanelBorderBrush}"
                     BorderThickness="1" CornerRadius="5" Padding="10,7" Margin="0,0,8,8" MinWidth="300">
                 <StackPanel>
                     <StackPanel Orientation="Horizontal">
@@ -108,7 +168,7 @@
                         <TextBlock Text="{Binding DisplayName}" FontSize="11" FontWeight="SemiBold" Margin="7,0,0,0"/>
                         <TextBlock Text="{Binding State}" FontSize="10" Foreground="{StaticResource CyanBrush}" Margin="8,0,0,0"/>
                     </StackPanel>
-                    <TextBlock Text="{Binding Traffic}" FontSize="10" Foreground="#FFC7D2DE" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding Traffic}" FontSize="10" Foreground="#FFCFE0F2" Margin="0,4,0,0" TextWrapping="Wrap"/>
                     <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
                         <TextBlock Text="Último dato hace " FontSize="10" Foreground="{StaticResource MutedBrush}"/>
                         <TextBlock Text="{Binding LastSample}" FontSize="10" Foreground="{StaticResource MutedBrush}"/>
@@ -120,7 +180,7 @@
         </DataTemplate>
     </Window.Resources>
 
-    <Grid x:Name="RootGrid" Background="#FF0A0E14">
+    <Grid x:Name="RootGrid" Background="{StaticResource WindowBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -130,7 +190,7 @@
         </Grid.RowDefinitions>
 
         <!-- ═══ Barra superior ═══ -->
-        <Border Grid.Row="0" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,0,0,1" Padding="14,7">
+        <Border Grid.Row="0" Background="{StaticResource HeaderBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,0,0,1" Padding="14,7">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
@@ -167,7 +227,7 @@
         </Border>
 
         <!-- ═══ Pestañas (todas funcionales) ═══ -->
-        <Border Grid.Row="1" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,0,0,1" Padding="6,0">
+        <Border Grid.Row="1" Background="#FF0A1B2F" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,0,0,1" Padding="6,0">
             <StackPanel Orientation="Horizontal">
                 <Button x:Name="TabTiming" Content="TIMING" Tag="timing" Style="{StaticResource TabButton}" Click="OnTabClicked"/>
                 <Button x:Name="TabMap" Content="MAPA" Tag="mapa" Style="{StaticResource TabButton}" Click="OnTabClicked"/>
@@ -200,13 +260,18 @@
                             <RowDefinition Height="*"/>
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
+                        <Border Style="{StaticResource PanelHeaderBand}">
                         <DockPanel>
                             <TextBlock Text="TOWER · TIMING" Style="{StaticResource SectionHeader}"/>
                             <TextBlock x:Name="ProvisionalLabel" DockPanel.Dock="Right" Text=""
                                        Foreground="#FFF5B544" FontSize="9" FontWeight="SemiBold"
                                        HorizontalAlignment="Right"/>
                         </DockPanel>
-                        <Grid Grid.Row="1" Margin="4,8,4,4">
+                        </Border>
+                        <Border Grid.Row="1" Background="{StaticResource HeaderBrush}" CornerRadius="4"
+                                BorderBrush="{StaticResource RowSeparatorBrush}" BorderThickness="1"
+                                Padding="4,5" Margin="0,8,0,4">
+                        <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="28"/>
                                 <ColumnDefinition Width="34"/>
@@ -224,19 +289,24 @@
                             <TextBlock Grid.Column="5" Text="ÚLTIMA" Style="{StaticResource SectionHeader}" FontSize="9"/>
                             <TextBlock Grid.Column="6" Text="MEJOR" Style="{StaticResource SectionHeader}" FontSize="9"/>
                         </Grid>
+                        </Border>
                         <Grid Grid.Row="2">
                             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                <ItemsControl x:Name="TowerItems">
+                                <ItemsControl x:Name="TowerItems" AlternationCount="2">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Border Padding="4,3" CornerRadius="4" BorderThickness="1">
+                                            <Border Padding="4,3" CornerRadius="4" BorderThickness="0,0,0,1">
                                                 <Border.Style>
                                                     <Style TargetType="Border">
-                                                        <Setter Property="BorderBrush" Value="Transparent"/>
+                                                        <Setter Property="BorderBrush" Value="{StaticResource RowSeparatorBrush}"/>
                                                         <Style.Triggers>
+                                                            <Trigger Property="ItemsControl.AlternationIndex" Value="1">
+                                                                <Setter Property="Background" Value="{StaticResource RowAltBrush}"/>
+                                                            </Trigger>
                                                             <DataTrigger Binding="{Binding IsPlayer}" Value="True">
                                                                 <Setter Property="BorderBrush" Value="{StaticResource CyanBrush}"/>
-                                                                <Setter Property="Background" Value="#FF0C2233"/>
+                                                                <Setter Property="BorderThickness" Value="1"/>
+                                                                <Setter Property="Background" Value="{StaticResource PlayerRowBrush}"/>
                                                             </DataTrigger>
                                                         </Style.Triggers>
                                                     </Style>
@@ -276,7 +346,7 @@
                                                     </StackPanel>
                                                     <TextBlock Grid.Column="3" Text="{Binding GapLeader}" Style="{StaticResource Mono}"/>
                                                     <TextBlock Grid.Column="4" Text="{Binding Interval}" Style="{StaticResource Mono}"
-                                                               Foreground="#FFC7D2DE"/>
+                                                               Foreground="#FFCFE0F2"/>
                                                     <TextBlock Grid.Column="5" Text="{Binding LastLap}" Style="{StaticResource Mono}"/>
                                                     <TextBlock Grid.Column="6" Text="{Binding BestLap}" Style="{StaticResource Mono}"
                                                                Foreground="{StaticResource CyanBrush}"/>
@@ -305,12 +375,14 @@
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
+                        <Border Style="{StaticResource PanelHeaderBand}">
                         <DockPanel>
                             <TextBlock Text="POSICIONES EN PISTA" Style="{StaticResource SectionHeader}" FontSize="11"/>
                             <TextBlock x:Name="MapModeLabel" DockPanel.Dock="Right" Text=""
                                        Foreground="{StaticResource CyanBrush}" FontSize="10" FontWeight="SemiBold"
                                        TextAlignment="Right" TextWrapping="Wrap" MaxWidth="520" Margin="10,0,0,0"/>
                         </DockPanel>
+                        </Border>
                         <!-- Layer toggles only appear when a calibrated reference image
                              resolved for this circuit; the relearn button stays visible
                              but disabled until the circuit is known and XY arrives. -->
@@ -331,17 +403,18 @@
                             </WrapPanel>
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"
                                         HorizontalAlignment="Right" VerticalAlignment="Center">
-                                <Ellipse Width="11" Height="11" Fill="#FF22D3EE" Stroke="#FF22D3EE" StrokeThickness="2" VerticalAlignment="Center"/>
+                                <Ellipse Width="11" Height="11" Fill="{StaticResource CyanBrush}" Stroke="{StaticResource CyanBrush}" StrokeThickness="2" VerticalAlignment="Center"/>
                                 <TextBlock Text="Tú" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="4,0,12,0" VerticalAlignment="Center"/>
-                                <Ellipse Width="11" Height="11" Fill="#FF7E91A6" Stroke="#FFF5B544" StrokeThickness="2" VerticalAlignment="Center"/>
+                                <Ellipse Width="11" Height="11" Fill="#FF9DB4CC" Stroke="#FFF5B544" StrokeThickness="2" VerticalAlignment="Center"/>
                                 <TextBlock Text="Líder" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="4,0,12,0" VerticalAlignment="Center"/>
-                                <Ellipse Width="11" Height="11" Fill="#FF7E91A6" VerticalAlignment="Center"/>
+                                <Ellipse Width="11" Height="11" Fill="#FF9DB4CC" VerticalAlignment="Center"/>
                                 <TextBlock Text="Rivales" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="4,0,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </DockPanel>
-                        <Border Grid.Row="2" Margin="0,8,0,0" Background="#FF0C1219"
-                                BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1" CornerRadius="5">
+                        <Border Grid.Row="2" Margin="0,8,0,0" Background="{StaticResource MapBrush}"
+                                BorderBrush="#FF2A6B8F" BorderThickness="1" CornerRadius="6">
                             <Grid>
+                                <Rectangle Fill="{StaticResource MapGridBrush}" IsHitTestVisible="False"/>
                                 <!-- Static scene (reference image + outline) is rebuilt only
                                      when its key changes; markers live in their own canvas
                                      as a reused pool updated at display refresh rate. -->
@@ -366,15 +439,17 @@
                 <Border x:Name="PlayerPanel" Grid.Column="4" Style="{StaticResource Panel}" Padding="12">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel>
+                            <Border Style="{StaticResource PanelHeaderBand}" Margin="-12,-12,-12,0">
                             <DockPanel>
                                 <TextBlock Text="TU COCHE" Style="{StaticResource SectionHeader}" FontSize="11"/>
                                 <TextBlock x:Name="PlayerStateLabel" DockPanel.Dock="Right" Text="ESPERANDO"
                                            Foreground="#FFF5B544" FontSize="10" FontWeight="Bold" HorizontalAlignment="Right"/>
                             </DockPanel>
+                            </Border>
                             <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                                 <TextBlock x:Name="PlayerPositionLabel" Text="P—" FontSize="40" FontWeight="Bold"
                                            Foreground="{StaticResource CyanBrush}" VerticalAlignment="Center"/>
-                                <Border Background="#FF16202C" BorderBrush="{StaticResource PanelBorderBrush}"
+                                <Border Background="{StaticResource InnerCardBrush}" BorderBrush="{StaticResource PanelBorderBrush}"
                                         BorderThickness="1" CornerRadius="5" Padding="9,4"
                                         Margin="12,0,0,0" VerticalAlignment="Center">
                                     <TextBlock x:Name="PlayerNumberLabel" Text="—" Style="{StaticResource Mono}"
@@ -391,7 +466,7 @@
                                        Foreground="{StaticResource MutedBrush}" FontSize="11"
                                        TextWrapping="Wrap" Margin="0,8,0,0"/>
 
-                            <Border BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,10,0,0">
+                            <Border Style="{StaticResource InnerCard}" Margin="0,10,0,0">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
@@ -410,7 +485,7 @@
                                 </Grid>
                             </Border>
 
-                            <Border BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,10,0,0">
+                            <Border Style="{StaticResource InnerCard}" Margin="0,10,0,0">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
@@ -446,7 +521,7 @@
                                        Style="{StaticResource Mono}" FontSize="11"
                                        Foreground="{StaticResource MutedBrush}" Margin="0,8,0,0"/>
 
-                            <Border BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,10,0,0">
+                            <Border Style="{StaticResource InnerCard}" Margin="0,10,0,0">
                                 <StackPanel>
                                     <DockPanel>
                                         <TextBlock Text="RITMO · ÚLTIMAS 5 VUELTAS" Style="{StaticResource SectionHeader}"/>
@@ -463,7 +538,7 @@
                                 </StackPanel>
                             </Border>
 
-                            <Border BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,10,0,0">
+                            <Border Style="{StaticResource InnerCard}" Margin="0,10,0,0">
                                 <StackPanel>
                                     <TextBlock Text="TELEMETRÍA EN VIVO" Style="{StaticResource SectionHeader}"/>
                                     <Grid Margin="0,9,0,0">
@@ -505,7 +580,7 @@
                                         </StackPanel>
                                         <StackPanel Margin="34,0,0,0">
                                             <TextBlock Text="DRS" Style="{StaticResource SectionHeader}"/>
-                                            <Border x:Name="DrsBadge" Background="#FF16202C"
+                                            <Border x:Name="DrsBadge" Background="{StaticResource InnerCardBrush}"
                                                     BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                                     CornerRadius="5" Padding="12,7" Margin="0,6,0,0">
                                                 <TextBlock x:Name="DrsLabel" Text="—" FontSize="13" FontWeight="Bold"
@@ -516,7 +591,7 @@
                                 </StackPanel>
                             </Border>
 
-                            <Border BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,10,0,0">
+                            <Border Style="{StaticResource InnerCard}" Margin="0,10,0,0">
                                 <StackPanel>
                                     <TextBlock Text="NEUMÁTICOS" Style="{StaticResource SectionHeader}"/>
                                     <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
@@ -547,7 +622,8 @@
                     <TextBlock x:Name="StrategyNoteLabel" Grid.Row="1"
                                Text="Compuesto, edad y gaps tal como los da el simulador; «—» cuando la fuente no lo proporciona."
                                Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"/>
-                    <Grid Grid.Row="2" Margin="4,12,4,4">
+                    <Border Grid.Row="2" Background="{StaticResource HeaderBrush}" CornerRadius="4" BorderBrush="{StaticResource RowSeparatorBrush}" BorderThickness="1" Padding="4,5" Margin="0,12,0,4">
+                    <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="36"/>
                             <ColumnDefinition Width="40"/>
@@ -573,22 +649,27 @@
                         <TextBlock Grid.Column="9" Text="INTERVALO" Style="{StaticResource SectionHeader}" FontSize="9"/>
                         <TextBlock Grid.Column="10" Text="ÚLTIMA" Style="{StaticResource SectionHeader}" FontSize="9"/>
                     </Grid>
+                    </Border>
                     <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                        <ItemsControl x:Name="StrategyItems">
+                        <ItemsControl x:Name="StrategyItems" AlternationCount="2">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Padding="4,4" CornerRadius="4" BorderThickness="1">
-                                        <Border.Style>
-                                            <Style TargetType="Border">
-                                                <Setter Property="BorderBrush" Value="Transparent"/>
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsPlayer}" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{StaticResource CyanBrush}"/>
-                                                        <Setter Property="Background" Value="#FF0C2233"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Border.Style>
+                                    <Border Padding="4,4" CornerRadius="4" BorderThickness="0,0,0,1">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="BorderBrush" Value="{StaticResource RowSeparatorBrush}"/>
+                                                        <Style.Triggers>
+                                                            <Trigger Property="ItemsControl.AlternationIndex" Value="1">
+                                                                <Setter Property="Background" Value="{StaticResource RowAltBrush}"/>
+                                                            </Trigger>
+                                                            <DataTrigger Binding="{Binding IsPlayer}" Value="True">
+                                                                <Setter Property="BorderBrush" Value="{StaticResource CyanBrush}"/>
+                                                                <Setter Property="BorderThickness" Value="1"/>
+                                                                <Setter Property="Background" Value="{StaticResource PlayerRowBrush}"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="36"/>
@@ -697,7 +778,7 @@
         </Grid>
 
         <!-- ═══ Franja de adaptadores ═══ -->
-        <Border Grid.Row="3" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,1,0,0" Padding="14,6">
+        <Border Grid.Row="3" Background="#FF0A1B2F" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,1,0,0" Padding="14,6">
             <DockPanel>
                 <Button x:Name="DiagToggleButton" DockPanel.Dock="Right" Content="Diagnóstico ▾"
                         Style="{StaticResource SmallButton}" VerticalAlignment="Center"
@@ -724,7 +805,7 @@
         <!-- Diagnóstico desplegable: detalle por paquetes sin ocupar media pantalla. -->
         <Border x:Name="DiagnosticsPanel" Grid.Row="4" Visibility="Collapsed"
                 BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,1,0,0"
-                Background="#FF0D131B" Padding="14,10" MaxHeight="210">
+                Background="#FF08182B" Padding="14,10" MaxHeight="210">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <ItemsControl x:Name="AdapterDetailItems"
                               ItemTemplate="{StaticResource AdapterDetailTemplate}">

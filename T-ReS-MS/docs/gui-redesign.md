@@ -69,3 +69,14 @@ job `build-installer`, tras «Publish self-contained Windows x64»:
 ```
 
 Ajusta el nombre del ejecutable si el publish lo genera distinto.
+
+## Paleta azul noche (ajuste tras comparación con la maqueta)
+
+La primera versión instalada se veía casi negra plana frente a la maqueta
+aprobada. La paleta queda definida como recursos en `MainWindow.xaml`:
+fondo azul noche `#050D18`, paneles en degradado azul `#12263F → #0B1A2E`
+con borde `#24567D`, cabeceras de panel y columnas `#142C49`, tarjetas
+internas `#0F243D`, filas alternas `#0E2238`, fila del jugador `#0E3A56`
+con borde cian, mapa `#071426` con rejilla blueprint y trazado cian
+luminoso `#2DD4FF`. En estado esperando solo el mapa muestra el detalle
+de puertos escuchados; torre y panel del coche muestran un mensaje breve.

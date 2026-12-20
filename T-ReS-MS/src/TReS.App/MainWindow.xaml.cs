@@ -27,15 +27,15 @@ public partial class MainWindow : Window
 {
     private static readonly Brush WaitingBrush = FrozenBrush(245, 181, 68);
     private static readonly Brush ConnectedBrush = FrozenBrush(74, 222, 128);
-    private static readonly Brush CyanBrush = FrozenBrush(34, 211, 238);
+    private static readonly Brush CyanBrush = FrozenBrush(45, 212, 255);
     private static readonly Brush GoldBrush = FrozenBrush(245, 181, 68);
     private static readonly Brush ErrorBrush = FrozenBrush(248, 113, 113);
-    private static readonly Brush GreyBrush = FrozenBrush(126, 145, 166);
-    private static readonly Brush MapLineBrush = FrozenBrush(110, 160, 190);
-    private static readonly Brush MapGlowBrush = FrozenBrush(18, 58, 80);
+    private static readonly Brush GreyBrush = FrozenBrush(157, 180, 204);
+    private static readonly Brush MapLineBrush = FrozenBrush(45, 212, 255);
+    private static readonly Brush MapGlowBrush = FrozenBrush(14, 74, 110);
     private static readonly Brush MarkerStrokeBrush = FrozenBrush(8, 12, 18);
     private static readonly Brush MarkerLabelBrush = FrozenBrush(224, 232, 240);
-    private static readonly Brush RivalBrush = FrozenBrush(126, 145, 166);
+    private static readonly Brush RivalBrush = FrozenBrush(157, 180, 204);
 
     // The map follows the display refresh (CompositionTarget.Rendering, typically
     // 60 Hz) and the coordinator polls at the same cadence, but the expensive or
@@ -274,7 +274,7 @@ public partial class MainWindow : Window
                 PlayerLapLabel.Text = "VUELTA —";
                 SessionClockLabel.Text = "—";
                 ProvisionalLabel.Text = string.Empty;
-                TowerEmptyLabel.Text = $"Esperando telemetría.\n{ListeningText()}";
+                TowerEmptyLabel.Text = "Esperando telemetría…";
                 SessionDetailLabel.Text =
                     $"Sin telemetría todavía.\n\n{ListeningText()}\n\n" +
                     "En cuanto un simulador envíe datos válidos, la sesión aparecerá aquí.";
@@ -575,7 +575,7 @@ public partial class MainWindow : Window
             PlayerNameLabel.Text = "—";
             PlayerTeamLabel.Text = "—";
             PlayerEmptyLabel.Text = snapshot is null
-                ? $"Esperando telemetría.\n{ListeningText()}"
+                ? "Esperando telemetría…"
                 : "La fuente no identifica tu coche en este snapshot.";
             PlayerEmptyLabel.Visibility = Visibility.Visible;
             GapAheadLabel.Text = "—";
