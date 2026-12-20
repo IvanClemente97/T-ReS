@@ -167,8 +167,10 @@ public sealed class F1UdpPacketParserTests
     {
         var packet = BuildSessionPacket(2025, 25);
         packet[0] = 0xE8;
-        packet[1] = 0x07; // 2024 format
+        packet[1] = 0x07; // 2024 legacy format: selectable in F1 25, must parse
+        Assert.True(F1UdpPacketParser.TryParse(packet, out _));
 
+        packet[0] = 0xE6; // 2022: not emitted by F1 25
         Assert.False(F1UdpPacketParser.TryParse(packet, out _));
         Assert.False(F1UdpPacketParser.TryParse(new byte[] { 1, 2, 3 }, out _));
     }
