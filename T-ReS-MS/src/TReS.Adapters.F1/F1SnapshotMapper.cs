@@ -13,13 +13,23 @@ public static class F1SnapshotMapper
         F1LapDataPacket lapData,
         DateTimeOffset sourceTimestamp,
         out SessionSnapshot? snapshot) =>
-        TryCreateSnapshot(session, participants, lapData, null, sourceTimestamp, out snapshot);
+        TryCreateSnapshot(session, participants, lapData, null, null, sourceTimestamp, out snapshot);
 
     public static bool TryCreateSnapshot(
         F1SessionPacket session,
         F1ParticipantsPacket participants,
         F1LapDataPacket lapData,
         F1FastestLapEventPacket? fastestLap,
+        DateTimeOffset sourceTimestamp,
+        out SessionSnapshot? snapshot) =>
+        TryCreateSnapshot(session, participants, lapData, fastestLap, null, sourceTimestamp, out snapshot);
+
+    public static bool TryCreateSnapshot(
+        F1SessionPacket session,
+        F1ParticipantsPacket participants,
+        F1LapDataPacket lapData,
+        F1FastestLapEventPacket? fastestLap,
+        F1MotionPacket? motion,
         DateTimeOffset sourceTimestamp,
         out SessionSnapshot? snapshot)
     {
@@ -33,6 +43,9 @@ public static class F1SnapshotMapper
             header.SessionUid != lapData.Header.SessionUid ||
             header.PacketFormat != participants.Header.PacketFormat ||
             header.PacketFormat != lapData.Header.PacketFormat ||
+            (motion is not null &&
+             (motion.Header.SessionUid != header.SessionUid ||
+              motion.Header.PacketFormat != header.PacketFormat)) ||
             participants.NumberOfActiveCars == 0 ||
             session.TrackLengthMeters == 0)
             return false;
@@ -61,9 +74,36 @@ public static class F1SnapshotMapper
                     null, null, null, progress, null, "F1-lap-distance");
             }
 
-            GapMeasurement? gap = lap.DeltaToLeaderMilliseconds is int delta && delta >= 0
+            // Both deltas are native in LapData: to the race leader and to the
+            // car in front. The leader has no car ahead, so its interval stays
+            // empty instead of showing a misleading 0.000.
+            GapMeasurement? leaderGap = lap.DeltaToLeaderMilliseconds is int delta && delta >= 0
                 ? new GapMeasurement(delta / 1000.0, GapKind.TimeToLeader, GapUnit.Seconds)
                 : null;
+            GapMeasurement? intervalGap = lap.CarPosition > 1 &&
+                    lap.DeltaToCarAheadMilliseconds is int deltaAhead && deltaAhead >= 0
+                ? new GapMeasurement(deltaAhead / 1000.0, GapKind.TimeToCarAhead, GapUnit.Seconds)
+                : null;
+
+            TelemetryPosition? worldPosition = null;
+            double? worldX = null, worldY = null, worldZ = null;
+            if (motion is not null && participant.Index < motion.Cars.Count)
+            {
+                var carMotion = motion.Cars[participant.Index];
+                if (float.IsFinite(carMotion.WorldPositionX) &&
+                    float.IsFinite(carMotion.WorldPositionY) &&
+                    float.IsFinite(carMotion.WorldPositionZ) &&
+                    Math.Abs(carMotion.WorldPositionX) <= 100000 &&
+                    Math.Abs(carMotion.WorldPositionY) <= 100000 &&
+                    Math.Abs(carMotion.WorldPositionZ) <= 100000)
+                {
+                    worldX = carMotion.WorldPositionX;
+                    worldY = carMotion.WorldPositionY;
+                    worldZ = carMotion.WorldPositionZ;
+                    worldPosition = new TelemetryPosition(PositionKind.World3D,
+                        worldX, worldY, worldZ, null, DistanceUnit.Meter, "F1-motion-XYZ");
+                }
+            }
 
             var teamColor = participant.NumberOfColours > 0 && participant.LiveryColours.Count > 0
                 ? participant.LiveryColours[0].ToHex()
@@ -85,21 +125,25 @@ public static class F1SnapshotMapper
                 fastestLap?.EventCode == "FTLP" && fastestLap.VehicleIndex == participant.Index && fastestLap.LapTimeSeconds is > 0
                     ? TimeSpan.FromSeconds(fastestLap.LapTimeSeconds.Value)
                     : null,
-                null,
-                null,
-                null,
-                null,
+                leaderGap is null ? null : TimeSpan.FromSeconds(leaderGap.Value),
+                worldX,
+                worldY,
+                worldZ,
                 teamColor)
             {
                 ParticipantId = $"f1-car:{participant.Index}",
                 RaceNumber = participant.RaceNumber,
                 IsPlayer = participant.Index == header.PlayerCarIndex,
                 Position = position,
-                Gap = gap
+                Gap = leaderGap,
+                LeaderGap = leaderGap,
+                IntervalGap = intervalGap,
+                WorldPosition = worldPosition,
+                LapProgress = position?.Progress
             });
         }
 
-        snapshot = new SessionSnapshot("f1", null, null, sourceTimestamp, cars)
+        snapshot = new SessionSnapshot("f1", F1TrackNames.NameFor(session.TrackId), null, sourceTimestamp, cars)
         {
             SessionId = $"{header.PacketFormat}:{header.SessionUid:X16}",
             TrackId = session.TrackId >= 0 ? session.TrackId.ToString() : null,

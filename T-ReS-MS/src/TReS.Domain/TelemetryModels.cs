@@ -39,6 +39,22 @@ public sealed record CarTelemetry(
 
     /// <summary>Gap with declared meaning and unit. Prefer this over the legacy GapToLeader field.</summary>
     public GapMeasurement? Gap { get; init; }
+
+    /// <summary>Gap to the race/session leader, when the source provides or allows deriving it.</summary>
+    public GapMeasurement? LeaderGap { get; init; }
+
+    /// <summary>Interval to the car immediately ahead (the next car to overtake).</summary>
+    public GapMeasurement? IntervalGap { get; init; }
+
+    /// <summary>
+    /// World/track-plane coordinates when the primary <see cref="Position"/> carries
+    /// lap progress instead. Lets consumers draw a real map and learn a track
+    /// outline without losing normalized progress.
+    /// </summary>
+    public TelemetryPosition? WorldPosition { get; init; }
+
+    /// <summary>Normalized lap progress 0..1 when known, regardless of position kind.</summary>
+    public double? LapProgress { get; init; }
 }
 
 public sealed record SessionSnapshot(

@@ -98,7 +98,16 @@ public static class AccSnapshotMapper
             {
                 ParticipantId = $"acc-car:{update.CarIndex}",
                 RaceNumber = entry.RaceNumber,
-                Position = position
+                IsPlayer = session.FocusedCarIndex == update.CarIndex,
+                Position = position,
+                WorldPosition = position?.Kind == PositionKind.TrackLocal2D ? position : null,
+                LapProgress = float.IsFinite(update.SplinePosition) &&
+                        update.SplinePosition is >= 0 and <= 1
+                    ? update.SplinePosition
+                    : null
+                // ACC Broadcasting gives no leader/interval gap (only delta to
+                // own best lap); both gap columns stay empty rather than
+                // inventing values from spline position.
             });
         }
 

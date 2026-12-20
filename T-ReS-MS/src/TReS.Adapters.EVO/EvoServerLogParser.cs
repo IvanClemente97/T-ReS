@@ -18,7 +18,11 @@ public sealed record EvoServerLogCar(
     TimeSpan? BestLap,
     int? OverallPosition,
     GapMeasurement? Gap,
-    DateTimeOffset? LastUpdatedAt);
+    DateTimeOffset? LastUpdatedAt)
+{
+    /// <summary>Interval to the car ahead in best-lap order (practice/qualifying).</summary>
+    public GapMeasurement? IntervalGap { get; init; }
+}
 
 public sealed record EvoServerLogSnapshot(
     SessionPhase Phase,
@@ -234,7 +238,20 @@ public static class EvoServerLogParser
                     ? new GapMeasurement(Math.Max(0, (bestLap - leader).TotalSeconds),
                         GapKind.TimeToLeader, GapUnit.Seconds)
                     : null;
-                cars[index] = car with { OverallPosition = index + 1, Gap = gap };
+                // In best-lap order the interval is the difference between
+                // consecutive leader gaps, regardless of laps completed.
+                var previousGap = index > 0 ? cars[index - 1].Gap : null;
+                var interval = gap is not null && previousGap is not null &&
+                        gap.Value >= previousGap.Value
+                    ? new GapMeasurement(gap.Value - previousGap.Value,
+                        GapKind.TimeToCarAhead, GapUnit.Seconds)
+                    : null;
+                cars[index] = car with
+                {
+                    OverallPosition = index + 1,
+                    Gap = gap,
+                    IntervalGap = interval
+                };
             }
         }
 

@@ -121,7 +121,8 @@
                             <DataGridTextColumn Header="Vueltas" Binding="{Binding Laps}" Width="52"/>
                             <DataGridTextColumn Header="Última" Binding="{Binding LastLap}" Width="72"/>
                             <DataGridTextColumn Header="Mejor" Binding="{Binding BestLap}" Width="72"/>
-                            <DataGridTextColumn Header="Gap" Binding="{Binding Gap}" Width="82"/>
+                            <DataGridTextColumn Header="Gap líder" Binding="{Binding GapLeader}" Width="72"/>
+                            <DataGridTextColumn Header="Intervalo" Binding="{Binding Interval}" Width="72"/>
                             <DataGridTextColumn Header="Actualizado" Binding="{Binding Updated}" Width="72"/>
                         </DataGrid.Columns>
                     </DataGrid>

@@ -137,7 +137,13 @@ public sealed class TrackDefinitionCatalog
 
     private static TrackDefinition? SelectByLayout(IEnumerable<TrackDefinition> matches, string? requestedLayout)
     {
-        var list = matches.ToArray();
+        // Learned outlines are bound to the exact layout they were driven on:
+        // a layout-agnostic learned file must not be applied to a known
+        // different layout of the same circuit.
+        var list = matches
+            .Where(item => !item.IsLearnedOutline ||
+                           string.Equals(item.Layout, requestedLayout, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
         if (list.Length == 0)
             return null;
 
@@ -238,7 +244,8 @@ public sealed class TrackDefinitionCatalog
             layout,
             centerline.ToArray())
         {
-            Calibration = document.Calibration
+            Calibration = document.Calibration,
+            IsLearnedOutline = document.Learned
         };
         return true;
     }
@@ -254,5 +261,6 @@ public sealed class TrackDefinitionCatalog
         public string? Layout { get; set; }
         public List<TrackCoordinate>? Centerline { get; set; }
         public TrackMapCalibration? Calibration { get; set; }
+        public bool Learned { get; set; }
     }
 }

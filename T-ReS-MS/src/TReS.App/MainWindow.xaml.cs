@@ -37,7 +37,8 @@ public partial class MainWindow : Window
     private readonly TelemetryCoordinator _coordinator;
     private readonly IReadOnlyList<ITelemetryAdapter> _adapters;
     private readonly TelemetryDiagnosticsCollector _diagnosticsCollector;
-    private readonly TrackDefinitionCatalog _trackCatalog;
+    private TrackDefinitionCatalog _trackCatalog;
+    private readonly TrackOutlineRecorder _outlineRecorder = new();
     private readonly string _trackDirectory;
     private readonly DispatcherTimer _renderTimer;
     private readonly Dictionary<string, Brush> _teamBrushes = new(StringComparer.OrdinalIgnoreCase);
@@ -210,7 +211,8 @@ public partial class MainWindow : Window
                 car.CompletedLaps?.ToString(CultureInfo.InvariantCulture) ?? "—",
                 FormatLapTime(car.LastLap),
                 FormatLapTime(car.BestLap),
-                FormatGap(car.Gap),
+                FormatLeaderGap(car),
+                FormatIntervalGap(car),
                 FormatAge(car.LastUpdatedAt)))
             .ToArray();
 
@@ -225,26 +227,33 @@ public partial class MainWindow : Window
     private static string FormatLapTime(TimeSpan? time) =>
         time is null ? "—" : $"{(int)time.Value.TotalMinutes}:{time.Value.Seconds:00}.{time.Value.Milliseconds:000}";
 
-    private static string FormatGap(GapMeasurement? gap)
+    private static string FormatLeaderGap(CarTelemetry car)
+    {
+        if (car.OverallPosition == 1)
+            return "Líder";
+        return FormatGapValue(car.LeaderGap ?? car.Gap);
+    }
+
+    private static string FormatIntervalGap(CarTelemetry car)
+    {
+        // The leader has nobody ahead: an em dash, never a fake 0.000.
+        if (car.OverallPosition == 1)
+            return "—";
+        return FormatGapValue(car.IntervalGap);
+    }
+
+    private static string FormatGapValue(GapMeasurement? gap)
     {
         if (gap is null)
             return "—";
 
-        var kind = gap.Kind switch
-        {
-            GapKind.TimeToLeader => "Líder ",
-            GapKind.TimeToCarAhead => "Delante ",
-            GapKind.LapsToLeader => "Líder ",
-            GapKind.DistanceToLeader => "Líder ",
-            _ => string.Empty
-        };
-
         return gap.Unit switch
         {
-            GapUnit.Seconds => $"{kind}{gap.Value:0.000}s",
-            GapUnit.Laps => $"{kind}{gap.Value:0.##}v",
-            GapUnit.Meters => $"{kind}{gap.Value:0}m",
-            GapUnit.TrackProgress => $"{kind}{gap.Value:P1}",
+            GapUnit.Seconds => $"+{gap.Value:0.000}",
+            GapUnit.Laps => $"+{gap.Value:0.##}v",
+            GapUnit.Meters => $"+{gap.Value:0}m",
+            GapUnit.Kilometers => $"+{gap.Value:0.000}km",
+            GapUnit.TrackProgress => $"+{gap.Value:P1}",
             _ => "—"
         };
     }
@@ -339,6 +348,12 @@ public partial class MainWindow : Window
     private void RenderMap(SessionSnapshot snapshot)
     {
         MapCanvas.Children.Clear();
+
+        // The circuit identity always comes from the live session telemetry
+        // (simulator + track id/name + layout). A catalog definition, whether
+        // user-calibrated or previously learned for this exact circuit, wins.
+        var identity = new TrackIdentity(
+            snapshot.SimulatorId, snapshot.TrackId, snapshot.TrackLayout, snapshot.TrackName);
         if (_trackCatalog.TryGet(snapshot.SimulatorId, snapshot.TrackId, snapshot.TrackName, snapshot.TrackLayout, out var track) &&
             track is not null)
         {
@@ -347,16 +362,66 @@ public partial class MainWindow : Window
         }
 
         var worldPoints = snapshot.Cars
-            .Select((car, index) => new { Car = car, Index = index, Point = GetWorldPoint(car.Position) })
+            .Select((car, index) => new { Car = car, Index = index, Point = GetWorldPoint(car) })
             .Where(item => item.Point is not null)
             .Select(item => new MapPoint(item.Car, item.Index, item.Point!.Value.X, item.Point.Value.Y))
             .ToArray();
 
         if (worldPoints.Length > 0)
         {
-            RenderWorldPoints(worldPoints);
-            MapModeLabel.Text = "XYZ / XZ RELATIVO";
-            MapMessage.Text = "COORDENADAS REALES · GEOMETRÍA DE CIRCUITO PENDIENTE";
+            // No outline for this circuit yet: learn it from the reference
+            // car's trajectory (player when identified) while drawing the
+            // cars at their real XY positions. Unknown circuit identity is
+            // never learned or persisted, so outlines cannot cross circuits.
+            TrackOutlineState? outline = null;
+            if (identity.IsKnown)
+            {
+                var reference = worldPoints.FirstOrDefault(point => point.Car.IsPlayer) ?? worldPoints[0];
+                outline = _outlineRecorder.Observe(
+                    identity,
+                    reference.Car.ParticipantId,
+                    new TrackCoordinate(reference.X, reference.Y),
+                    reference.Car.LapProgress ?? reference.Car.Position?.Progress,
+                    reference.Car.CompletedLaps);
+
+                if (outline is { JustClosed: true })
+                {
+                    var saved = TrySaveLearnedOutline(identity, outline.Points);
+                    if (saved)
+                    {
+                        _trackCatalog = TrackDefinitionCatalog.Load(_trackDirectory);
+                        if (_trackCatalog.TryGet(snapshot.SimulatorId, snapshot.TrackId,
+                                snapshot.TrackName, snapshot.TrackLayout, out var learned) &&
+                            learned is not null)
+                        {
+                            RenderTrackDefinition(snapshot, learned);
+                            MapModeLabel.Text = "CIRCUITO APRENDIDO";
+                            MapMessage.Text = $"{identity.EffectiveDisplayName}: trazado aprendido y guardado para próximas sesiones.";
+                            return;
+                        }
+                    }
+                }
+            }
+
+            RenderWorldPoints(worldPoints, outline?.Points, outline?.IsClosed ?? false);
+            if (!identity.IsKnown)
+            {
+                MapModeLabel.Text = "XY · CIRCUITO NO IDENTIFICADO";
+                MapMessage.Text = "Posiciones XY reales. El simulador no identifica el circuito: no se aprende ni se aplica ningún trazado.";
+            }
+            else if (outline is { IsClosed: true })
+            {
+                MapModeLabel.Text = "CIRCUITO APRENDIDO";
+                MapMessage.Text = $"{identity.EffectiveDisplayName}: trazado completo aprendido en esta sesión.";
+            }
+            else
+            {
+                MapModeLabel.Text = "XY · APRENDIENDO TRAZADO";
+                MapMessage.Text = outline is null
+                    ? $"{identity.EffectiveDisplayName}: esperando trayectoria para aprender el trazado."
+                    : $"{identity.EffectiveDisplayName}: aprendiendo trazado ({outline.Coverage:P0}). Da una vuelta completa para ver el circuito entero.";
+            }
+
             MapMessage.HorizontalAlignment = HorizontalAlignment.Left;
             MapMessage.VerticalAlignment = VerticalAlignment.Top;
             MapMessage.Margin = new Thickness(10, 8, 0, 0);
@@ -365,15 +430,21 @@ public partial class MainWindow : Window
         }
 
         var progressPoints = snapshot.Cars
-            .Select((car, index) => new { Car = car, Index = index, Progress = car.Position?.Kind == PositionKind.TrackProgress ? car.Position.Progress : null })
+            .Select((car, index) => new
+            {
+                Car = car,
+                Index = index,
+                Progress = car.LapProgress ??
+                    (car.Position?.Kind == PositionKind.TrackProgress ? car.Position.Progress : null)
+            })
             .Where(item => item.Progress.HasValue)
             .ToArray();
 
         if (progressPoints.Length > 0)
         {
             RenderProgressPoints(progressPoints.Select(item => new MapPoint(item.Car, item.Index, item.Progress!.Value, 0)).ToArray());
-            MapModeLabel.Text = "PROGRESO DE VUELTA";
-            MapMessage.Text = "PROGRESO LINEAL · NO ES UN MAPA DE CIRCUITO";
+            MapModeLabel.Text = "PROGRESO DE VUELTA · SIN TRAZADO";
+            MapMessage.Text = "Sin coordenadas XY ni trazado para este circuito: esto es solo progreso de vuelta, no el mapa del circuito.";
             MapMessage.HorizontalAlignment = HorizontalAlignment.Left;
             MapMessage.VerticalAlignment = VerticalAlignment.Top;
             MapMessage.Margin = new Thickness(10, 8, 0, 0);
@@ -383,6 +454,20 @@ public partial class MainWindow : Window
 
         MapModeLabel.Text = "SIN COORDENADAS";
         RenderEmptyMap("La fuente no proporciona coordenadas válidas para dibujar los coches.");
+    }
+
+    private bool TrySaveLearnedOutline(TrackIdentity identity, IReadOnlyList<TrackCoordinate> points)
+    {
+        try
+        {
+            LearnedTrackOutlineStore.Save(_trackDirectory, identity, points);
+            return true;
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            // Learning continues in memory; persistence failure must not break the dashboard.
+            return false;
+        }
     }
 
     private void RenderTrackDefinition(SessionSnapshot snapshot, TrackDefinition track)
@@ -396,21 +481,31 @@ public partial class MainWindow : Window
         {
             var car = snapshot.Cars[index];
             var position = car.Position;
-            if (position is null)
+            if (position is null && car.WorldPosition is null)
                 continue;
 
             TrackCoordinate coordinate;
             var success = false;
-            if (position.Kind == PositionKind.TrackProgress && position.Progress is double progress)
+            if (transform is not null && car.WorldPosition is { Kind: PositionKind.World3D } world &&
+                world.X is double wx && world.Y is double wy && world.Z is double wz)
+            {
+                success = transform.TryProject(wx, wy, wz, out coordinate);
+            }
+            else if (transform is not null && car.WorldPosition is { Kind: PositionKind.TrackLocal2D } local &&
+                     local.X is double lx && local.Y is double ly)
+            {
+                success = transform.TryProject(lx, 0, ly, out coordinate);
+            }
+            else if (position is { Kind: PositionKind.TrackProgress, Progress: double progress })
             {
                 success = TrackMapProjection.TryProjectProgress(track, progress, out coordinate);
             }
-            else if (transform is not null && position.Kind == PositionKind.World3D &&
+            else if (transform is not null && position is { Kind: PositionKind.World3D } &&
                      position.X is double worldX && position.Y is double worldY && position.Z is double worldZ)
             {
                 success = transform.TryProject(worldX, worldY, worldZ, out coordinate);
             }
-            else if (transform is not null && position.Kind == PositionKind.TrackLocal2D &&
+            else if (transform is not null && position is { Kind: PositionKind.TrackLocal2D } &&
                      position.X is double localX && position.Y is double localY)
             {
                 success = transform.TryProject(localX, 0, localY, out coordinate);
@@ -494,7 +589,10 @@ public partial class MainWindow : Window
         }
     }
 
-    private void RenderWorldPoints(IReadOnlyList<MapPoint> points)
+    private void RenderWorldPoints(
+        IReadOnlyList<MapPoint> points,
+        IReadOnlyList<TrackCoordinate>? outline = null,
+        bool outlineClosed = false)
     {
         var width = MapCanvas.ActualWidth;
         var height = MapCanvas.ActualHeight;
@@ -502,21 +600,41 @@ public partial class MainWindow : Window
             return;
 
         const double margin = 30;
-        var minX = points.Min(point => point.X);
-        var maxX = points.Max(point => point.X);
-        var minY = points.Min(point => point.Y);
-        var maxY = points.Max(point => point.Y);
+        var boundsPoints = points.Select(point => new TrackCoordinate(point.X, point.Y))
+            .Concat(outline ?? Array.Empty<TrackCoordinate>())
+            .ToArray();
+        var minX = boundsPoints.Min(point => point.X);
+        var maxX = boundsPoints.Max(point => point.X);
+        var minY = boundsPoints.Min(point => point.Y);
+        var maxY = boundsPoints.Max(point => point.Y);
         var rangeX = Math.Max(1, maxX - minX);
         var rangeY = Math.Max(1, maxY - minY);
         var scale = Math.Min((width - 2 * margin) / rangeX, (height - 2 * margin) / rangeY);
         var offsetX = (width - rangeX * scale) / 2;
         var offsetY = (height - rangeY * scale) / 2;
 
+        Point ToCanvas(double x, double y) => new(
+            offsetX + (x - minX) * scale,
+            height - offsetY - (y - minY) * scale);
+
+        if (outline is { Count: >= 2 })
+        {
+            var linePoints = new PointCollection(outline.Select(point => ToCanvas(point.X, point.Y)));
+            if (outlineClosed && !outline[^1].Equals(outline[0]))
+                linePoints.Add(ToCanvas(outline[0].X, outline[0].Y));
+            MapCanvas.Children.Add(new Polyline
+            {
+                Stroke = MapLineBrush,
+                StrokeThickness = 4,
+                StrokeLineJoin = PenLineJoin.Round,
+                Points = linePoints
+            });
+        }
+
         foreach (var point in points)
         {
-            var x = offsetX + (point.X - minX) * scale;
-            var y = height - offsetY - (point.Y - minY) * scale;
-            AddMapMarker(point, x, y);
+            var canvasPoint = ToCanvas(point.X, point.Y);
+            AddMapMarker(point, canvasPoint.X, canvasPoint.Y);
         }
     }
 
@@ -601,8 +719,9 @@ public partial class MainWindow : Window
         return car.IsPlayer ? ConnectedBrush : RivalBrush;
     }
 
-    private static (double X, double Y)? GetWorldPoint(TelemetryPosition? position)
+    private static (double X, double Y)? GetWorldPoint(CarTelemetry car)
     {
+        var position = car.WorldPosition ?? car.Position;
         if (position is null)
             return null;
 

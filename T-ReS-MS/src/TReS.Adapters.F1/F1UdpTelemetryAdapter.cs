@@ -20,6 +20,8 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
     private F1SessionPacket? _session;
     private F1ParticipantsPacket? _participants;
     private F1LapDataPacket? _lapData;
+    private F1MotionPacket? _motion;
+    private DateTimeOffset _motionReceived;
     private F1FastestLapEventPacket? _fastestLap;
     private DateTimeOffset _fastestLapReceived;
     private DateTimeOffset _lapDataReceived;
@@ -144,7 +146,7 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
             return;
         }
 
-        if (packetId is not (1 or 2 or 3 or 4))
+        if (packetId is not (0 or 1 or 2 or 3 or 4))
             return;
 
         if (!F1UdpPacketParser.TryParse(payload, out var packet) || packet is null)
@@ -162,6 +164,10 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
                 break;
             case F1ParticipantsPacket participants:
                 _participants = participants;
+                break;
+            case F1MotionPacket motion:
+                _motion = motion;
+                _motionReceived = now;
                 break;
             case F1LapDataPacket lapData:
                 _lapData = lapData;
@@ -186,6 +192,9 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
         _session = null;
         _participants = null;
         _lapData = null;
+        _motion = null;
+        _motionReceived = default;
+        _fastestLap = null;
         _lapDataReceived = default;
         _snapshotStore.Clear(SimulatorId);
     }
@@ -206,7 +215,10 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
             return;
 
         var fastestLap = _fastestLap is not null && now - _fastestLapReceived <= _maximumAge ? _fastestLap : null;
-        if (!F1SnapshotMapper.TryCreateSnapshot(session, participants, lapData, fastestLap, now, out var snapshot) ||
+        // Motion positions are only used while fresh; a frozen XY must not be
+        // presented as the car's current place on the map.
+        var motion = _motion is not null && now - _motionReceived <= _maximumAge ? _motion : null;
+        if (!F1SnapshotMapper.TryCreateSnapshot(session, participants, lapData, fastestLap, motion, now, out var snapshot) ||
             snapshot is null)
             return;
 

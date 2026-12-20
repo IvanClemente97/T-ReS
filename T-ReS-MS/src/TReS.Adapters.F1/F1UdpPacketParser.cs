@@ -82,6 +82,16 @@ public sealed record F1LapDataPacket(
     F1PacketHeader Header,
     IReadOnlyList<F1LapData> Cars) : F1Packet(Header);
 
+public sealed record F1CarMotion(
+    byte Index,
+    float WorldPositionX,
+    float WorldPositionY,
+    float WorldPositionZ);
+
+public sealed record F1MotionPacket(
+    F1PacketHeader Header,
+    IReadOnlyList<F1CarMotion> Cars) : F1Packet(Header);
+
 /// <summary>Parses the EA F1 25 (format 2025) and F1 25: 2026 Season Pack (format 2026) UDP layouts.</summary>
 public static class F1UdpPacketParser
 {
@@ -110,6 +120,7 @@ public static class F1UdpPacketParser
 
             packet = header.PacketId switch
             {
+                0 => ReadMotion(reader, header),
                 1 => ReadSession(reader, header),
                 2 => ReadLapData(reader, header),
                 3 => ReadEvent(reader, header),
@@ -139,6 +150,29 @@ public static class F1UdpPacketParser
             reader.ReadUInt32(),
             reader.ReadByte(),
             reader.ReadByte());
+
+    // Motion (PacketId 0) per the EA F1 25 / 2026 Season Pack UDP specification:
+    // CarMotionData is 60 packed bytes (6 floats, 6 int16 direction components,
+    // 6 floats); world position XYZ in metres is the first three floats.
+    // 22 cars in format 2025 (1349 bytes total), 24 in format 2026.
+    private static F1MotionPacket ReadMotion(BinaryReader reader, F1PacketHeader header)
+    {
+        var cars = new List<F1CarMotion>(header.MaximumCars);
+        for (byte index = 0; index < header.MaximumCars; index++)
+        {
+            var x = reader.ReadSingle();
+            var y = reader.ReadSingle();
+            var z = reader.ReadSingle();
+            // Skip velocity (3 floats), forward/right directions (6 int16),
+            // g-forces and yaw/pitch/roll (6 floats): 48 bytes remain per car.
+            var skipped = reader.ReadBytes(48);
+            if (skipped.Length != 48)
+                throw new EndOfStreamException("F1 motion packet is truncated.");
+            cars.Add(new F1CarMotion(index, x, y, z));
+        }
+
+        return new F1MotionPacket(header, cars);
+    }
 
     private static F1FastestLapEventPacket ReadEvent(BinaryReader reader, F1PacketHeader header)
     {

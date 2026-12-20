@@ -30,6 +30,8 @@ public static class EvoSnapshotEnricher
         {
             ParticipantId = $"evo:{car.CarId}",
             Gap = car.Gap,
+            LeaderGap = car.Gap,
+            IntervalGap = car.IntervalGap,
             LastUpdatedAt = car.LastUpdatedAt
         }).ToArray();
 
@@ -59,7 +61,9 @@ public static class EvoSnapshotEnricher
             id = EvoServerLogParser.NormalizeCarId(id);
             var timingOrder = log.Phase is SessionPhase.Practice or SessionPhase.Qualifying or SessionPhase.TimeAttack;
             if (id.Length == 0 || !logCars.TryGetValue(id, out var entry))
-                return timingOrder ? car with { OverallPosition = null, Gap = null } : car;
+                return timingOrder
+                    ? car with { OverallPosition = null, Gap = null, LeaderGap = null, IntervalGap = null }
+                    : car;
 
             var driver = car.Driver with
             {
@@ -75,6 +79,10 @@ public static class EvoSnapshotEnricher
                 LastLap = entry.LastLap ?? car.LastLap,
                 BestLap = entry.BestLap ?? car.BestLap,
                 Gap = timingOrder ? entry.Gap : entry.Gap ?? car.Gap,
+                LeaderGap = timingOrder ? entry.Gap : entry.Gap ?? car.LeaderGap,
+                // The player's native interval from shared memory wins over the
+                // log-derived one; other cars take the log interval when present.
+                IntervalGap = car.IntervalGap ?? entry.IntervalGap,
                 LastUpdatedAt = entry.LastUpdatedAt
             };
         }).ToArray();

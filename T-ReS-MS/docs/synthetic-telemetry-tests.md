@@ -85,3 +85,15 @@ nada:
 - Los umbrales son anti-flaky para un runner compartido; un hueco < 1 s en
   CI no garantiza la misma fluidez en el PC de Ivan con el simulador
   cargando la CPU.
+
+
+## Deltas y mapa
+
+El alimentador F1 también envía el paquete Motion (XYZ de todos los coches)
+a 20 Hz y la prueba de continuidad afirma que la clasificación lista el gap
+al líder y el intervalo con el coche de delante (nativos en LapData) y las
+posiciones XY. La fase malfunction incluye Motion truncado y Motion con
+coordenadas NaN: la recepción no debe caerse ni publicar posiciones
+inválidas. El aprendizaje del contorno por identidad de circuito se prueba
+aparte con dos circuitos sintéticos distintos que aprenden, se persisten y
+se recuperan sin cruzarse.

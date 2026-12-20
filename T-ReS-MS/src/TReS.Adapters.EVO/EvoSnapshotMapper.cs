@@ -118,7 +118,9 @@ public static class EvoSnapshotMapper
                 ParticipantId = participantId,
                 IsPlayer = isPlayer,
                 Position = position,
-                Gap = gap
+                Gap = gap,
+                IntervalGap = gap,
+                WorldPosition = position
             });
         }
 

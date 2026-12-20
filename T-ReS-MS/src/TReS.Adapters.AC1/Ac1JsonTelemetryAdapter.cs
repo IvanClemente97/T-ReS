@@ -41,6 +41,8 @@ public sealed class Ac1BridgeCarDto
     [JsonPropertyName("vehicle_class")] public string? VehicleClass { get; set; }
     [JsonPropertyName("team_name")] public string? TeamName { get; set; }
     [JsonPropertyName("team_color")] public string? TeamColor { get; set; }
+    [JsonPropertyName("gap_to_leader_ms")] public double? GapToLeaderMilliseconds { get; set; }
+    [JsonPropertyName("interval_ms")] public double? IntervalMilliseconds { get; set; }
 }
 
 /// <summary>Reads the atomic JSON snapshot emitted by the existing Assetto Corsa in-game Python bridge.</summary>
@@ -137,6 +139,8 @@ public sealed class Ac1JsonTelemetryAdapter : ITelemetryAdapter
                 var carModel = Clean(source.DisplayName) ?? Clean(source.CarName);
                 var driverKey = Regex.Replace(driverName.Trim().ToUpperInvariant(), @"\s+", " ");
                 var position = CreatePosition(source);
+                var leaderGap = ValidGap(source.GapToLeaderMilliseconds, GapKind.TimeToLeader);
+                var intervalGap = ValidGap(source.IntervalMilliseconds, GapKind.TimeToCarAhead);
 
                 cars.Add(new CarTelemetry(
                     new DriverIdentity(
@@ -151,7 +155,7 @@ public sealed class Ac1JsonTelemetryAdapter : ITelemetryAdapter
                     source.LapCount,
                     null,
                     ValidLapTime(source.BestLapTimeMilliseconds),
-                    null,
+                    leaderGap is null ? null : TimeSpan.FromSeconds(leaderGap.Value),
                     null,
                     null,
                     null,
@@ -159,12 +163,21 @@ public sealed class Ac1JsonTelemetryAdapter : ITelemetryAdapter
                 {
                     ParticipantId = $"ac1-car:{source.CarId}",
                     IsPlayer = source.IsPlayer,
-                    Position = position
+                    Position = position,
+                    Gap = leaderGap,
+                    LeaderGap = leaderGap,
+                    IntervalGap = intervalGap,
+                    WorldPosition = position?.Kind == PositionKind.TrackLocal2D ? position : null,
+                    LapProgress = source.TrackPosition is double trackProgress &&
+                            double.IsFinite(trackProgress) && trackProgress is >= 0 and <= 1
+                        ? trackProgress
+                        : null
                 });
             }
 
             var snapshot = new SessionSnapshot(
-                SimulatorId, Clean(dto.Track), Clean(dto.Layout), timestamp, cars)
+                SimulatorId, Clean(dto.Track), Clean(dto.Layout), timestamp,
+                GapDerivation.DeriveIntervals(cars))
             {
                 TrackId = BuildTrackId(dto.Track, dto.Layout),
                 Phase = SessionPhase.Unknown
@@ -222,6 +235,11 @@ public sealed class Ac1JsonTelemetryAdapter : ITelemetryAdapter
 
         return null;
     }
+
+    private static GapMeasurement? ValidGap(double? milliseconds, GapKind kind) =>
+        milliseconds is double value && double.IsFinite(value) && value >= 0 && value <= 3_600_000
+            ? new GapMeasurement(value / 1000.0, kind, GapUnit.Seconds)
+            : null;
 
     private static int? ValidPosition(int? position) => position is > 0 and <= MaximumCars ? position : null;
 

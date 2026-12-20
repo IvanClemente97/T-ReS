@@ -75,8 +75,8 @@ public abstract class SyntheticFeeder : IDisposable
 
 /// <summary>
 /// F1 25 (format 2025) over UDP: Session + Participants at low frequency
-/// (every 5 s, like the real game and the issue #4 regression) and LapData
-/// at 20 Hz.
+/// (every 5 s, like the real game and the issue #4 regression), LapData and
+/// Motion (world XYZ for every car) at 20 Hz.
 /// </summary>
 public sealed class F1Feeder : SyntheticFeeder
 {
@@ -114,10 +114,11 @@ public sealed class F1Feeder : SyntheticFeeder
                     var version = versionProbePending ? (byte)9 : (byte)1;
                     versionProbePending = false;
                     Send(LapPacket(elapsed, version));
+                    Send(MotionPacket(elapsed));
                 }
                 else if (mode == FeederMode.Garbage && tick % 4 == 0)
                 {
-                    SendGarbage(tick / 4 % 7, elapsed);
+                    SendGarbage(tick / 4 % 9, elapsed);
                 }
             }
             catch (SocketException)
@@ -156,8 +157,14 @@ public sealed class F1Feeder : SyntheticFeeder
             case 5:
                 Send(LapPacket(elapsed, 1, nanDistance: true));
                 break;
-            default:
+            case 6:
                 Send(LapPacket(elapsed, 1, duplicatePositions: true));
+                break;
+            case 7:
+                Send(MotionPacket(elapsed)[..100]); // truncated Motion
+                break;
+            default:
+                Send(MotionPacket(elapsed, nanPosition: true));
                 break;
         }
     }
@@ -273,6 +280,20 @@ public sealed class F1Feeder : SyntheticFeeder
 
         writer.Write((byte)255);
         writer.Write((byte)255);
+    });
+
+    private static byte[] MotionPacket(double elapsedSeconds, bool nanPosition = false) => Build(writer =>
+    {
+        WriteHeader(writer, 0, SessionUid);
+        for (var i = 0; i < 22; i++)
+        {
+            var distance = i < 4 ? (elapsedSeconds * 55 + i * 400) % TrackLength : 0;
+            var angle = distance / TrackLength * 2 * Math.PI;
+            writer.Write(nanPosition && i == 0 ? float.NaN : (float)(Math.Cos(angle) * 800));
+            writer.Write(5f);
+            writer.Write((float)(Math.Sin(angle) * 500));
+            writer.Write(new byte[48]); // velocity/directions/g-forces/yaw/pitch/roll
+        }
     });
 
     private static void WriteFixedString(BinaryWriter writer, string value, int length)

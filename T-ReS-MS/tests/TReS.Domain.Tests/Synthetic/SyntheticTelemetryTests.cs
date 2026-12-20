@@ -88,6 +88,19 @@ public sealed class SyntheticTelemetryTests
                 $"({metric.MinProgress:F3}..{metric.MaxProgress:F3}).");
         }
 
+        // F1 must list both native deltas and Motion XY positions.
+        var f1 = harness.Coordinator.GetLatestSnapshots()
+            .Single(snapshot => snapshot.SimulatorId == "f1");
+        var f1Leader = f1.Cars.Single(car => car.OverallPosition == 1);
+        Assert.Null(f1Leader.IntervalGap);
+        Assert.All(f1.Cars.Where(car => car.OverallPosition > 1), car =>
+        {
+            Assert.NotNull(car.LeaderGap);
+            Assert.NotNull(car.IntervalGap);
+            Assert.Equal(1.0, car.IntervalGap!.Value);
+        });
+        Assert.All(f1.Cars, car => Assert.NotNull(car.WorldPosition));
+
         foreach (var diagnostics in harness.Coordinator.GetPollDiagnostics())
         {
             Assert.True(

@@ -73,7 +73,18 @@ public static class TelemetrySnapshotValidator
 
             ValidateLegacyCoordinates(car, issues);
             ValidatePosition(car.Position, participantId, issues);
+            if (car.WorldPosition is not null &&
+                car.WorldPosition.Kind is not (PositionKind.World3D or PositionKind.TrackLocal2D))
+                issues.Add(new("invalid_world_position_kind",
+                    "WorldPosition must be World3D or TrackLocal2D.", participantId));
+            ValidatePosition(car.WorldPosition, participantId, issues);
+            if (car.LapProgress is double progress &&
+                (!double.IsFinite(progress) || progress < 0 || progress > 1))
+                issues.Add(new("invalid_lap_progress",
+                    "LapProgress must be a finite value between 0 and 1.", participantId));
             ValidateGap(car.Gap, participantId, issues);
+            ValidateGapSlot(car.LeaderGap, participantId, issues, leader: true);
+            ValidateGapSlot(car.IntervalGap, participantId, issues, leader: false);
         }
 
         return issues;
@@ -156,6 +167,28 @@ public static class TelemetrySnapshotValidator
 
         if (!compatible)
             issues.Add(new("gap_unit_mismatch", $"Unit {gap.Unit} is incompatible with gap kind {gap.Kind}.", participantId));
+    }
+
+    private static void ValidateGapSlot(
+        GapMeasurement? gap,
+        string? participantId,
+        ICollection<TelemetryValidationIssue> issues,
+        bool leader)
+    {
+        if (gap is null)
+            return;
+
+        ValidateGap(gap, participantId, issues);
+        var kindMatches = leader
+            ? gap.Kind is GapKind.TimeToLeader or GapKind.DistanceToLeader or
+                GapKind.LapsToLeader or GapKind.ProgressToLeader
+            : gap.Kind is GapKind.TimeToCarAhead or GapKind.DistanceToCarAhead;
+        if (!kindMatches)
+            issues.Add(new("gap_slot_kind_mismatch",
+                leader
+                    ? "LeaderGap must describe a gap to the leader."
+                    : "IntervalGap must describe a gap to the car ahead.",
+                participantId));
     }
 
     private static bool IsFinite(double? value) => !value.HasValue || double.IsFinite(value.Value);

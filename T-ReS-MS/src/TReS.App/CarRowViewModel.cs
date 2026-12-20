@@ -11,7 +11,8 @@ public sealed record CarRowViewModel(
     string Laps,
     string LastLap,
     string BestLap,
-    string Gap,
+    string GapLeader,
+    string Interval,
     string Updated);
 
 public sealed record AdapterStatusRowViewModel(

@@ -30,10 +30,20 @@ Consulta `track-definition.template.json` como plantilla. Sus coordenadas son pl
 - `mapCoordinate` usa el mismo sistema que los puntos del centerline.
 - Una calibración colineal, no finita o incompatible se rechaza.
 
-Cuando hay una definición coincidente, WPF dibuja la línea del circuito (cerrada) y proyecta los coches. Los límites del mapa salen solo del centerline: un marcador mal calibrado fuera del circuito se recorta en el borde y no encoge el trazado. Sin definición, usa el scatter relativo XYZ/2D o la banda lineal TrackProgress, siempre etiquetados como tales. No se genera una silueta de pista artificial.
+Cuando hay una definición coincidente, WPF dibuja la línea del circuito (cerrada) y proyecta los coches. Los límites del mapa salen solo del centerline: un marcador mal calibrado fuera del circuito se recorta en el borde y no encoge el trazado.
+
+## Trazado aprendido por circuito
+
+No hay geometrías precargadas de ningún circuito. La aplicación identifica el circuito de la sesión en curso desde la telemetría (simulador + trackId/nombre + layout) y, si el catálogo no tiene definición para esa identidad exacta y el simulador da coordenadas XY, aprende el contorno de la trayectoria del coche de referencia (el jugador cuando está identificado):
+
+- Mientras aprende, dibuja los coches en sus posiciones XY reales y el contorno parcial recorrido, con el porcentaje de vuelta cubierto. Hay que dar una vuelta completa (cruzar meta de nuevo con ≥97 % de la vuelta cubierta) para cerrar el trazado.
+- Al cerrarse, se guarda en `tracks\learned-{simulador}-{circuito}[-layout].json` en el mismo formato del catálogo (centerline en coordenadas del mundo y calibración identidad), marcado con `"learned": true`. En la siguiente sesión en ese circuito se carga desde el principio.
+- Un contorno aprendido solo se aplica a su identidad exacta: cambiar de circuito o de layout nunca reutiliza el trazado de otro, y si el simulador no identifica el circuito no se aprende ni se guarda nada.
+- Una definición calibrada por el usuario para ese circuito manda: el aprendizaje solo corre cuando el catálogo no tiene coincidencia. Si un trazado aprendido sale mal (p. ej. aprendido entrando y saliendo de boxes), basta borrar su archivo `learned-*.json` y volver a dar la vuelta.
+- Sin coordenadas XY ni definición, la banda lineal de progreso sigue como último recurso, etiquetada explícitamente como que no es el mapa del circuito.
 
 ## Límites
 
 - El catálogo no descarga ni convierte mapas de terceros.
-- El usuario debe proporcionar centroline y, para XYZ, anclas medidas.
-- No se ha calibrado ningún circuito ni se ha probado la proyección en un simulador real.
+- El trazado aprendido es la trayectoria real recorrida, no el centro exacto de la pista ni sus bordes; su calidad depende de la vuelta de aprendizaje.
+- Pendiente de validar en sesión real que el contorno se aprende y se recupera correctamente en el circuito que toque.

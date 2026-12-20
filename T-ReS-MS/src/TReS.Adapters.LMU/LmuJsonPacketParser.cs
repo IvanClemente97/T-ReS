@@ -276,15 +276,19 @@ public static class LmuSnapshotMapper
                     null, DistanceUnit.Meter, "LMU-world")
                 : null;
 
-            if (position is null && session.TrackLengthMeters > 0 &&
+            double? lapProgress = null;
+            if (session.TrackLengthMeters > 0 &&
                 vehicle.LapDistanceMeters is double lapDistance &&
                 double.IsFinite(lapDistance) && lapDistance >= 0)
             {
                 var progress = lapDistance / session.TrackLengthMeters;
                 if (double.IsFinite(progress) && progress is >= 0 and <= 1)
-                    position = new TelemetryPosition(PositionKind.TrackProgress, null, null, null,
-                        progress, null, "LMU-track-progress");
+                    lapProgress = progress;
             }
+
+            if (position is null && lapProgress is double validProgress)
+                position = new TelemetryPosition(PositionKind.TrackProgress, null, null, null,
+                    validProgress, null, "LMU-track-progress");
 
             var stableDriverId = string.IsNullOrWhiteSpace(vehicle.DriverName)
                 ? $"lmu-driver-unknown:{vehicle.Id}"
@@ -313,12 +317,19 @@ public static class LmuSnapshotMapper
             {
                 ParticipantId = $"lmu-entry:{vehicle.Id}",
                 Position = position,
-                Gap = gap
+                Gap = gap,
+                LeaderGap = gap,
+                WorldPosition = hasWorldPosition ? position : null,
+                LapProgress = lapProgress
             };
         }).ToArray();
 
-        snapshot = new SessionSnapshot("lmu", session.TrackName, null, receivedAt, cars)
+        // LMU exposes time/laps behind the leader natively; the interval to
+        // the car ahead is derived from leader gaps where that is sound.
+        snapshot = new SessionSnapshot("lmu", session.TrackName, null, receivedAt,
+            GapDerivation.DeriveIntervals(cars))
         {
+            TrackId = string.IsNullOrWhiteSpace(session.TrackName) ? null : session.TrackName.Trim(),
             Phase = SessionPhase.Unknown
         };
         return true;
