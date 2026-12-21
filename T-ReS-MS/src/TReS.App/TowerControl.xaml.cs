@@ -46,13 +46,13 @@ public partial class TowerControl : UserControl
     // Responsive column widths: the tower must never overflow its panel.
     // Full widths on wide windows; narrower gap/sector columns as the
     // panel shrinks, and sectors hidden only on very small windows.
-    public static readonly DependencyProperty PosColumnWidthProperty = WidthProperty(nameof(PosColumnWidth), 34);
-    public static readonly DependencyProperty NumberColumnWidthProperty = WidthProperty(nameof(NumberColumnWidth), 38);
-    public static readonly DependencyProperty MainColumnWidthProperty = WidthProperty(nameof(MainColumnWidth), 86);
-    public static readonly DependencyProperty SecondaryColumnWidthProperty = WidthProperty(nameof(SecondaryColumnWidth), 72);
-    public static readonly DependencyProperty SectorColumnWidthProperty = WidthProperty(nameof(SectorColumnWidth), 68);
+    public static readonly DependencyProperty PosColumnWidthProperty = RegisterWidth(nameof(PosColumnWidth), 34);
+    public static readonly DependencyProperty NumberColumnWidthProperty = RegisterWidth(nameof(NumberColumnWidth), 38);
+    public static readonly DependencyProperty MainColumnWidthProperty = RegisterWidth(nameof(MainColumnWidth), 86);
+    public static readonly DependencyProperty SecondaryColumnWidthProperty = RegisterWidth(nameof(SecondaryColumnWidth), 72);
+    public static readonly DependencyProperty SectorColumnWidthProperty = RegisterWidth(nameof(SectorColumnWidth), 68);
 
-    private static DependencyProperty WidthProperty(string name, double width) =>
+    private static DependencyProperty RegisterWidth(string name, double width) =>
         DependencyProperty.Register(name, typeof(GridLength), typeof(TowerControl),
             new PropertyMetadata(new GridLength(width)));
 
