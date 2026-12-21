@@ -2,14 +2,14 @@ name: T-ReS MS docs (DocFX + GitHub Pages)
 
 on:
   push:
-    branches: [main, "feature/t-res-ms-0.2.1-fase0"]
+    branches: [main, develop, feature/guided-context-capture]
     paths:
       - "T-ReS-MS/docs/**"
       - "T-ReS-MS/docs-site/**"
       - "CONTRIBUTING.md"
       - ".github/workflows/docs-pages.yml"
   pull_request:
-    branches: [main]
+    branches: [main, develop, feature/guided-context-capture]
     paths:
       - "T-ReS-MS/docs/**"
       - "T-ReS-MS/docs-site/**"
