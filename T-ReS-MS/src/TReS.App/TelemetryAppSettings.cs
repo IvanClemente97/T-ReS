@@ -37,6 +37,12 @@ public sealed class TelemetryAppSettings
     /// <summary>SAPI voice volume, 0..100.</summary>
     public int EngineerVoiceVolume { get; init; } = 100;
 
+    /// <summary>History retention: keep at most this many sessions (favorites protected).</summary>
+    public int HistoryMaxSessions { get; init; } = 20;
+
+    /// <summary>History retention: keep at most this many megabytes of sessions.</summary>
+    public int HistoryMaxMegabytes { get; init; } = 2048;
+
     public static string SettingsPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "T-ReS-MS",
@@ -104,7 +110,9 @@ public sealed class TelemetryAppSettings
             EngineerEnabled = EngineerEnabled,
             EngineerVoiceEnabled = EngineerVoiceEnabled,
             EngineerVoiceRate = Math.Clamp(EngineerVoiceRate, -10, 10),
-            EngineerVoiceVolume = Math.Clamp(EngineerVoiceVolume, 0, 100)
+            EngineerVoiceVolume = Math.Clamp(EngineerVoiceVolume, 0, 100),
+            HistoryMaxSessions = Math.Clamp(HistoryMaxSessions, 1, 1000),
+            HistoryMaxMegabytes = Math.Clamp(HistoryMaxMegabytes, 16, 102400)
         };
     }
 
@@ -137,6 +145,38 @@ public sealed class TelemetryAppSettings
             root["engineerVoiceEnabled"] = JsonValue.Create(voiceEnabled);
             root["engineerVoiceRate"] = JsonValue.Create(Math.Clamp(voiceRate, -10, 10));
             root["engineerVoiceVolume"] = JsonValue.Create(Math.Clamp(voiceVolume, 0, 100));
+            Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
+            File.WriteAllText(SettingsPath,
+                root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return ex.Message;
+        }
+    }
+
+    /// <summary>Persists only the history retention keys, preserving the rest.</summary>
+    public static string? SaveHistoryPreferences(int maxSessions, int maxMegabytes)
+    {
+        try
+        {
+            JsonObject root;
+            if (File.Exists(SettingsPath))
+            {
+                root = JsonNode.Parse(File.ReadAllText(SettingsPath),
+                    documentOptions: new JsonDocumentOptions
+                    {
+                        CommentHandling = JsonCommentHandling.Skip
+                    }) as JsonObject ?? new JsonObject();
+            }
+            else
+            {
+                root = new JsonObject();
+            }
+
+            root["historyMaxSessions"] = JsonValue.Create(Math.Clamp(maxSessions, 1, 1000));
+            root["historyMaxMegabytes"] = JsonValue.Create(Math.Clamp(maxMegabytes, 16, 102400));
             Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
             File.WriteAllText(SettingsPath,
                 root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));

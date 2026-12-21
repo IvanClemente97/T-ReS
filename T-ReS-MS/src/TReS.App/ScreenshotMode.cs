@@ -38,7 +38,7 @@ public partial class MainWindow
                 engineer = args[index + 1].ToLowerInvariant();
         }
 
-        if (tab is not ("timing" or "mapa" or "telemetria" or "estrategia" or "sesion" or "ajustes"))
+        if (tab is not ("timing" or "mapa" or "telemetria" or "estrategia" or "historial" or "sesion" or "ajustes"))
             tab = null;
         if (engineer is not ("quali" or "race" or "practice"))
             engineer = null;

@@ -5,6 +5,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -85,6 +86,13 @@ public partial class MainWindow : Window
     // game freezes the last snapshot for review instead of blanking the
     // dashboard; "Cerrar carrera" clears it and a new session resets it.
     private readonly RetainedSessionTracker _sessionTracker = new();
+
+    // History recording: local Node.js + SQLite sidecar, fed with live
+    // snapshots only (never retained/demo). Failures surface as a status
+    // text and never block the live reader.
+    private readonly HistoryClient _historyClient = new();
+    private readonly HistoryRecorder _historyRecorder;
+    private readonly List<string> _pendingEngineerNotes = new();
     private SessionRetentionState _retentionState = SessionRetentionState.Waiting;
     private string? _lastRenderedSnapshotKey;
     private string _lastMapLabelSignature = string.Empty;
@@ -137,6 +145,10 @@ public partial class MainWindow : Window
         AdapterStatusItems.ItemsSource = _adapterRows;
         AdapterDetailItems.ItemsSource = _adapterRows;
         SessionAdapterItems.ItemsSource = _adapterRows;
+        _historyRecorder = new HistoryRecorder(_historyClient);
+        HistoryPanel.Attach(_historyClient);
+        HistoryMaxSessionsBox.Text = _settings.HistoryMaxSessions.ToString(CultureInfo.InvariantCulture);
+        HistoryMaxMegabytesBox.Text = _settings.HistoryMaxMegabytes.ToString(CultureInfo.InvariantCulture);
         InitializeEngineer();
 
         MapCanvas.SizeChanged += (_, _) =>
@@ -168,6 +180,8 @@ public partial class MainWindow : Window
             }
 
             _demoSnapshot = BuildDemoSnapshot();
+            if (_screenshotTab == "historial")
+                HistoryPanel.LoadDemoData();
             DemoBadge.Visibility = Visibility.Visible;
             Title = "T-ReS MS — captura con datos de ejemplo";
         }
@@ -225,6 +239,13 @@ public partial class MainWindow : Window
             _renderingSubscribed = true;
         }
 
+        _ = Task.Run(async () =>
+        {
+            await _historyClient.EnsureStartedAsync();
+            await _historyClient.ApplyRetentionAsync(
+                _settings.HistoryMaxSessions,
+                (long)_settings.HistoryMaxMegabytes * 1024 * 1024);
+        });
         try
         {
             await _coordinator.StartAsync();
@@ -267,6 +288,16 @@ public partial class MainWindow : Window
             // Shutdown continues even if a telemetry adapter fails to stop cleanly.
         }
 
+        try
+        {
+            await _historyRecorder.ShutdownAsync();
+        }
+        catch
+        {
+            // History shutdown never blocks closing the app.
+        }
+
+        _historyClient.Dispose();
         _voiceService?.Dispose();
         Closing -= OnClosing;
         Close();
@@ -285,6 +316,18 @@ public partial class MainWindow : Window
             : _sessionTracker.Observe(fresh, now);
         var active = view.Snapshot;
         _retentionState = view.State;
+        if (_demoSnapshot is null && fresh is not null &&
+            view.State == SessionRetentionState.Live)
+        {
+            string[] notes;
+            lock (_pendingEngineerNotes)
+            {
+                notes = _pendingEngineerNotes.ToArray();
+                _pendingEngineerNotes.Clear();
+            }
+
+            _historyRecorder.Observe(fresh, notes);
+        }
         CloseRaceButton.IsEnabled = active is not null;
         if (view.SessionChanged)
         {
@@ -388,6 +431,36 @@ public partial class MainWindow : Window
             ? $"{(int)age.TotalMinutes} min {age.Seconds:00} s"
             : $"{Math.Max(0, (int)age.TotalSeconds)} s";
 
+    private async void OnHistoryRetentionSaveClicked(object sender, RoutedEventArgs e)
+    {
+        if (!int.TryParse(HistoryMaxSessionsBox.Text, out var maxSessions) ||
+            !int.TryParse(HistoryMaxMegabytesBox.Text, out var maxMegabytes))
+        {
+            HistorySettingsLabel.Text = "Retención no guardada: escribe números enteros de sesiones y MB.";
+            return;
+        }
+
+        var error = TelemetryAppSettings.SaveHistoryPreferences(maxSessions, maxMegabytes);
+        HistorySettingsLabel.Text = error is null
+            ? $"Retención guardada: últimas {Math.Clamp(maxSessions, 1, 1000)} sesiones o " +
+              $"{Math.Clamp(maxMegabytes, 16, 102400)} MB. Las favoritas no se borran. " +
+              $"Base de datos: {HistoryClient.DatabasePath}"
+            : $"No se pudo guardar la retención: {error}";
+        if (error is null)
+            await _historyClient.ApplyRetentionAsync(
+                Math.Clamp(maxSessions, 1, 1000),
+                (long)Math.Clamp(maxMegabytes, 16, 102400) * 1024 * 1024);
+    }
+
+    internal void QueueEngineerNote(string note)
+    {
+        lock (_pendingEngineerNotes)
+        {
+            if (_pendingEngineerNotes.Count < 50)
+                _pendingEngineerNotes.Add(note);
+        }
+    }
+
     private void OnCloseRaceClicked(object sender, RoutedEventArgs e)
     {
         if (!_sessionTracker.HasData)
@@ -402,6 +475,7 @@ public partial class MainWindow : Window
         if (answer != MessageBoxResult.Yes)
             return;
 
+        _historyRecorder.CloseAndSuppress();
         _sessionTracker.Close();
         _retentionState = SessionRetentionState.Waiting;
         _lastSessionIdentityKey = string.Empty;
@@ -665,6 +739,9 @@ public partial class MainWindow : Window
         var mainVisible = tab is "timing" or "mapa" or "telemetria";
         MainPanelsGrid.Visibility = mainVisible ? Visibility.Visible : Visibility.Collapsed;
         StrategyPanel.Visibility = tab == "estrategia" ? Visibility.Visible : Visibility.Collapsed;
+        HistoryPanel.Visibility = tab == "historial" ? Visibility.Visible : Visibility.Collapsed;
+        if (tab == "historial" && refresh && _demoSnapshot is null)
+            _ = HistoryPanel.RefreshAsync();
         SessionPanel.Visibility = tab == "sesion" ? Visibility.Visible : Visibility.Collapsed;
         SettingsPanel.Visibility = tab == "ajustes" ? Visibility.Visible : Visibility.Collapsed;
 
@@ -688,7 +765,8 @@ public partial class MainWindow : Window
         foreach (var (button, name) in new[]
                  {
                      (TabTiming, "timing"), (TabMap, "mapa"), (TabTelemetry, "telemetria"),
-                     (TabStrategy, "estrategia"), (TabSession, "sesion"), (TabSettings, "ajustes")
+                     (TabStrategy, "estrategia"), (TabHistory, "historial"),
+                     (TabSession, "sesion"), (TabSettings, "ajustes")
                  })
         {
             var activeTab = name == tab;

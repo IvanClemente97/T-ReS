@@ -226,6 +226,22 @@ public sealed record SessionSnapshot(
 
     /// <summary>Flag/safety-car label when reported, e.g. "Bandera verde", "Safety car".</summary>
     public string? FlagLabel { get; init; }
+
+    /// <summary>Session events accumulated so far (F1 Event packet), chronological.</summary>
+    public IReadOnlyList<SessionEventRecord> Events { get; init; } = Array.Empty<SessionEventRecord>();
+
+    /// <summary>Official final classification when the game sent it (F1 PacketId 8); null before that.</summary>
+    public IReadOnlyList<FinalClassificationEntry>? FinalClassification { get; init; }
+
+    /// <summary>Player tyre sets when reported (F1 Tyre Sets, PacketId 12).</summary>
+    public IReadOnlyList<TyreSetSummary> PlayerTyreSets { get; init; } = Array.Empty<TyreSetSummary>();
+
+    /// <summary>Completed laps per participant id (Session History), for history recording.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<LapRecord>> LapHistoryByParticipant { get; init; } =
+        new Dictionary<string, IReadOnlyList<LapRecord>>();
+
+    /// <summary>UDP packet format in use (F1: 2023-2026), when known.</summary>
+    public int? PacketFormat { get; init; }
 }
 
 public enum AdapterConnectionState
