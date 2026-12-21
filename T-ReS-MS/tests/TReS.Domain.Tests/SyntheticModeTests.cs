@@ -89,9 +89,13 @@ public sealed class SyntheticModeTests
     {
         await using var adapter = new SyntheticTelemetryAdapter();
         adapter.StartScenario(new SyntheticOptions("LMU", SyntheticScenario.Disconnect,
-            Duration: TimeSpan.FromMilliseconds(300)));
+            Duration: TimeSpan.FromSeconds(10)));
         Assert.NotNull(await adapter.ReadLatestAsync(default));
-        await Task.Delay(220);
+        // Deterministic: restart with a start time already past 40% of the
+        // duration instead of sleeping (CI timers are not reliable).
+        adapter.StartScenario(new SyntheticOptions("LMU", SyntheticScenario.Disconnect,
+            Duration: TimeSpan.FromSeconds(10)),
+            DateTimeOffset.UtcNow - TimeSpan.FromSeconds(5));
         Assert.Null(await adapter.ReadLatestAsync(default));
         Assert.Equal(AdapterConnectionState.Disconnected, adapter.State);
         Assert.Contains("Desconexión", adapter.LastError);
