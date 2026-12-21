@@ -23,7 +23,73 @@ public sealed record F1PacketHeader(
 }
 
 public abstract record F1Packet(F1PacketHeader Header);
-public sealed record F1FastestLapEventPacket(F1PacketHeader Header, string EventCode, byte? VehicleIndex, float? LapTimeSeconds) : F1Packet(Header);
+
+/// <summary>
+/// One Event packet (PacketId 3, 45 B in every format 2023-2026): the
+/// four-letter code plus the union detail fields that apply to that code.
+/// Fields that do not apply to the code stay null; unknown codes are kept
+/// verbatim so history never loses an event the game sent.
+/// </summary>
+public sealed record F1EventPacket(F1PacketHeader Header, string EventCode) : F1Packet(Header)
+{
+    public byte? VehicleIndex { get; init; }
+    public byte? OtherVehicleIndex { get; init; }
+    public float? LapTimeSeconds { get; init; }
+    public byte? Reason { get; init; }
+    public byte? PenaltyType { get; init; }
+    public byte? InfringementType { get; init; }
+    public byte? PenaltyTimeSeconds { get; init; }
+    public byte? LapNumber { get; init; }
+    public byte? PlacesGained { get; init; }
+    public float? SpeedKmh { get; init; }
+    public byte? NumLights { get; init; }
+    public float? StopTimeSeconds { get; init; }
+    public byte? SafetyCarType { get; init; }
+    public byte? SafetyCarEventType { get; init; }
+}
+
+/// <summary>One FinalClassificationData entry. Stride 45 B in 2023, 46 B from 2024 (m_resultReason added).</summary>
+public sealed record F1FinalClassificationData(
+    byte Index,
+    byte Position,
+    byte NumLaps,
+    byte GridPosition,
+    byte Points,
+    byte NumPitStops,
+    byte ResultStatus,
+    byte? ResultReason,
+    uint BestLapTimeMilliseconds,
+    double TotalRaceTimeSeconds,
+    byte PenaltiesTimeSeconds,
+    byte NumPenalties,
+    byte NumTyreStints,
+    IReadOnlyList<byte> TyreStintsActual,
+    IReadOnlyList<byte> TyreStintsVisual,
+    IReadOnlyList<byte> TyreStintsEndLaps);
+
+public sealed record F1FinalClassificationPacket(
+    F1PacketHeader Header,
+    byte NumberOfCars,
+    IReadOnlyList<F1FinalClassificationData> Cars) : F1Packet(Header);
+
+/// <summary>One TyreSetData entry (10 B).</summary>
+public sealed record F1TyreSetData(
+    byte ActualCompound,
+    byte VisualCompound,
+    byte WearPercent,
+    byte Available,
+    byte RecommendedSession,
+    byte LifeSpanLaps,
+    byte UsableLifeLaps,
+    short LapDeltaMilliseconds,
+    byte Fitted);
+
+/// <summary>Tyre Sets packet (PacketId 12, 231 B): cycles through cars like Session History.</summary>
+public sealed record F1TyreSetsPacket(
+    F1PacketHeader Header,
+    byte CarIndex,
+    IReadOnlyList<F1TyreSetData> Sets,
+    byte FittedIndex) : F1Packet(Header);
 public sealed record F1SessionPacket(
     F1PacketHeader Header,
     byte Weather,
@@ -143,7 +209,13 @@ public sealed record F1SessionHistoryPacket(
     /// is excluded; entries past m_numLaps are stale slots and are excluded.
     /// </summary>
     public IReadOnlyList<F1LapHistoryEntry> CompletedLaps { get; init; } = Array.Empty<F1LapHistoryEntry>();
+
+    /// <summary>Tyre stints (end lap 255 = current stint), chronological.</summary>
+    public IReadOnlyList<F1TyreStintEntry> TyreStints { get; init; } = Array.Empty<F1TyreStintEntry>();
 }
+
+/// <summary>One TyreStintHistoryData entry (3 B) at the tail of Session History.</summary>
+public sealed record F1TyreStintEntry(byte EndLap, byte ActualCompound, byte VisualCompound);
 
 /// <summary>
 /// One CarTelemetryData entry. TyrePressuresPsi keeps the wire wheel order
@@ -285,6 +357,8 @@ public static class F1UdpPacketParser
                 1 => ReadSession(reader, header),
                 2 => ReadLapData(reader, header),
                 3 => ReadEvent(reader, header),
+                8 => ReadFinalClassification(reader, header),
+                12 => ReadTyreSets(reader, header),
                 4 => ReadParticipants(reader, header),
                 5 => ReadCarSetups(reader, header),
                 6 => ReadCarTelemetry(reader, header),
@@ -346,6 +420,14 @@ public static class F1UdpPacketParser
             // every format, so only the stride changes.
             10 => 29 + cars * (packetFormat == 2023 ? 42 : 46),
             11 => 1460,
+            // Event: header + 4 B code + 12 B union detail, every format.
+            3 => 45,
+            // Final Classification: numCars + entries of 45 B (2023) or
+            // 46 B (from 2024, m_resultReason). 2023: 1020 B,
+            // 2024/2025: 1042 B, 2026: 1134 B (24 cars).
+            8 => 30 + cars * (packetFormat == 2023 ? 45 : 46),
+            // Tyre Sets: carIdx + 20 sets of 10 B + fittedIdx.
+            12 => 231,
             _ => null
         };
     }
@@ -417,7 +499,7 @@ public static class F1UdpPacketParser
     {
         var carIndex = reader.ReadByte();
         var numLaps = reader.ReadByte(); // Num laps including current partial lap
-        _ = reader.ReadByte(); // Num tyre stints
+        var numTyreStints = reader.ReadByte(); // Num tyre stints
         var bestLapNumber = reader.ReadByte();
         _ = reader.ReadBytes(3); // Best sector lap numbers
         uint? bestLap = null;
@@ -446,10 +528,21 @@ public static class F1UdpPacketParser
             }
         }
 
+        var stints = new List<F1TyreStintEntry>();
+        for (var stint = 0; stint < 8; stint++)
+        {
+            var endLap = reader.ReadByte();
+            var actual = reader.ReadByte();
+            var visual = reader.ReadByte();
+            if (stint < numTyreStints)
+                stints.Add(new F1TyreStintEntry(endLap, actual, visual));
+        }
+
         return new F1SessionHistoryPacket(header, carIndex, bestLap)
         {
             NumLaps = numLaps,
-            CompletedLaps = completed
+            CompletedLaps = completed,
+            TyreStints = stints
         };
     }
 
@@ -610,19 +703,116 @@ public static class F1UdpPacketParser
             throw new EndOfStreamException("F1 packet is truncated.");
     }
 
-    private static F1FastestLapEventPacket ReadEvent(BinaryReader reader, F1PacketHeader header)
+    // Event (PacketId 3): 45 B in every format 2023-2026. The detail union
+    // is 12 B; only the fields of the received code are interpreted, the
+    // rest of the union is skipped so a truncated datagram is rejected.
+    private static F1EventPacket ReadEvent(BinaryReader reader, F1PacketHeader header)
     {
         var codeBytes = reader.ReadBytes(4);
         if (codeBytes.Length != 4)
             throw new EndOfStreamException("F1 event code is truncated.");
         var eventCode = Encoding.ASCII.GetString(codeBytes);
-        if (eventCode != "FTLP")
-            return new F1FastestLapEventPacket(header, eventCode, null, null);
-        var vehicleIndex = reader.ReadByte();
-        var lapTime = reader.ReadSingle();
-        if (!float.IsFinite(lapTime) || lapTime <= 0)
-            return new F1FastestLapEventPacket(header, eventCode, vehicleIndex, null);
-        return new F1FastestLapEventPacket(header, eventCode, vehicleIndex, lapTime);
+        var detail = reader.ReadBytes(12);
+        if (detail.Length != 12)
+            throw new EndOfStreamException("F1 event detail is truncated.");
+
+        float Single(int offset) => BitConverter.ToSingle(detail, offset);
+        F1EventPacket packet = new(header, eventCode);
+        return eventCode switch
+        {
+            "FTLP" => packet with
+            {
+                VehicleIndex = detail[0],
+                LapTimeSeconds = Single(1) is float lap && float.IsFinite(lap) && lap > 0 ? lap : null
+            },
+            "RTMT" => packet with { VehicleIndex = detail[0], Reason = detail[1] },
+            "DRSD" => packet with { Reason = detail[0] },
+            "TMPT" or "RCWN" or "DTSV" => packet with { VehicleIndex = detail[0] },
+            "PENA" => packet with
+            {
+                PenaltyType = detail[0],
+                InfringementType = detail[1],
+                VehicleIndex = detail[2],
+                OtherVehicleIndex = detail[3],
+                PenaltyTimeSeconds = detail[4],
+                LapNumber = detail[5],
+                PlacesGained = detail[6]
+            },
+            "SPTP" => packet with
+            {
+                VehicleIndex = detail[0],
+                SpeedKmh = Single(1) is float speed && float.IsFinite(speed) && speed > 0 ? speed : null
+            },
+            "STLG" => packet with { NumLights = detail[0] },
+            "SGSV" => packet with
+            {
+                VehicleIndex = detail[0],
+                StopTimeSeconds = Single(1) is float stop && float.IsFinite(stop) && stop >= 0 ? stop : null
+            },
+            "OVTK" or "COLL" => packet with { VehicleIndex = detail[0], OtherVehicleIndex = detail[1] },
+            "SCAR" => packet with { SafetyCarType = detail[0], SafetyCarEventType = detail[1] },
+            // SSTA, SEND, DRSE, CHQF, LGOT, RDFL, FLBK, BUTN and any future
+            // code: kept verbatim with no detail interpretation.
+            _ => packet
+        };
+    }
+
+    // Final Classification (PacketId 8): numCars + one entry per grid slot.
+    // Entry stride 45 B in 2023, 46 B from 2024 when m_resultReason was
+    // added after m_resultStatus. Sent on the results screen, repeatedly.
+    private static F1FinalClassificationPacket ReadFinalClassification(
+        BinaryReader reader, F1PacketHeader header)
+    {
+        var numberOfCars = reader.ReadByte();
+        if (numberOfCars > header.MaximumCars)
+            throw new InvalidDataException("Final classification car count exceeds the format grid size.");
+        var cars = new List<F1FinalClassificationData>(header.MaximumCars);
+        for (byte index = 0; index < header.MaximumCars; index++)
+        {
+            var position = reader.ReadByte();
+            var numLaps = reader.ReadByte();
+            var gridPosition = reader.ReadByte();
+            var points = reader.ReadByte();
+            var numPitStops = reader.ReadByte();
+            var resultStatus = reader.ReadByte();
+            byte? resultReason = header.PacketFormat == 2023 ? null : reader.ReadByte();
+            var bestLap = reader.ReadUInt32();
+            var totalRaceTime = reader.ReadDouble();
+            var penaltiesTime = reader.ReadByte();
+            var numPenalties = reader.ReadByte();
+            var numTyreStints = reader.ReadByte();
+            var stintsActual = reader.ReadBytes(8);
+            var stintsVisual = reader.ReadBytes(8);
+            var stintsEndLaps = reader.ReadBytes(8);
+            if (stintsActual.Length != 8 || stintsVisual.Length != 8 || stintsEndLaps.Length != 8)
+                throw new EndOfStreamException("F1 final classification is truncated.");
+            cars.Add(new F1FinalClassificationData(
+                index, position, numLaps, gridPosition, points, numPitStops,
+                resultStatus, resultReason, bestLap,
+                double.IsFinite(totalRaceTime) ? totalRaceTime : 0,
+                penaltiesTime, numPenalties, numTyreStints,
+                stintsActual, stintsVisual, stintsEndLaps));
+        }
+
+        return new F1FinalClassificationPacket(header, numberOfCars, cars);
+    }
+
+    // Tyre Sets (PacketId 12): 231 B in every format. Cycles through cars;
+    // 20 sets of 10 B plus the fitted-set index.
+    private static F1TyreSetsPacket ReadTyreSets(BinaryReader reader, F1PacketHeader header)
+    {
+        var carIndex = reader.ReadByte();
+        var sets = new List<F1TyreSetData>(20);
+        for (var index = 0; index < 20; index++)
+        {
+            sets.Add(new F1TyreSetData(
+                reader.ReadByte(), reader.ReadByte(), reader.ReadByte(),
+                reader.ReadByte(), reader.ReadByte(), reader.ReadByte(),
+                reader.ReadByte(), reader.ReadInt16(), reader.ReadByte()));
+        }
+
+        var fittedIndex = reader.ReadByte();
+        return new F1TyreSetsPacket(header, carIndex, sets, fittedIndex);
     }
 
     private static F1SessionPacket ReadSession(BinaryReader reader, F1PacketHeader header)
