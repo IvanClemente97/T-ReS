@@ -20,4 +20,34 @@
     <ProjectReference Include="../TReS.Adapters.AC1/TReS.Adapters.AC1.csproj" />
     <ProjectReference Include="../TReS.Adapters.EVO/TReS.Adapters.EVO.csproj" />
   </ItemGroup>
+  <!-- History sidecar script ships next to the exe under history/. -->
+  <ItemGroup>
+    <Content Include="../../history-sidecar/tres-history.mjs">
+      <Link>history/tres-history.mjs</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
+  <!-- Bundle a pinned portable Node.js runtime for the history sidecar so
+       Ivan never installs Node. Runs only on win-x64 publish (CI installer
+       build); plain builds/tests never download anything. The workflow
+       needs no change. Version rule: the software generated is 0.2.0. -->
+  <Target Name="BundleHistoryNodeRuntime" AfterTargets="Publish"
+          Condition="'$(RuntimeIdentifier)' == 'win-x64'">
+    <PropertyGroup>
+      <HistoryNodeVersion>24.22.1</HistoryNodeVersion>
+      <HistoryNodeZip>$(IntermediateOutputPath)node-v$(HistoryNodeVersion)-win-x64.zip</HistoryNodeZip>
+      <HistoryNodeDir>$(IntermediateOutputPath)node-v$(HistoryNodeVersion)-win-x64</HistoryNodeDir>
+    </PropertyGroup>
+    <DownloadFile SourceUrl="https://nodejs.org/dist/v$(HistoryNodeVersion)/node-v$(HistoryNodeVersion)-win-x64.zip"
+                  DestinationFolder="$(IntermediateOutputPath)"
+                  DestinationFileName="node-v$(HistoryNodeVersion)-win-x64.zip"
+                  Condition="!Exists('$(HistoryNodeZip)')"/>
+    <Unzip SourceFiles="$(HistoryNodeZip)" DestinationFolder="$(IntermediateOutputPath)"
+           Condition="!Exists('$(HistoryNodeDir)/node.exe')"/>
+    <Copy SourceFiles="$(HistoryNodeDir)/node.exe"
+          DestinationFolder="$(PublishDir)history"/>
+    <Copy SourceFiles="../../history-sidecar/tres-history.mjs"
+          DestinationFolder="$(PublishDir)history"/>
+  </Target>
 </Project>

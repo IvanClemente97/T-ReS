@@ -136,14 +136,27 @@ public sealed class F1Feeder : SyntheticFeeder
                     Send(CarTelemetryPacket());
                     Send(CarStatusPacket());
                     if (tick % 20 == 0)
+                    {
                         Send(CarSetupsPacket());
+                        Send(TyreSetsPacket());
+                    }
+
+                    if (tick % 100 == 0)
+                    {
+                        Send(EventPacket("SCAR", writer =>
+                        {
+                            writer.Write((byte)1); // full safety car
+                            writer.Write((byte)0); // deployed
+                        }));
+                        Send(FinalClassificationPacket());
+                    }
                     if (tick % 10 == 0)
                         Send(CarDamagePacket());
                     Send(SessionHistoryPacket(tick % 4));
                 }
                 else if (mode == FeederMode.Garbage && tick % 4 == 0)
                 {
-                    SendGarbage(tick / 4 % 15, elapsed);
+                    SendGarbage(tick / 4 % 18, elapsed);
                 }
             }
             catch (SocketException)
@@ -206,8 +219,17 @@ public sealed class F1Feeder : SyntheticFeeder
             case 13:
                 Send(CarSetupsPacket()[..100]); // truncated Car Setups
                 break;
-            default:
+            case 14:
                 Send(CarDamagePacket()[..100]); // truncated Car Damage
+                break;
+            case 15:
+                Send(EventPacket("PENA", writer => writer.Write(new byte[7]))[..40]); // truncated Event
+                break;
+            case 16:
+                Send(FinalClassificationPacket()[..100]); // truncated Final Classification
+                break;
+            default:
+                Send(TyreSetsPacket()[..100]); // truncated Tyre Sets
                 break;
         }
     }
@@ -523,6 +545,63 @@ public sealed class F1Feeder : SyntheticFeeder
         }
 
         writer.Write(33f); // next front wing value
+    });
+
+    // Event (PacketId 3): 45 B, code + 12 B detail union.
+    private byte[] EventPacket(string code, Action<BinaryWriter> detail) => Build(writer =>
+    {
+        WriteHeader(writer, 3, SessionUid);
+        writer.Write(Encoding.ASCII.GetBytes(code));
+        var start = writer.BaseStream.Position;
+        detail(writer);
+        writer.Write(new byte[12 - (writer.BaseStream.Position - start)]);
+    });
+
+    // Final Classification (PacketId 8): 45 B/car in 2023, 46 B from 2024.
+    private byte[] FinalClassificationPacket() => Build(writer =>
+    {
+        WriteHeader(writer, 8, SessionUid);
+        writer.Write((byte)4);
+        for (var i = 0; i < CarSlots; i++)
+        {
+            writer.Write((byte)(i + 1));
+            writer.Write((byte)10);
+            writer.Write((byte)(i + 1));
+            writer.Write((byte)(i == 0 ? 25 : 0));
+            writer.Write((byte)1);
+            writer.Write((byte)3);
+            if (_format != 2023)
+                writer.Write((byte)2);
+            writer.Write(60000u + (uint)(i * 500));
+            writer.Write(600.0 + i * 2.5);
+            writer.Write((byte)0);
+            writer.Write((byte)0);
+            writer.Write((byte)2);
+            writer.Write(new byte[] { 18, 19, 0, 0, 0, 0, 0, 0 });
+            writer.Write(new byte[] { 16, 17, 0, 0, 0, 0, 0, 0 });
+            writer.Write(new byte[] { 5, 10, 0, 0, 0, 0, 0, 0 });
+        }
+    });
+
+    // Tyre Sets (PacketId 12): 231 B, carIdx + 20 sets of 10 B + fittedIdx.
+    private byte[] TyreSetsPacket() => Build(writer =>
+    {
+        WriteHeader(writer, 12, SessionUid);
+        writer.Write((byte)0);
+        for (var i = 0; i < 20; i++)
+        {
+            writer.Write((byte)18);
+            writer.Write((byte)16);
+            writer.Write((byte)(i * 2));
+            writer.Write((byte)1);
+            writer.Write((byte)0);
+            writer.Write((byte)20);
+            writer.Write((byte)25);
+            writer.Write((short)0);
+            writer.Write((byte)(i == 0 ? 1 : 0));
+        }
+
+        writer.Write((byte)0);
     });
 
     // Car Damage (PacketId 10): 42 B/car in 2023, 46 B/car from 2024.

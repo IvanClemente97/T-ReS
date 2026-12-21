@@ -108,6 +108,7 @@ public partial class MainWindow
             Enum.TryParse<DriverSymptom>(tag, out var symptom))
         {
             _driverSymptom = symptom;
+            QueueEngineerNote($"Síntoma marcado por el piloto: {symptom}");
             UpdateSymptomButtons();
             _lastEngineerRefreshUtc = DateTimeOffset.MinValue;
             if (!_isClosing)
@@ -247,9 +248,16 @@ public partial class MainWindow
             .ToArray();
         if (recommendations.Length == 0)
             recommendations = allRecommendations.Take(1).ToArray();
+        var previousPrincipalKey = _currentPrincipalKey;
         _currentPrincipalKey = recommendations
             .FirstOrDefault(r => r.IsSetupChange && !r.IsAlternative)?.Key
             ?? recommendations.FirstOrDefault()?.Key;
+        if (_currentPrincipalKey is not null && _currentPrincipalKey != previousPrincipalKey &&
+            recommendations.FirstOrDefault() is { } principal)
+        {
+            QueueEngineerNote(
+                $"Recomendación del ingeniero: {principal.Title} — {principal.Detail}");
+        }
         SessionStatusLabel.Text =
             $"● Sesión: {snapshot.SessionDetail ?? FormatPhase(snapshot.Phase)}" +
             (snapshot.FlagLabel is not null ? $" · {snapshot.FlagLabel}" : string.Empty) +

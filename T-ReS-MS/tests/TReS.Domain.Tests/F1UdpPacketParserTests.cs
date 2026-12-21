@@ -107,10 +107,11 @@ public sealed class F1UdpPacketParserTests
             writer.Write(Encoding.ASCII.GetBytes("FTLP"));
             writer.Write((byte)0);
             writer.Write(89.5f);
+            writer.Write(new byte[7]); // rest of the 12 B event detail union
         });
 
         Assert.True(F1UdpPacketParser.TryParse(eventPacket, out var parsedEvent));
-        var fastest = Assert.IsType<F1FastestLapEventPacket>(parsedEvent);
+        var fastest = Assert.IsType<F1EventPacket>(parsedEvent);
         Assert.Equal((byte)0, fastest.VehicleIndex);
         Assert.Equal(89.5f, fastest.LapTimeSeconds);
 

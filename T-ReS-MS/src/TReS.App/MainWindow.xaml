@@ -319,6 +319,7 @@
                 <Button x:Name="TabMap" Content="MAPA" Tag="mapa" Style="{StaticResource TabButton}" Click="OnTabClicked"/>
                 <Button x:Name="TabTelemetry" Content="TELEMETRÍA" Tag="telemetria" Style="{StaticResource TabButton}" Click="OnTabClicked"/>
                 <Button x:Name="TabStrategy" Content="ESTRATEGIA" Tag="estrategia" Style="{StaticResource TabButton}" Click="OnTabClicked"/>
+                <Button x:Name="TabHistory" Content="HISTORIAL" Tag="historial" Style="{StaticResource TabButton}" Click="OnTabClicked"/>
                 <Button x:Name="TabSession" Content="SESIÓN" Tag="sesion" Style="{StaticResource TabButton}" Click="OnTabClicked"/>
                 <Button x:Name="TabSettings" Content="AJUSTES" Tag="ajustes" Style="{StaticResource TabButton}" Click="OnTabClicked"/>
                 </StackPanel>
@@ -914,6 +915,9 @@
                 </Border>
             </Grid>
 
+            <!-- ── HISTORIAL: sesiones guardadas (Node.js + SQLite local) ── -->
+            <local:HistoryControl x:Name="HistoryPanel" Visibility="Collapsed"/>
+
             <!-- ── SESIÓN: detalle + adaptadores + diagnóstico ── -->
             <Border x:Name="SessionPanel" Style="{StaticResource Panel}" Visibility="Collapsed">
                 <Grid>
@@ -983,7 +987,7 @@
                                     Click="OnEngineerVoiceTestClicked"/>
                         </WrapPanel>
                         <TextBlock Text="PRUEBAS SINTÉTICAS (SIN SIMULADOR)" Style="{StaticResource SectionHeader}" Margin="0,18,0,0"/>
-                        <TextBlock Text="Genera una sesión falsa dentro de la aplicación para probar torre, mapa, ingeniero y retenida sin abrir el juego. Se marca siempre como MODO SINTÉTICO, no se mezcla con una sesión real, no aprende trazados y no debe grabarse en el historial como sesión real. Escenarios de fallo: desconexión, datos corruptos y datos obsoletos."
+                        <TextBlock Text="Genera una sesión falsa dentro de la aplicación para probar torre, mapa, ingeniero y retenida sin abrir el juego. Se marca siempre como MODO SINTÉTICO, no se mezcla con una sesión real, no aprende trazados y no se graba en el historial como sesión real. Escenarios de fallo: desconexión, datos corruptos y datos obsoletos."
                                    Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,7,0,0" TextWrapping="Wrap"/>
                         <WrapPanel Margin="0,10,0,0">
                             <ComboBox x:Name="SyntheticScenarioCombo" Width="190" Margin="0,0,10,4" SelectedIndex="0">
@@ -1008,6 +1012,24 @@
                         </WrapPanel>
                         <TextBlock x:Name="SyntheticStatusLabel" Text="Modo sintético detenido."
                                    Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                        <TextBlock Text="HISTORIAL DE SESIONES" Style="{StaticResource SectionHeader}" Margin="0,18,0,0"/>
+                        <TextBlock x:Name="HistorySettingsLabel"
+                                   Text="Cada sesión se graba sola en local (Node.js + SQLite) para analizarla en la pestaña HISTORIAL. La base de datos vive junto a tu configuración y sobrevive a actualizaciones y desinstalación."
+                                   Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,7,0,0" TextWrapping="Wrap"/>
+                        <WrapPanel Margin="0,10,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="Guardar últimas" Foreground="{StaticResource MutedBrush}"
+                                       FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <TextBox x:Name="HistoryMaxSessionsBox" Width="56" Text="20"
+                                     VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <TextBlock Text="sesiones o" Foreground="{StaticResource MutedBrush}"
+                                       FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <TextBox x:Name="HistoryMaxMegabytesBox" Width="64" Text="2048"
+                                     VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <TextBlock Text="MB (las favoritas no se borran)" Foreground="{StaticResource MutedBrush}"
+                                       FontSize="11" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <Button Content="Guardar retención" Style="{StaticResource SmallButton}"
+                                    Click="OnHistoryRetentionSaveClicked"/>
+                        </WrapPanel>
                     </StackPanel>
                 </ScrollViewer>
             </Border>
