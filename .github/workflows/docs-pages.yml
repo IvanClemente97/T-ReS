@@ -2,7 +2,7 @@ name: T-ReS MS docs (DocFX + GitHub Pages)
 
 on:
   push:
-    branches: [main]
+    branches: [main, "feature/t-res-ms-0.2.1-fase0"]
     paths:
       - "T-ReS-MS/docs/**"
       - "T-ReS-MS/docs-site/**"
