@@ -16,8 +16,13 @@ namespace TReS.App;
 /// <summary>
 /// Engineer mode UI: when INGENIERO is on, the TIMING tab is replaced by
 /// the engineer layout for the current session (qualifying tower with
-/// sectors, race gaps/strategy, practice stints/setup), automatically and
-/// without changing tab. Text refreshes at most at 4 Hz; the 60 Hz map in
+/// sectors, race gaps/strategy, practice stints), automatically and
+/// without changing tab. Setup lives in its own SETUP tab (setup sheet,
+/// recommendations, alternatives, symptoms, last change, saved-setup
+/// library, actual→recommended, sectors, tyres, voice); TIMING only
+/// shows race/lap notices plus a short pointer to SETUP. The SETUP tab
+/// works with the engineer off: the sheet is real telemetry, only the
+/// recommendations need INGENIERO on. Text refreshes at most at 4 Hz; the 60 Hz map in
 /// the normal view is untouched. Recommendations are advisory only: Ivan
 /// applies adjustments in the garage. Voice is local Windows TTS, off by
 /// default, event-driven with anti-spam cooldowns.
@@ -180,13 +185,18 @@ public partial class MainWindow
             EngineerVoiceStatusLabel.Text;
     }
 
-    /// <summary>Engineer replaces TIMING only; other tabs keep their views.</summary>
+    /// <summary>
+    /// Engineer replaces TIMING only; other tabs keep their views. SETUP
+    /// is owned by SetTab and is never hidden here: it must stay visible
+    /// with the engineer on or off.
+    /// </summary>
     private void UpdateEngineerVisibility()
     {
         var showEngineer = _engineerEnabled && _currentTab == "timing";
         EngineerPanel.Visibility = showEngineer ? Visibility.Visible : Visibility.Collapsed;
         if (_currentTab == "timing")
             MainPanelsGrid.Visibility = showEngineer ? Visibility.Collapsed : Visibility.Visible;
+        SetupPanel.Visibility = _currentTab == "setup" ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void UpdateEngineer(SessionSnapshot? snapshot, bool retained, DateTimeOffset now)
@@ -196,7 +206,15 @@ public partial class MainWindow
         // enables it. Retained data is frozen and must not be re-recorded.
         if (snapshot is not null && !retained)
             _traceRecorder.Observe(snapshot, now);
-        if (!_engineerEnabled)
+        // Setup library: save/comment per game+circuit even on other tabs.
+        if (snapshot is not null)
+            ObserveSetupLibrary(
+                snapshot,
+                snapshot.Cars.FirstOrDefault(car => car.IsPlayer),
+                retained);
+        // The SETUP tab must work with the engineer off (setup sheet,
+        // sectors, tyres); recommendations still need INGENIERO on.
+        if (!_engineerEnabled && _currentTab != "setup")
             return;
         if (now - _lastEngineerRefreshUtc < EngineerRefreshInterval && snapshot is not null)
             return;
@@ -211,8 +229,41 @@ public partial class MainWindow
                 "En cuanto haya sesión, el diseño se pondrá solo según sea práctica, clasificación o carrera.";
             EngineerProfileLabel.Text =
                 "Perfil del circuito: aprendiendo… da una vuelta completa y el ingeniero conocerá el circuito.";
-            EngineerAdviceLabel.Text = "Sin recomendación: faltan vueltas de referencia.";
+            EngineerAdviceLabel.Text = _engineerEnabled
+                ? "Sin recomendación: faltan vueltas de referencia."
+                : "Ingeniero desactivado: activa INGENIERO en la barra superior para ver recomendaciones. La hoja de setup funciona sin él.";
+            EngineerTimingAdviceLabel.Text = "Sin avisos de carrera por ahora.";
+            SetupDiffLabel.Text = "Sin recomendación de ajuste por ahora.";
+            SetupSectorLabel.Text = "S1 — · S2 — · S3 —\nVuelta teórica —";
+            SetupTyresLabel.Text = "Sin datos de neumático todavía.";
             UpdateSetupSheet(null, null, null);
+            return;
+        }
+
+        if (!_engineerEnabled)
+        {
+            // SETUP with the engineer off: real sheet/sectors/tyres and
+            // last-change tracking, no advisor and no voice.
+            var offSignals = _traceRecorder.Signals();
+            _setupChanges.Observe(snapshot, now, offSignals);
+            var offPlayer = snapshot.Cars.FirstOrDefault(car => car.IsPlayer);
+            EngineerSetupPlayerLabel.Text = offPlayer is null
+                ? string.Empty
+                : $"● {DriverCode(offPlayer.Driver.DisplayName)} · Nº{offPlayer.RaceNumber?.ToString(CultureInfo.InvariantCulture) ?? "—"}";
+            UpdateSetupSheet(snapshot.PlayerSetup, offPlayer, null);
+            EngineerProfileLabel.Text =
+                "Perfil del circuito: activa INGENIERO en la barra superior para que el ingeniero lo infiera de tu trazada.";
+            EngineerAdviceLabel.Text =
+                "Ingeniero desactivado: activa INGENIERO en la barra superior para ver la recomendación principal, las alternativas y los síntomas. La hoja de setup de la izquierda es telemetría real y funciona sin él.";
+            SetupDiffLabel.Text = "— (activa INGENIERO para ver actual → recomendado)";
+            UpdateSetupSideLabels(offPlayer, null);
+            EngineerLastChangeLabel.Text = _setupChanges.LastChanges.Count == 0
+                ? "Último cambio: — (aún no se ha detectado ningún cambio de setup en esta sesión)"
+                : $"Último cambio: {string.Join(", ", _setupChanges.LastChanges)}";
+            var offHistory = EngineerAdvisor.HistoryVerdicts(snapshot, _setupChanges, offSignals);
+            EngineerChangeHistoryLabel.Text = offHistory.Count == 0
+                ? string.Empty
+                : "Historial de cambios:\n" + string.Join("\n", offHistory.Select(v => $"· {v}"));
             return;
         }
 
@@ -301,7 +352,36 @@ public partial class MainWindow
             return $"{prefix}{recommendation.Title} (confianza {recommendation.Confidence}): {recommendation.Detail}";
         }));
 
+        // TIMING engineer box: race/lap notices only, never setup detail
+        // or symptom buttons. A pending setup recommendation is just a
+        // short pointer to the SETUP tab.
+        var raceNotices = recommendations
+            .Where(recommendation => !recommendation.IsSetupChange)
+            .Select(recommendation => $"{recommendation.Title}: {recommendation.Detail}")
+            .ToList();
+        if (recommendations.Any(recommendation => recommendation.IsSetupChange))
+            raceNotices.Add("⚙ Nueva recomendación de ajuste en SETUP.");
+        EngineerTimingAdviceLabel.Text = raceNotices.Count == 0
+            ? "Sin avisos de carrera por ahora."
+            : string.Join("\n\n", raceNotices);
+
+        // SETUP right column: actual → recomendado (principal first,
+        // then alternatives), sectors/theoretical and tyres.
+        var setupRecommendations = recommendations
+            .Where(recommendation => recommendation.IsSetupChange)
+            .ToArray();
+        var alternativeDiffNumber = 0;
+        SetupDiffLabel.Text = setupRecommendations.Length == 0
+            ? "Sin cambios recomendados: se mantiene el setup actual."
+            : string.Join("\n", setupRecommendations.Select(recommendation =>
+                $"{(recommendation.IsAlternative ? $"Alt. {++alternativeDiffNumber}: " : "▶ ")}{recommendation.Title}  (confianza {recommendation.Confidence})"));
+        UpdateSetupSideLabels(player, report);
+
         // Voice: event logic decides, retained data stays silent.
+        // On TIMING a setup recommendation is announced briefly (the
+        // detail lives in SETUP); on SETUP the full VoiceText is spoken.
+        // The anti-spam key stays the recommendation key either way, so
+        // switching tabs never re-announces the same recommendation.
         var first = recommendations.FirstOrDefault();
         var behind = player?.OverallPosition is int playerPosition
             ? snapshot.Cars
@@ -319,11 +399,80 @@ public partial class MainWindow
             player?.CompletedLaps,
             player?.BestLap,
             first?.Key,
-            first?.VoiceText,
+            first is { IsSetupChange: true } && _currentTab == "timing"
+                ? "Nueva recomendación de ajuste en la pestaña setup."
+                : first?.VoiceText,
             player?.IntervalGap?.Value,
             behind?.IntervalGap?.Value), now);
         if (phrase is not null)
             SpeakEngineer(phrase);
+    }
+
+
+    /// <summary>
+    /// SETUP right column below actual→recomendado: your best sectors
+    /// with rank and the theoretical lap, plus tyre compound/age,
+    /// surface/inner temperatures, wear and live pressures. Every value
+    /// is real telemetry or "—": nothing is invented when the source
+    /// does not report it. Works with the engineer off (report null:
+    /// sectors come straight from the player car).
+    /// </summary>
+    private void UpdateSetupSideLabels(
+        CarTelemetry? player, EngineerSectorReport? report)
+    {
+        var sectorLines = new List<string>();
+        for (var index = 0; index < 3; index++)
+        {
+            var best = report is not null
+                ? report.Sectors[index].PlayerBest
+                : index switch
+                {
+                    0 => player?.BestSector1Time,
+                    1 => player?.BestSector2Time,
+                    _ => player?.BestSector3Time
+                };
+            var rank = report?.Sectors[index].PlayerRank;
+            var weak = report?.Sectors[index].IsWeakest == true;
+            sectorLines.Add(
+                $"S{index + 1}  {FormatSector(best)}" +
+                (rank is int sectorRank ? $"  · P{sectorRank}" : string.Empty) +
+                (weak ? "  ⚠ sector débil" : string.Empty));
+        }
+
+        var theoretical = report?.TheoreticalBestLap ??
+            (player?.BestSector1Time is { } s1 && player.BestSector2Time is { } s2 &&
+             player.BestSector3Time is { } s3
+                ? s1 + s2 + s3
+                : (TimeSpan?)null);
+        sectorLines.Add(
+            $"Vuelta teórica  {FormatLapTime(theoretical)}" +
+            (player?.BestLap is not null
+                ? $"  · tu mejor {FormatLapTime(player.BestLap)}"
+                : string.Empty));
+        SetupSectorLabel.Text = string.Join("\n", sectorLines);
+
+        if (player is null)
+        {
+            SetupTyresLabel.Text = "La fuente no identifica tu coche.";
+            return;
+        }
+
+        string Wheels(IReadOnlyList<double>? values, string format, string unit) =>
+            values is { Count: 4 }
+                ? string.Join(" · ", new[] { "FL", "FR", "RL", "RR" }
+                    .Select((wheel, i) =>
+                        $"{wheel} {values[i].ToString(format, CultureInfo.InvariantCulture)}{unit}"))
+                : "—";
+        var tyreLines = new List<string>
+        {
+            $"{player.TyreCompound ?? "—"}" +
+            (player.TyreAgeLaps is int age ? $" · {TyreAgeText(age)}" : string.Empty),
+            $"Superficie: {Wheels(player.TyreSurfaceTempsC, "0", "°C")}",
+            $"Interior:   {Wheels(player.TyreInnerTempsC, "0", "°C")}",
+            $"Desgaste:   {Wheels(player.TyreWearPercent, "0", "%")}",
+            $"Presiones:  {Wheels(player.TyrePressuresBar, "0.00", " bar")}"
+        };
+        SetupTyresLabel.Text = string.Join("\n", tyreLines);
     }
 
     private void UpdateEngineerCenter(
@@ -412,7 +561,9 @@ public partial class MainWindow
             // positive deltas; for negative ones it is moved to the left
             // half and right-aligned against the zero line.
             var bar = bars[index];
-            var halfWidth = Math.Max(60, (EngineerPanel.ActualWidth / 3) - 90);
+            // Two-column TIMING (tower | centre): the delta half-column
+            // is roughly a fifth of the panel; keep bars inside it.
+            var halfWidth = Math.Max(60, (EngineerPanel.ActualWidth * 0.20) - 60);
             bar.Width = delta is double deltaValue
                 ? Math.Clamp(Math.Abs(deltaValue) / maxDelta, 0, 1) * halfWidth
                 : 0;

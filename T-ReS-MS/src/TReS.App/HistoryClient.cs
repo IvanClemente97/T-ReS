@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using TReS.Domain;
 
 namespace TReS.App;
 
@@ -30,6 +31,29 @@ public sealed record HistorySessionSummary(
     int? PlayerNumber,
     int? TotalLaps,
     long SizeBytes);
+
+/// <summary>
+/// One setup in the setup library, kept per simulator + track + layout +
+/// phase. <see cref="IsRecommended"/> is computed by the sidecar at read
+/// time (the group's favorite, else its fastest valid lap); it is never
+/// stored, so saving a slower setup cannot overwrite the recommendation.
+/// </summary>
+public sealed record SavedSetup(
+    string Id,
+    string SimulatorId,
+    string TrackId,
+    string? Layout,
+    string Phase,
+    string? CarLabel,
+    DateTimeOffset SavedAt,
+    CarSetup Setup,
+    double? BestLapSeconds,
+    double? Sector1Seconds,
+    double? Sector2Seconds,
+    double? Sector3Seconds,
+    string? Conditions,
+    bool IsFavorite,
+    bool IsRecommended);
 
 /// <summary>
 /// Client for the local Node.js history sidecar (tres-history.mjs +
@@ -212,6 +236,172 @@ public sealed class HistoryClient : IDisposable
         using var result = await SendAsync(HttpMethod.Post, "/delete",
             JsonSerializer.Serialize(new { id }), cancellationToken).ConfigureAwait(false);
         return result is not null;
+    }
+
+    /// <summary>
+    /// Saves a setup in its simulator + track + layout + phase group.
+    /// Re-saving the same setup values dedupes server-side and only improves
+    /// the stored best lap; the row then carries this save's id.
+    /// </summary>
+    public async Task<bool> SaveSetupAsync(SavedSetup setup,
+        CancellationToken cancellationToken = default)
+    {
+        using var result = await SendAsync(HttpMethod.Post, "/setups",
+            JsonSerializer.Serialize(new
+            {
+                id = setup.Id,
+                simulatorId = setup.SimulatorId,
+                trackId = setup.TrackId,
+                layout = setup.Layout,
+                phase = setup.Phase,
+                carLabel = setup.CarLabel,
+                savedAt = setup.SavedAt.ToString("o"),
+                setup = SerializeCarSetup(setup.Setup),
+                bestLapSeconds = ValidSeconds(setup.BestLapSeconds),
+                sector1Seconds = ValidSeconds(setup.Sector1Seconds),
+                sector2Seconds = ValidSeconds(setup.Sector2Seconds),
+                sector3Seconds = ValidSeconds(setup.Sector3Seconds),
+                conditions = setup.Conditions,
+                isFavorite = setup.IsFavorite
+            }), cancellationToken).ConfigureAwait(false);
+        return result is not null;
+    }
+
+    /// <summary>
+    /// The recommended setup for the group: its favorite if there is one,
+    /// else the fastest valid lap. Null when the group is empty or history
+    /// is unavailable. A returned setup with no favorite and no valid lap is
+    /// the most recent save, flagged <see cref="SavedSetup.IsRecommended"/>
+    /// false.
+    /// </summary>
+    public async Task<SavedSetup?> GetBestSetupAsync(string simulatorId, string trackId,
+        string? layout, string phase, CancellationToken cancellationToken = default)
+    {
+        var path = $"/setups/best?simulatorId={Uri.EscapeDataString(simulatorId)}" +
+            $"&trackId={Uri.EscapeDataString(trackId)}" +
+            (layout is null ? string.Empty : $"&layout={Uri.EscapeDataString(layout)}") +
+            $"&phase={Uri.EscapeDataString(phase)}";
+        using var result = await SendAsync(HttpMethod.Get, path, null, cancellationToken)
+            .ConfigureAwait(false);
+        if (result is null ||
+            !result.RootElement.TryGetProperty("setup", out var item) ||
+            item.ValueKind != JsonValueKind.Object)
+            return null;
+        return ParseSavedSetup(item);
+    }
+
+    /// <summary>Marks/unmarks a setup as its group's favorite (at most one per group).</summary>
+    public async Task<bool> SetSetupFavoriteAsync(string id, bool favorite,
+        CancellationToken cancellationToken = default)
+    {
+        using var result = await SendAsync(HttpMethod.Post, "/setups/favorite",
+            JsonSerializer.Serialize(new { id, favorite }), cancellationToken).ConfigureAwait(false);
+        return result is not null;
+    }
+
+    public async Task<bool> DeleteSetupAsync(string id,
+        CancellationToken cancellationToken = default)
+    {
+        using var result = await SendAsync(HttpMethod.Post, "/setups/delete",
+            JsonSerializer.Serialize(new { id }), cancellationToken).ConfigureAwait(false);
+        return result is not null;
+    }
+
+    // A lap/sector time is only comparable when positive and finite; anything
+    // else travels as null ("no time"), never as a filler that could win.
+    private static double? ValidSeconds(double? seconds) =>
+        seconds is { } value && double.IsFinite(value) && value > 0 ? value : null;
+
+    // Explicit field-by-field shape: the sidecar stores this JSON verbatim
+    // and hashes it for dedupe, so the wire format must not drift with
+    // serializer defaults.
+    internal static object SerializeCarSetup(CarSetup setup) => new
+    {
+        frontWing = setup.FrontWing,
+        rearWing = setup.RearWing,
+        differentialOnThrottlePercent = setup.DifferentialOnThrottlePercent,
+        differentialOffThrottlePercent = setup.DifferentialOffThrottlePercent,
+        frontCamberDegrees = setup.FrontCamberDegrees,
+        rearCamberDegrees = setup.RearCamberDegrees,
+        frontToeDegrees = setup.FrontToeDegrees,
+        rearToeDegrees = setup.RearToeDegrees,
+        frontSuspension = setup.FrontSuspension,
+        rearSuspension = setup.RearSuspension,
+        frontAntiRollBar = setup.FrontAntiRollBar,
+        rearAntiRollBar = setup.RearAntiRollBar,
+        frontRideHeight = setup.FrontRideHeight,
+        rearRideHeight = setup.RearRideHeight,
+        brakePressurePercent = setup.BrakePressurePercent,
+        brakeBiasPercent = setup.BrakeBiasPercent,
+        engineBrakingPercent = setup.EngineBrakingPercent,
+        tyrePressuresPsi = setup.TyrePressuresPsi,
+        ballast = setup.Ballast,
+        fuelLoadKg = setup.FuelLoadKg,
+        nextFrontWing = setup.NextFrontWing
+    };
+
+    internal static SavedSetup ParseSavedSetup(JsonElement item) => new(
+        NullableString(item, "id") ?? string.Empty,
+        NullableString(item, "simulatorId") ?? string.Empty,
+        NullableString(item, "trackId") ?? string.Empty,
+        NullableString(item, "layout"),
+        NullableString(item, "phase") ?? string.Empty,
+        NullableString(item, "carLabel"),
+        DateTimeOffset.TryParse(NullableString(item, "savedAt"), out var savedAt)
+            ? savedAt : DateTimeOffset.MinValue,
+        ParseCarSetup(item.GetProperty("setup")),
+        NullableDouble(item, "bestLapSeconds"),
+        NullableDouble(item, "sector1Seconds"),
+        NullableDouble(item, "sector2Seconds"),
+        NullableDouble(item, "sector3Seconds"),
+        NullableString(item, "conditions"),
+        Bool(item, "isFavorite"),
+        Bool(item, "isRecommended"));
+
+    internal static CarSetup ParseCarSetup(JsonElement setup) => new(
+        Int(setup, "frontWing"),
+        Int(setup, "rearWing"),
+        Int(setup, "differentialOnThrottlePercent"),
+        Int(setup, "differentialOffThrottlePercent"),
+        Double(setup, "frontCamberDegrees"),
+        Double(setup, "rearCamberDegrees"),
+        Double(setup, "frontToeDegrees"),
+        Double(setup, "rearToeDegrees"),
+        Int(setup, "frontSuspension"),
+        Int(setup, "rearSuspension"),
+        Int(setup, "frontAntiRollBar"),
+        Int(setup, "rearAntiRollBar"),
+        Int(setup, "frontRideHeight"),
+        Int(setup, "rearRideHeight"),
+        Int(setup, "brakePressurePercent"),
+        Int(setup, "brakeBiasPercent"),
+        NullableInt(setup, "engineBrakingPercent"),
+        TyrePressures(setup),
+        Int(setup, "ballast"),
+        Double(setup, "fuelLoadKg"))
+    {
+        NextFrontWing = NullableDouble(setup, "nextFrontWing")
+    };
+
+    private static bool Bool(JsonElement item, string name) =>
+        item.TryGetProperty(name, out var value) &&
+        value.ValueKind is JsonValueKind.True;
+
+    private static int Int(JsonElement item, string name) =>
+        NullableInt(item, name) ?? 0;
+
+    private static double Double(JsonElement item, string name) =>
+        NullableDouble(item, name) ?? 0;
+
+    private static IReadOnlyList<double> TyrePressures(JsonElement setup)
+    {
+        if (!setup.TryGetProperty("tyrePressuresPsi", out var pressures) ||
+            pressures.ValueKind != JsonValueKind.Array)
+            return Array.Empty<double>();
+        var values = new List<double>();
+        foreach (var pressure in pressures.EnumerateArray())
+            values.Add(pressure.ValueKind == JsonValueKind.Number ? pressure.GetDouble() : 0);
+        return values;
     }
 
     public async Task ApplyRetentionAsync(int maxSessions, long maxBytes,

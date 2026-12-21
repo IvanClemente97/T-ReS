@@ -9,6 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
 
 const args = process.argv.slice(2);
 const argOf = (name) => {
@@ -93,8 +94,29 @@ db.exec(`
     session_id TEXT NOT NULL, key TEXT NOT NULL, value TEXT,
     PRIMARY KEY (session_id, key)
   );
+  CREATE TABLE IF NOT EXISTS setups (
+    id TEXT PRIMARY KEY,
+    simulator_id TEXT NOT NULL,
+    track_id TEXT NOT NULL,
+    layout TEXT,
+    phase TEXT NOT NULL,
+    car_label TEXT,
+    saved_at TEXT NOT NULL,
+    setup_json TEXT NOT NULL,
+    setup_hash TEXT NOT NULL,
+    best_lap_seconds REAL,
+    sector1_seconds REAL,
+    sector2_seconds REAL,
+    sector3_seconds REAL,
+    conditions TEXT,
+    is_favorite INTEGER NOT NULL DEFAULT 0
+  );
   CREATE INDEX IF NOT EXISTS idx_sessions_started ON sessions(started_at DESC);
   CREATE INDEX IF NOT EXISTS idx_sessions_track ON sessions(simulator, track, session_type);
+  CREATE INDEX IF NOT EXISTS idx_setups_group
+    ON setups(simulator_id, track_id, layout, phase);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_setups_dedupe
+    ON setups(simulator_id, track_id, COALESCE(layout, ''), phase, setup_hash);
 `);
 const versionRow = db.prepare('SELECT version FROM schema_version').get();
 if (!versionRow) db.prepare('INSERT INTO schema_version (version) VALUES (1)').run();
@@ -336,6 +358,209 @@ function deleteSession(id) {
   db.prepare('DELETE FROM sessions WHERE id = ?').run(id);
 }
 
+// ---- Setup library -------------------------------------------------------
+// One history per simulator + track + layout + phase. The recommended setup
+// is computed at read time, never stored: the favorite of the group if there
+// is one, otherwise the fastest valid comparable lap. Saving a slower setup
+// therefore never overwrites the recommendation. Re-saving the same setup
+// values in the same group dedupes into the existing row and only improves
+// its best lap (sectors follow the lap they belong to).
+
+const cleanText = (value) => {
+  const text = typeof value === 'string' ? value.trim() : '';
+  return text === '' ? null : text;
+};
+
+// A lap/sector time is only comparable when it is a positive finite number;
+// anything else (null, 0, negative, NaN) is stored as "no time", never as a
+// filler value that could win the recommendation.
+const validSeconds = (value) =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+
+// Stable stringify (sorted keys, -0 normalized) so the same setup values hash
+// identically regardless of JSON key order from the client.
+function canonicalJson(value) {
+  if (value === null || typeof value !== 'object')
+    return JSON.stringify(typeof value === 'number' && value === 0 ? 0 : value);
+  if (Array.isArray(value))
+    return `[${value.map(canonicalJson).join(',')}]`;
+  const keys = Object.keys(value).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(value[k])}`).join(',')}}`;
+}
+
+const setupHash = (setup) =>
+  createHash('sha256').update(canonicalJson(setup), 'utf8').digest('hex');
+
+function setupRowToJson(row, isRecommended) {
+  return {
+    id: row.id,
+    simulatorId: row.simulator_id,
+    trackId: row.track_id,
+    layout: row.layout,
+    phase: row.phase,
+    carLabel: row.car_label,
+    savedAt: row.saved_at,
+    setup: JSON.parse(row.setup_json),
+    bestLapSeconds: row.best_lap_seconds,
+    sector1Seconds: row.sector1_seconds,
+    sector2Seconds: row.sector2_seconds,
+    sector3Seconds: row.sector3_seconds,
+    conditions: row.conditions,
+    isFavorite: !!row.is_favorite,
+    isRecommended: !!isRecommended
+  };
+}
+
+const SETUP_COLUMNS = `id, simulator_id, track_id, layout, phase, car_label,
+  saved_at, setup_json, setup_hash, best_lap_seconds, sector1_seconds,
+  sector2_seconds, sector3_seconds, conditions, is_favorite`;
+
+// Group match is exact: a null layout only matches null-layout rows, never a
+// named layout of the same track (and vice versa).
+function findSetupByHash(simulatorId, trackId, layout, phase, hash) {
+  return db.prepare(`SELECT ${SETUP_COLUMNS} FROM setups
+    WHERE simulator_id = ? AND track_id = ? AND layout IS ? AND phase = ?
+      AND setup_hash = ?`).get(simulatorId, trackId, layout, phase, hash);
+}
+
+// At most one favorite per group: marking one clears the others, so the
+// favorite the driver chose is unambiguously the recommendation.
+function clearGroupFavorites(simulatorId, trackId, layout, phase, exceptId) {
+  db.prepare(`UPDATE setups SET is_favorite = 0
+    WHERE simulator_id = ? AND track_id = ? AND layout IS ? AND phase = ?
+      AND id != ?`).run(simulatorId, trackId, layout, phase, exceptId);
+}
+
+function bestSetup(simulatorId, trackId, layout, phase) {
+  const row = db.prepare(`SELECT ${SETUP_COLUMNS} FROM setups
+    WHERE simulator_id = ? AND track_id = ? AND layout IS ? AND phase = ?
+    ORDER BY is_favorite DESC,
+      CASE WHEN best_lap_seconds IS NOT NULL AND best_lap_seconds > 0 THEN 0 ELSE 1 END,
+      best_lap_seconds ASC, saved_at DESC
+    LIMIT 1`).get(simulatorId, trackId, layout, phase);
+  if (!row) return null;
+  // Favorite, or fastest valid lap, is recommended. With neither, the most
+  // recent save is still returned as a fallback but flagged not recommended:
+  // there is no comparable lap to call it the best.
+  const isRecommended = !!row.is_favorite || validSeconds(row.best_lap_seconds) !== null;
+  return setupRowToJson(row, isRecommended);
+}
+
+function saveSetup(body) {
+  const simulatorId = cleanText(body.simulatorId);
+  const trackId = cleanText(body.trackId);
+  const phase = cleanText(body.phase);
+  if (!simulatorId || !trackId || !phase)
+    throw Object.assign(new Error('simulatorId, trackId and phase required'), { status: 400 });
+  if (!body.setup || typeof body.setup !== 'object' || Array.isArray(body.setup))
+    throw Object.assign(new Error('setup object required'), { status: 400 });
+
+  const incoming = {
+    id: cleanText(body.id) || randomUUID(),
+    simulatorId, trackId, phase,
+    layout: cleanText(body.layout),
+    carLabel: cleanText(body.carLabel),
+    savedAt: cleanText(body.savedAt) || nowIso(),
+    setupJson: canonicalJson(body.setup),
+    hash: setupHash(body.setup),
+    bestLapSeconds: validSeconds(body.bestLapSeconds),
+    sector1Seconds: validSeconds(body.sector1Seconds),
+    sector2Seconds: validSeconds(body.sector2Seconds),
+    sector3Seconds: validSeconds(body.sector3Seconds),
+    conditions: cleanText(body.conditions),
+    isFavorite: body.isFavorite ? 1 : 0
+  };
+
+  db.exec('BEGIN');
+  try {
+    const byHash = findSetupByHash(simulatorId, trackId, incoming.layout, phase, incoming.hash);
+    const byId = db.prepare(`SELECT ${SETUP_COLUMNS} FROM setups WHERE id = ?`).get(incoming.id);
+    let deduped = false;
+
+    if (byHash) {
+      // Same setup values already in this group: merge into that row. The
+      // best lap only ever improves; sectors/conditions follow the lap that
+      // set the best. The row takes the incoming id so the caller can
+      // favorite/delete by the id it just saved with.
+      deduped = true;
+      const improves = incoming.bestLapSeconds !== null &&
+        (byHash.best_lap_seconds === null || incoming.bestLapSeconds < byHash.best_lap_seconds);
+      const keepLap = improves || byHash.best_lap_seconds === null;
+      if (byId && byId.id !== byHash.id)
+        db.prepare('DELETE FROM setups WHERE id = ?').run(byId.id);
+      db.prepare(`UPDATE setups SET
+          id = ?, car_label = COALESCE(?, car_label),
+          saved_at = MAX(saved_at, ?), setup_json = ?,
+          best_lap_seconds = ?, sector1_seconds = ?, sector2_seconds = ?,
+          sector3_seconds = ?, conditions = ?,
+          is_favorite = MAX(is_favorite, ?)
+        WHERE id = ?`).run(
+        incoming.id, incoming.carLabel, incoming.savedAt, incoming.setupJson,
+        keepLap ? incoming.bestLapSeconds : byHash.best_lap_seconds,
+        keepLap ? incoming.sector1Seconds : byHash.sector1_seconds,
+        keepLap ? incoming.sector2Seconds : byHash.sector2_seconds,
+        keepLap ? incoming.sector3Seconds : byHash.sector3_seconds,
+        keepLap ? (incoming.conditions ?? byHash.conditions) : byHash.conditions,
+        incoming.isFavorite, byHash.id);
+    } else if (byId) {
+      // Same id, changed values/group: update the row in place.
+      db.prepare(`UPDATE setups SET
+          simulator_id = ?, track_id = ?, layout = ?, phase = ?, car_label = ?,
+          saved_at = ?, setup_json = ?, setup_hash = ?, best_lap_seconds = ?,
+          sector1_seconds = ?, sector2_seconds = ?, sector3_seconds = ?,
+          conditions = ?, is_favorite = MAX(is_favorite, ?)
+        WHERE id = ?`).run(
+        simulatorId, trackId, incoming.layout, phase, incoming.carLabel,
+        incoming.savedAt, incoming.setupJson, incoming.hash, incoming.bestLapSeconds,
+        incoming.sector1Seconds, incoming.sector2Seconds, incoming.sector3Seconds,
+        incoming.conditions, incoming.isFavorite, incoming.id);
+    } else {
+      db.prepare(`INSERT INTO setups (id, simulator_id, track_id, layout, phase,
+          car_label, saved_at, setup_json, setup_hash, best_lap_seconds,
+          sector1_seconds, sector2_seconds, sector3_seconds, conditions, is_favorite)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        incoming.id, simulatorId, trackId, incoming.layout, phase, incoming.carLabel,
+        incoming.savedAt, incoming.setupJson, incoming.hash, incoming.bestLapSeconds,
+        incoming.sector1Seconds, incoming.sector2Seconds, incoming.sector3Seconds,
+        incoming.conditions, incoming.isFavorite);
+    }
+
+    const saved = db.prepare(`SELECT ${SETUP_COLUMNS} FROM setups WHERE id = ?`).get(incoming.id);
+    if (saved.is_favorite)
+      clearGroupFavorites(simulatorId, trackId, incoming.layout, phase, incoming.id);
+    db.exec('COMMIT');
+    const best = bestSetup(simulatorId, trackId, incoming.layout, phase);
+    return {
+      ok: true, id: incoming.id, deduped,
+      isRecommended: !!best && best.id === incoming.id && best.isRecommended,
+      setup: setupRowToJson(saved, !!best && best.id === incoming.id && best.isRecommended)
+    };
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+function setSetupFavorite(id, favorite) {
+  const row = db.prepare(`SELECT ${SETUP_COLUMNS} FROM setups WHERE id = ?`).get(id);
+  if (!row) return false;
+  db.exec('BEGIN');
+  try {
+    db.prepare('UPDATE setups SET is_favorite = ? WHERE id = ?').run(favorite ? 1 : 0, id);
+    if (favorite)
+      clearGroupFavorites(row.simulator_id, row.track_id, row.layout, row.phase, id);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  return true;
+}
+
+function deleteSetup(id) {
+  return db.prepare('DELETE FROM setups WHERE id = ?').run(id).changes > 0;
+}
+
 const server = createServer((req, res) => {
   if (token && req.headers['x-tres-token'] !== token)
     return json(res, 401, { error: 'unauthorized' });
@@ -401,6 +626,33 @@ const server = createServer((req, res) => {
         return json(res, 200, circuitStats(
           url.searchParams.get('simulator') || '', url.searchParams.get('track') || '',
           url.searchParams.get('sessionType') || '', url.searchParams.get('exclude') || ''));
+      if (req.method === 'POST' && url.pathname === '/setups')
+        return json(res, 200, saveSetup(await readBody()));
+      if (req.method === 'GET' && url.pathname === '/setups/best') {
+        const simulatorId = cleanText(url.searchParams.get('simulatorId'));
+        const trackId = cleanText(url.searchParams.get('trackId'));
+        const phase = cleanText(url.searchParams.get('phase'));
+        if (!simulatorId || !trackId || !phase)
+          return json(res, 400, { error: 'simulatorId, trackId and phase required' });
+        // 200 with setup:null for an empty group: "no setup yet" is a normal
+        // answer, not a sidecar failure.
+        return json(res, 200, {
+          setup: bestSetup(simulatorId, trackId,
+            cleanText(url.searchParams.get('layout')), phase)
+        });
+      }
+      if (req.method === 'POST' && url.pathname === '/setups/favorite') {
+        const body = await readBody();
+        return setSetupFavorite(body.id, !!body.favorite)
+          ? json(res, 200, { ok: true })
+          : json(res, 404, { error: 'setup not found' });
+      }
+      if (req.method === 'POST' && url.pathname === '/setups/delete') {
+        const body = await readBody();
+        return deleteSetup(body.id)
+          ? json(res, 200, { ok: true })
+          : json(res, 404, { error: 'setup not found' });
+      }
       if (req.method === 'POST' && url.pathname === '/shutdown') {
         json(res, 200, { ok: true });
         setTimeout(() => process.exit(0), 50);
@@ -408,7 +660,8 @@ const server = createServer((req, res) => {
       }
       return json(res, 404, { error: 'unknown route' });
     } catch (err) {
-      return json(res, 500, { error: String(err && err.message || err) });
+      return json(res, err && err.status ? err.status : 500,
+        { error: String(err && err.message || err) });
     }
   })();
 });

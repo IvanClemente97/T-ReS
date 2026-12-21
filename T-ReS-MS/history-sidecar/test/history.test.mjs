@@ -114,3 +114,146 @@ test('ingest, list, detail, chunks, favorite, retention, delete', async () => {
   const empty = await call('GET', '/sessions');
   assert.equal(empty.body.sessions.length, 0);
 });
+
+// ---- Setup library -------------------------------------------------------
+
+const carSetup = (frontWing) => ({
+  frontWing, rearWing: 30, differentialOnThrottlePercent: 55,
+  differentialOffThrottlePercent: 50, frontCamberDegrees: -3.5,
+  rearCamberDegrees: -2.0, frontToeDegrees: 0.05, rearToeDegrees: 0.2,
+  frontSuspension: 30, rearSuspension: 10, frontAntiRollBar: 8,
+  rearAntiRollBar: 4, frontRideHeight: 30, rearRideHeight: 40,
+  brakePressurePercent: 100, brakeBiasPercent: 56, engineBrakingPercent: 80,
+  tyrePressuresPsi: [22.5, 22.5, 21.0, 21.0], ballast: 0, fuelLoadKg: 10,
+  nextFrontWing: null
+});
+
+const savedSetup = (overrides = {}) => ({
+  id: 'setup-1', simulatorId: 'f1', trackId: 'melbourne', layout: null,
+  phase: 'qualifying', carLabel: 'RB', savedAt: '2026-12-21T10:00:00Z',
+  setup: carSetup(32), bestLapSeconds: 81.402, sector1Seconds: 27.214,
+  sector2Seconds: 25.891, sector3Seconds: 27.877, conditions: 'seco',
+  isFavorite: false, ...overrides
+});
+
+const bestSetup = (query) => call('GET', `/setups/best?${query}`);
+const melbourneQ = 'simulatorId=f1&trackId=melbourne&phase=qualifying';
+
+test('setups: empty group is 200 null, bad params 400, bad token 401', async () => {
+  const empty = await bestSetup(melbourneQ);
+  assert.equal(empty.status, 200);
+  assert.equal(empty.body.setup, null);
+  assert.equal((await bestSetup('simulatorId=f1&trackId=melbourne')).status, 400);
+  assert.equal((await fetch(`${base}/setups/best?${melbourneQ}`)).status, 401);
+  assert.equal((await call('POST', '/setups', savedSetup({ phase: '' }))).status, 400);
+  assert.equal((await call('POST', '/setups', savedSetup({ setup: null }))).status, 400);
+});
+
+test('setups: fastest valid lap is recommended, slower save never overwrites', async () => {
+  const fast = await call('POST', '/setups', savedSetup());
+  assert.equal(fast.status, 200);
+  assert.equal(fast.body.deduped, false);
+  assert.equal(fast.body.isRecommended, true);
+
+  const slower = await call('POST', '/setups', savedSetup({
+    id: 'setup-2', setup: carSetup(28), bestLapSeconds: 82.900,
+    savedAt: '2026-12-21T11:00:00Z'
+  }));
+  assert.equal(slower.body.isRecommended, false);
+
+  const best = await bestSetup(melbourneQ);
+  assert.equal(best.body.setup.id, 'setup-1');
+  assert.equal(best.body.setup.isRecommended, true);
+  assert.equal(best.body.setup.setup.frontWing, 32);
+  assert.deepEqual(best.body.setup.setup.tyrePressuresPsi, [22.5, 22.5, 21.0, 21.0]);
+  assert.equal(best.body.setup.sector2Seconds, 25.891);
+
+  // Isolation: phase, layout, track and simulator are separate histories.
+  assert.equal((await bestSetup('simulatorId=f1&trackId=melbourne&phase=race')).body.setup, null);
+  assert.equal((await bestSetup(`${melbourneQ}&layout=gp`)).body.setup, null);
+  assert.equal((await bestSetup('simulatorId=f1&trackId=suzuka&phase=qualifying')).body.setup, null);
+  assert.equal((await bestSetup('simulatorId=acc&trackId=melbourne&phase=qualifying')).body.setup, null);
+});
+
+test('setups: favorite beats fastest lap, one favorite per group', async () => {
+  await call('POST', '/setups/favorite', { id: 'setup-2', favorite: true });
+  let best = await bestSetup(melbourneQ);
+  assert.equal(best.body.setup.id, 'setup-2', 'favorite is the recommendation');
+  assert.equal(best.body.setup.isFavorite, true);
+  assert.equal(best.body.setup.isRecommended, true);
+
+  // Marking another favorite clears the previous one in the group.
+  await call('POST', '/setups/favorite', { id: 'setup-1', favorite: true });
+  best = await bestSetup(melbourneQ);
+  assert.equal(best.body.setup.id, 'setup-1');
+  await call('POST', '/setups/favorite', { id: 'setup-1', favorite: false });
+  best = await bestSetup(melbourneQ);
+  assert.equal(best.body.setup.id, 'setup-1', 'back to fastest lap, not old favorite');
+  assert.equal(best.body.setup.isFavorite, false);
+
+  assert.equal((await call('POST', '/setups/favorite', { id: 'nope', favorite: true })).status, 404);
+});
+
+test('setups: dedupe same values merges and only improves the best lap', async () => {
+  // Same values as setup-1, different id and key order, worse lap: no dup,
+  // stored best lap/sectors kept, row takes the incoming id.
+  const reversed = Object.fromEntries(Object.entries(carSetup(32)).reverse());
+  const again = await call('POST', '/setups', savedSetup({
+    id: 'setup-1b', setup: reversed, bestLapSeconds: 83.500,
+    sector1Seconds: 28.0, savedAt: '2026-12-21T12:00:00Z'
+  }));
+  assert.equal(again.body.deduped, true);
+  assert.equal(again.body.id, 'setup-1b');
+  let best = await bestSetup(melbourneQ);
+  assert.equal(best.body.setup.id, 'setup-1b');
+  assert.equal(best.body.setup.bestLapSeconds, 81.402, 'worse lap does not worsen stored best');
+  assert.equal(best.body.setup.sector1Seconds, 27.214);
+
+  // Same setup again with a better lap: lap and its sectors update.
+  const better = await call('POST', '/setups', savedSetup({
+    id: 'setup-1c', bestLapSeconds: 80.900, sector1Seconds: 27.0,
+    sector2Seconds: 25.8, sector3Seconds: 27.7, conditions: 'seco, 24C',
+    savedAt: '2026-12-21T13:00:00Z'
+  }));
+  assert.equal(better.body.deduped, true);
+  best = await bestSetup(melbourneQ);
+  assert.equal(best.body.setup.id, 'setup-1c');
+  assert.equal(best.body.setup.bestLapSeconds, 80.900);
+  assert.equal(best.body.setup.sector1Seconds, 27.0);
+  assert.equal(best.body.setup.conditions, 'seco, 24C');
+
+  // The deduped-away id is gone; the current id works for favorite/delete.
+  assert.equal((await call('POST', '/setups/favorite', { id: 'setup-1', favorite: true })).status, 404);
+});
+
+test('setups: no/invalid lap never wins; fallback is not recommended', async () => {
+  const q = 'simulatorId=f1&trackId=suzuka&phase=race';
+  await call('POST', '/setups', savedSetup({
+    id: 'suz-1', trackId: 'suzuka', phase: 'race', bestLapSeconds: null,
+    sector1Seconds: null, sector2Seconds: null, sector3Seconds: null
+  }));
+  let best = await bestSetup(q);
+  assert.equal(best.body.setup.id, 'suz-1', 'most recent fallback still returned');
+  assert.equal(best.body.setup.isRecommended, false);
+  assert.equal(best.body.setup.bestLapSeconds, null);
+
+  // 0 / negative laps are stored as no time, not as an unbeatable lap.
+  await call('POST', '/setups', savedSetup({
+    id: 'suz-2', trackId: 'suzuka', phase: 'race', setup: carSetup(20),
+    bestLapSeconds: 0, savedAt: '2026-12-21T14:00:00Z'
+  }));
+  await call('POST', '/setups', savedSetup({
+    id: 'suz-3', trackId: 'suzuka', phase: 'race', setup: carSetup(21),
+    bestLapSeconds: 91.5, savedAt: '2026-12-21T15:00:00Z'
+  }));
+  best = await bestSetup(q);
+  assert.equal(best.body.setup.id, 'suz-3');
+  assert.equal(best.body.setup.isRecommended, true);
+});
+
+test('setups: delete removes and next best takes over', async () => {
+  assert.equal((await call('POST', '/setups/delete', { id: 'setup-1c' })).status, 200);
+  const best = await bestSetup(melbourneQ);
+  assert.equal(best.body.setup.id, 'setup-2', 'slower setup becomes best after delete');
+  assert.equal((await call('POST', '/setups/delete', { id: 'setup-1c' })).status, 404);
+});

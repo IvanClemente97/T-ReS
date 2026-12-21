@@ -780,6 +780,9 @@ public partial class MainWindow : Window
         MainPanelsGrid.Visibility = mainVisible ? Visibility.Visible : Visibility.Collapsed;
         StrategyPanel.Visibility = tab == "estrategia" ? Visibility.Visible : Visibility.Collapsed;
         HistoryPanel.Visibility = tab == "historial" ? Visibility.Visible : Visibility.Collapsed;
+        SetupPanel.Visibility = tab == "setup" ? Visibility.Visible : Visibility.Collapsed;
+        if (tab == "setup")
+            RefreshSetupLibraryLabel();
         if (tab == "historial" && refresh && _demoSnapshot is null)
             _ = HistoryPanel.RefreshAsync();
         SessionPanel.Visibility = tab == "sesion" ? Visibility.Visible : Visibility.Collapsed;
@@ -806,6 +809,7 @@ public partial class MainWindow : Window
                  {
                      (TabTiming, "timing"), (TabMap, "mapa"), (TabTelemetry, "telemetria"),
                      (TabStrategy, "estrategia"), (TabHistory, "historial"),
+                     (TabSetup, "setup"),
                      (TabSession, "sesion"), (TabSettings, "ajustes")
                  })
         {
@@ -815,6 +819,9 @@ public partial class MainWindow : Window
         }
 
         // Engineer mode replaces TIMING automatically; other tabs unchanged.
+        // SETUP works with the engineer off too, so force its next refresh
+        // past the 4 Hz throttle instead of waiting for the next tick.
+        _lastEngineerRefreshUtc = DateTimeOffset.MinValue;
         UpdateEngineerVisibility();
 
         // Panel sizes changed: static map scene and pace chart must redraw.

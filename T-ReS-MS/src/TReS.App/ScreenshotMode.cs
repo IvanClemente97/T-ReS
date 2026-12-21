@@ -11,7 +11,9 @@ namespace TReS.App;
 
 /// <summary>
 /// Screenshot mode for CI / visual review:
-///   TReS-MS.exe --screenshot &lt;ruta.png&gt; [--tab timing|mapa|telemetria|estrategia|sesion|ajustes]
+///   TReS-MS.exe --screenshot &lt;ruta.png&gt; [--tab timing|mapa|telemetria|estrategia|historial|setup|sesion|ajustes]
+///   (--tab setup alone captures the setup sheet with the engineer off;
+///   add --engineer quali|race|practice for the recommendations)
 ///   [--engineer quali|race|practice] [--size 1366x768]  (engineer layout / session phase;
 ///   combine with --tab telemetria|estrategia to review the shared tower)
 /// Starts the window with a synthetic demo snapshot (Melbourne, clearly
@@ -48,7 +50,7 @@ public partial class MainWindow
             }
         }
 
-        if (tab is not ("timing" or "mapa" or "telemetria" or "estrategia" or "historial" or "sesion" or "ajustes"))
+        if (tab is not ("timing" or "mapa" or "telemetria" or "estrategia" or "historial" or "setup" or "sesion" or "ajustes"))
             tab = null;
         if (engineer is not ("quali" or "race" or "practice"))
             engineer = null;

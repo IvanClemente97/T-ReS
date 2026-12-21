@@ -320,6 +320,7 @@
                 <Button x:Name="TabTelemetry" Content="TELEMETRÍA" Tag="telemetria" Style="{StaticResource TabButton}" Click="OnTabClicked"/>
                 <Button x:Name="TabStrategy" Content="ESTRATEGIA" Tag="estrategia" Style="{StaticResource TabButton}" Click="OnTabClicked"/>
                 <Button x:Name="TabHistory" Content="HISTORIAL" Tag="historial" Style="{StaticResource TabButton}" Click="OnTabClicked"/>
+                <Button x:Name="TabSetup" Content="SETUP" Tag="setup" Style="{StaticResource TabButton}" Click="OnTabClicked"/>
                 <Button x:Name="TabSession" Content="SESIÓN" Tag="sesion" Style="{StaticResource TabButton}" Click="OnTabClicked"/>
                 <Button x:Name="TabSettings" Content="AJUSTES" Tag="ajustes" Style="{StaticResource TabButton}" Click="OnTabClicked"/>
                 </StackPanel>
@@ -600,15 +601,13 @@
                  activado y se adapta solo al tipo de sesión (clasificación /
                  carrera / práctica) sin cambiar de pestaña. Diseño fiel a
                  la maqueta aprobada por Ivan: torre con sectores, tarjetas
-                 de sector, delta divergente, mini-mapa y setup con
-                 deslizadores visuales de solo lectura. ── -->
+                 de sector, delta divergente, mini-mapa y avisos de carrera;
+                 el setup vive en su propia pestaña SETUP. ── -->
             <Grid x:Name="EngineerPanel" Visibility="Collapsed">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="1.32*" MinWidth="430"/>
                     <ColumnDefinition Width="8"/>
                     <ColumnDefinition Width="1.48*" MinWidth="420"/>
-                    <ColumnDefinition Width="8"/>
-                    <ColumnDefinition Width="0.92*" MinWidth="300"/>
                 </Grid.ColumnDefinitions>
 
                 <!-- Torre del ingeniero: la misma timetable compartida -->
@@ -804,43 +803,12 @@
                                                        FontSize="16" FontWeight="Bold" Margin="10,0,0,0"
                                                        VerticalAlignment="Center"/>
                                         </StackPanel>
-                                        <TextBlock x:Name="EngineerProfileLabel" Text="Perfil del circuito: aprendiendo…"
-                                                   Foreground="{StaticResource MutedBrush}" FontSize="11"
-                                                   Margin="0,8,0,0" TextWrapping="Wrap"/>
-                                        <TextBlock x:Name="EngineerAdviceLabel"
-                                                   Text="Sin recomendación: faltan vueltas de referencia."
+                                        <TextBlock x:Name="EngineerTimingAdviceLabel"
+                                                   Text="Sin avisos de carrera por ahora."
                                                    FontSize="13" LineHeight="20" Margin="0,8,0,0" TextWrapping="Wrap"/>
-                                        <WrapPanel Margin="0,12,0,0">
-                                            <Button x:Name="EngineerTryButton" Content="Lo pruebo"
-                                                    Style="{StaticResource SmallButton}" Margin="0,0,8,6"
-                                                    Background="#FF2DD4FF" Foreground="#FF04263A" FontWeight="Bold"
-                                                    ToolTip="Registra la referencia actual para evaluar el ajuste cuando lo apliques en boxes."
-                                                    Click="OnEngineerTryClicked"/>
-                                            <Button x:Name="EngineerDismissButton" Content="Descartar"
-                                                    Style="{StaticResource SmallButton}" Margin="0,0,8,6"
-                                                    ToolTip="Oculta esta recomendación hasta que cambie la situación."
-                                                    Click="OnEngineerDismissClicked"/>
-                                        </WrapPanel>
-                                        <TextBlock Text="¿QUÉ NOTAS EN EL COCHE? (afina la recomendación)"
-                                                   Foreground="{StaticResource MutedBrush}" FontSize="10" FontWeight="Bold"
-                                                   Margin="0,8,0,4"/>
-                                        <WrapPanel>
-                                            <Button x:Name="SymptomUndersteerButton" Content="Subvira"
-                                                    Style="{StaticResource SmallButton}" Margin="0,0,6,6"
-                                                    Tag="Understeer" Click="OnEngineerSymptomClicked"/>
-                                            <Button x:Name="SymptomOversteerButton" Content="Sobrevira"
-                                                    Style="{StaticResource SmallButton}" Margin="0,0,6,6"
-                                                    Tag="Oversteer" Click="OnEngineerSymptomClicked"/>
-                                            <Button x:Name="SymptomWheelspinButton" Content="Patina al salir"
-                                                    Style="{StaticResource SmallButton}" Margin="0,0,6,6"
-                                                    Tag="Wheelspin" Click="OnEngineerSymptomClicked"/>
-                                            <Button x:Name="SymptomBrakeLockingButton" Content="Bloqueo al frenar"
-                                                    Style="{StaticResource SmallButton}" Margin="0,0,6,6"
-                                                    Tag="BrakeLocking" Click="OnEngineerSymptomClicked"/>
-                                            <Button x:Name="SymptomNoneButton" Content="Sin síntoma"
-                                                    Style="{StaticResource SmallButton}" Margin="0,0,6,6"
-                                                    Tag="None" Click="OnEngineerSymptomClicked"/>
-                                        </WrapPanel>
+                                        <TextBlock Text="Los ajustes de setup, alternativas y síntomas están en la pestaña SETUP."
+                                                   Foreground="{StaticResource MutedBrush}" FontSize="11"
+                                                   Margin="0,10,0,0" TextWrapping="Wrap"/>
                                     </StackPanel>
                                 </ScrollViewer>
                             </Border>
@@ -848,51 +816,6 @@
                     </Grid>
                 </Border>
 
-                <!-- Derecha: setup del coche con deslizadores (solo lectura) -->
-                <Border Grid.Column="4" Style="{StaticResource Panel}" Padding="14,12">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel>
-                            <DockPanel>
-                                <TextBlock Text="⚙  SETUP DEL COCHE" FontSize="14" FontWeight="Bold"/>
-                                <TextBlock x:Name="EngineerSetupPlayerLabel" DockPanel.Dock="Right" Text=""
-                                           Foreground="{StaticResource MutedBrush}" FontSize="11"
-                                           HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                            </DockPanel>
-                            <TextBlock Text="Leído del juego (solo lectura). El ingeniero recomienda; el ajuste lo aplicas tú en boxes."
-                                       Foreground="{StaticResource MutedBrush}" FontSize="10"
-                                       Margin="0,5,0,0" TextWrapping="Wrap"/>
-                            <StackPanel x:Name="EngineerSetupGroups" Margin="0,8,0,0"/>
-                            <TextBlock x:Name="EngineerSetupEmptyLabel"
-                                       Text="Sin setup todavía: la fuente no lo ha enviado (en F1 llega con el paquete Car Setups)."
-                                       Foreground="{StaticResource MutedBrush}" FontSize="11"
-                                       Margin="0,8,0,0" TextWrapping="Wrap"/>
-                            <Border Style="{StaticResource InnerCard}" Margin="0,12,0,0">
-                                <StackPanel>
-                                    <DockPanel>
-                                        <TextBlock x:Name="EngineerLastChangeLabel" Text="Último cambio: —"
-                                                   FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                                        <Button x:Name="EngineerRegisterChangeButton" DockPanel.Dock="Right"
-                                                Content="REGISTRAR CAMBIO" Style="{StaticResource SmallButton}"
-                                                HorizontalAlignment="Right" Margin="10,0,0,0"
-                                                ToolTip="Marca la referencia actual (sectores, punta, temperaturas) para evaluar el próximo ajuste."
-                                                Click="OnEngineerRegisterChangeClicked"/>
-                                    </DockPanel>
-                                    <TextBlock x:Name="EngineerChangeHistoryLabel" Text=""
-                                               Foreground="{StaticResource MutedBrush}" FontSize="11"
-                                               Margin="0,6,0,0" TextWrapping="Wrap"/>
-                                </StackPanel>
-                            </Border>
-                            <TextBlock Text="VOZ DEL INGENIERO" Style="{StaticResource SectionHeader}" Margin="0,16,0,0"/>
-                            <TextBlock x:Name="EngineerVoiceStatusLabel" Text="Voz desactivada."
-                                       Foreground="{StaticResource MutedBrush}" FontSize="11"
-                                       Margin="0,6,0,0" TextWrapping="Wrap"/>
-                            <Button x:Name="EngineerVoiceTestButton" Content="Probar voz"
-                                    Style="{StaticResource SmallButton}" Margin="0,8,0,0"
-                                    HorizontalAlignment="Left"
-                                    Click="OnEngineerVoiceTestClicked"/>
-                        </StackPanel>
-                    </ScrollViewer>
-                </Border>
             </Grid>
 
             <!-- ── ESTRATEGIA: la misma timetable que TIMING, con las
@@ -926,6 +849,169 @@
 
             <!-- ── HISTORIAL: sesiones guardadas (Node.js + SQLite local) ── -->
             <local:HistoryControl x:Name="HistoryPanel" Visibility="Collapsed"/>
+
+
+            <!-- ── SETUP: setup actual | ingeniero (recomendación,
+                 alternativas, síntomas, último cambio, biblioteca) |
+                 actual→recomendado, sectores, neumáticos y voz.
+                 Tres columnas responsivas con scroll vertical propio;
+                 mínimos 300/340/300 para no recortar a 1366x768.
+                 Funciona con el ingeniero apagado (solo la hoja de
+                 setup); las recomendaciones piden INGENIERO ON. ── -->
+            <Grid x:Name="SetupPanel" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1*" MinWidth="300"/>
+                    <ColumnDefinition Width="8"/>
+                    <ColumnDefinition Width="1.15*" MinWidth="340"/>
+                    <ColumnDefinition Width="8"/>
+                    <ColumnDefinition Width="1*" MinWidth="300"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Izquierda: setup actual completo (solo lectura) -->
+                <Border Grid.Column="0" Style="{StaticResource Panel}" Padding="14,12">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel>
+                            <DockPanel>
+                            <TextBlock Text="⚙  SETUP ACTUAL DEL COCHE" FontSize="14" FontWeight="Bold"/>
+                            <TextBlock x:Name="EngineerSetupPlayerLabel" DockPanel.Dock="Right" Text=""
+                                       Foreground="{StaticResource MutedBrush}" FontSize="11"
+                                       HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <TextBlock Text="Leído del juego (solo lectura). El ingeniero recomienda; el ajuste lo aplicas tú en boxes."
+                                   Foreground="{StaticResource MutedBrush}" FontSize="10"
+                                   Margin="0,5,0,0" TextWrapping="Wrap"/>
+                        <StackPanel x:Name="EngineerSetupGroups" Margin="0,8,0,0"/>
+                        <TextBlock x:Name="EngineerSetupEmptyLabel"
+                                   Text="Sin setup todavía: la fuente no lo ha enviado (en F1 llega con el paquete Car Setups)."
+                                   Foreground="{StaticResource MutedBrush}" FontSize="11"
+                                   Margin="0,8,0,0" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+
+                <!-- Centro: perfil, recomendación, alternativas, síntomas,
+                     último cambio/historial y biblioteca de guardados -->
+                <Border Grid.Column="2" Style="{StaticResource Panel}" Padding="14,12">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="🎧" FontSize="22" VerticalAlignment="Center"/>
+                                <TextBlock Text="INGENIERO · AJUSTES RECOMENDADOS" FontSize="14" FontWeight="Bold"
+                                           Margin="10,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <TextBlock x:Name="EngineerProfileLabel" Text="Perfil del circuito: aprendiendo…"
+                                           Foreground="{StaticResource MutedBrush}" FontSize="11"
+                                           Margin="0,8,0,0" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="EngineerAdviceLabel"
+                                           Text="Sin recomendación: faltan vueltas de referencia."
+                                           FontSize="13" LineHeight="20" Margin="0,8,0,0" TextWrapping="Wrap"/>
+                                <WrapPanel Margin="0,12,0,0">
+                                    <Button x:Name="EngineerTryButton" Content="Lo pruebo"
+                                            Style="{StaticResource SmallButton}" Margin="0,0,8,6"
+                                            Background="#FF2DD4FF" Foreground="#FF04263A" FontWeight="Bold"
+                                            ToolTip="Registra la referencia actual para evaluar el ajuste cuando lo apliques en boxes."
+                                            Click="OnEngineerTryClicked"/>
+                                    <Button x:Name="EngineerDismissButton" Content="Descartar"
+                                            Style="{StaticResource SmallButton}" Margin="0,0,8,6"
+                                            ToolTip="Oculta esta recomendación hasta que cambie la situación."
+                                            Click="OnEngineerDismissClicked"/>
+                                </WrapPanel>
+                                <TextBlock Text="¿QUÉ NOTAS EN EL COCHE? (afina la recomendación)"
+                                           Foreground="{StaticResource MutedBrush}" FontSize="10" FontWeight="Bold"
+                                           Margin="0,8,0,4"/>
+                                <WrapPanel>
+                                    <Button x:Name="SymptomUndersteerButton" Content="Subvira"
+                                            Style="{StaticResource SmallButton}" Margin="0,0,6,6"
+                                            Tag="Understeer" Click="OnEngineerSymptomClicked"/>
+                                    <Button x:Name="SymptomOversteerButton" Content="Sobrevira"
+                                            Style="{StaticResource SmallButton}" Margin="0,0,6,6"
+                                            Tag="Oversteer" Click="OnEngineerSymptomClicked"/>
+                                    <Button x:Name="SymptomWheelspinButton" Content="Patina al salir"
+                                            Style="{StaticResource SmallButton}" Margin="0,0,6,6"
+                                            Tag="Wheelspin" Click="OnEngineerSymptomClicked"/>
+                                    <Button x:Name="SymptomBrakeLockingButton" Content="Bloqueo al frenar"
+                                            Style="{StaticResource SmallButton}" Margin="0,0,6,6"
+                                            Tag="BrakeLocking" Click="OnEngineerSymptomClicked"/>
+                                    <Button x:Name="SymptomNoneButton" Content="Sin síntoma"
+                                            Style="{StaticResource SmallButton}" Margin="0,0,6,6"
+                                            Tag="None" Click="OnEngineerSymptomClicked"/>
+                                </WrapPanel>
+                            <Border Style="{StaticResource InnerCard}" Margin="0,12,0,0">
+                                <StackPanel>
+                                <DockPanel>
+                                    <TextBlock x:Name="EngineerLastChangeLabel" Text="Último cambio: —"
+                                               FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                    <Button x:Name="EngineerRegisterChangeButton" DockPanel.Dock="Right"
+                                            Content="REGISTRAR CAMBIO" Style="{StaticResource SmallButton}"
+                                            HorizontalAlignment="Right" Margin="10,0,0,0"
+                                            ToolTip="Marca la referencia actual (sectores, punta, temperaturas) para evaluar el próximo ajuste."
+                                            Click="OnEngineerRegisterChangeClicked"/>
+                                </DockPanel>
+                                <TextBlock x:Name="EngineerChangeHistoryLabel" Text=""
+                                           Foreground="{StaticResource MutedBrush}" FontSize="11"
+                                           Margin="0,6,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+                            <Border Style="{StaticResource InnerCard}" Margin="0,12,0,0">
+                                <StackPanel>
+                                    <TextBlock Text="BIBLIOTECA · SETUP GUARDADO" Style="{StaticResource SectionHeader}"/>
+                                    <TextBlock x:Name="SetupLibraryLabel"
+                                               Text="Sin setup guardado para este circuito todavía."
+                                               Foreground="{StaticResource MutedBrush}" FontSize="11"
+                                               Margin="0,6,0,0" TextWrapping="Wrap"/>
+                                    <WrapPanel Margin="0,10,0,0">
+                                        <Button x:Name="SetupTrySavedButton" Content="Lo pruebo"
+                                                Style="{StaticResource SmallButton}" Margin="0,0,8,6"
+                                                Background="#FF2DD4FF" Foreground="#FF04263A" FontWeight="Bold"
+                                                ToolTip="Registra la referencia actual para evaluar el setup guardado cuando lo apliques en boxes."
+                                                Click="OnSetupTrySavedClicked"/>
+                                        <Button x:Name="SetupFavoriteButton" Content="Fijar favorito"
+                                                Style="{StaticResource SmallButton}" Margin="0,0,8,6"
+                                                ToolTip="Fija el setup guardado como favorito de este circuito."
+                                                Click="OnSetupFavoriteClicked"/>
+                                        <Button x:Name="SetupDeleteButton" Content="Borrar guardado"
+                                                Style="{StaticResource SmallButton}" Margin="0,0,8,6"
+                                                ToolTip="Borra el setup guardado de este circuito."
+                                                Click="OnSetupDeleteClicked"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+
+                <!-- Derecha: actual→recomendado, sectores/teórica,
+                     temperaturas/desgaste y voz del ingeniero -->
+                <Border Grid.Column="4" Style="{StaticResource Panel}" Padding="14,12">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel>
+                            <TextBlock Text="⇄  ACTUAL → RECOMENDADO" FontSize="14" FontWeight="Bold"/>
+                            <TextBlock x:Name="SetupDiffLabel"
+                                       Text="Sin recomendación de ajuste por ahora."
+                                       Style="{StaticResource Mono}" FontSize="12" LineHeight="19"
+                                       Margin="0,10,0,0" TextWrapping="Wrap"/>
+                            <TextBlock Text="SECTORES · VUELTA TEÓRICA" Style="{StaticResource SectionHeader}" Margin="0,18,0,0"/>
+                            <TextBlock x:Name="SetupSectorLabel"
+                                       Text="S1 — · S2 — · S3 —"
+                                       Style="{StaticResource Mono}" FontSize="12" LineHeight="19"
+                                       Margin="0,8,0,0" TextWrapping="Wrap"/>
+                            <TextBlock Text="TEMPERATURAS / DESGASTE" Style="{StaticResource SectionHeader}" Margin="0,18,0,0"/>
+                            <TextBlock x:Name="SetupTyresLabel"
+                                       Text="Sin datos de neumático todavía."
+                                       Style="{StaticResource Mono}" FontSize="12" LineHeight="19"
+                                       Margin="0,8,0,0" TextWrapping="Wrap"/>
+                            <TextBlock Text="VOZ DEL INGENIERO" Style="{StaticResource SectionHeader}" Margin="0,16,0,0"/>
+                        <TextBlock x:Name="EngineerVoiceStatusLabel" Text="Voz desactivada."
+                                   Foreground="{StaticResource MutedBrush}" FontSize="11"
+                                   Margin="0,6,0,0" TextWrapping="Wrap"/>
+                        <Button x:Name="EngineerVoiceTestButton" Content="Probar voz"
+                                Style="{StaticResource SmallButton}" Margin="0,8,0,0"
+                                HorizontalAlignment="Left"
+                                Click="OnEngineerVoiceTestClicked"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+            </Grid>
 
             <!-- ── SESIÓN: detalle + adaptadores + diagnóstico ── -->
             <Border x:Name="SessionPanel" Style="{StaticResource Panel}" Visibility="Collapsed">
