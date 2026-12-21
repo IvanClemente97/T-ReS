@@ -43,9 +43,60 @@ public partial class TowerControl : UserControl
             nameof(LastColumnWidth), typeof(GridLength), typeof(TowerControl),
             new PropertyMetadata(new GridLength(0)));
 
+    // Responsive column widths: the tower must never overflow its panel.
+    // Full widths on wide windows; narrower gap/sector columns as the
+    // panel shrinks, and sectors hidden only on very small windows.
+    public static readonly DependencyProperty PosColumnWidthProperty = WidthProperty(nameof(PosColumnWidth), 34);
+    public static readonly DependencyProperty NumberColumnWidthProperty = WidthProperty(nameof(NumberColumnWidth), 38);
+    public static readonly DependencyProperty MainColumnWidthProperty = WidthProperty(nameof(MainColumnWidth), 86);
+    public static readonly DependencyProperty SecondaryColumnWidthProperty = WidthProperty(nameof(SecondaryColumnWidth), 72);
+    public static readonly DependencyProperty SectorColumnWidthProperty = WidthProperty(nameof(SectorColumnWidth), 68);
+
+    private static DependencyProperty WidthProperty(string name, double width) =>
+        DependencyProperty.Register(name, typeof(GridLength), typeof(TowerControl),
+            new PropertyMetadata(new GridLength(width)));
+
+    public GridLength PosColumnWidth { get => (GridLength)GetValue(PosColumnWidthProperty); set => SetValue(PosColumnWidthProperty, value); }
+    public GridLength NumberColumnWidth { get => (GridLength)GetValue(NumberColumnWidthProperty); set => SetValue(NumberColumnWidthProperty, value); }
+    public GridLength MainColumnWidth { get => (GridLength)GetValue(MainColumnWidthProperty); set => SetValue(MainColumnWidthProperty, value); }
+    public GridLength SecondaryColumnWidth { get => (GridLength)GetValue(SecondaryColumnWidthProperty); set => SetValue(SecondaryColumnWidthProperty, value); }
+    public GridLength SectorColumnWidth { get => (GridLength)GetValue(SectorColumnWidthProperty); set => SetValue(SectorColumnWidthProperty, value); }
+
     public TowerControl()
     {
         InitializeComponent();
+        SizeChanged += (_, _) => ApplyResponsiveWidths(ActualWidth);
+    }
+
+    private void ApplyResponsiveWidths(double width)
+    {
+        if (width <= 0) return;
+        var strategy = ShowStrategyColumns;
+        double pos, number, main, secondary, sector, tyre, age, pits, last;
+        if (width >= (strategy ? 900 : 620))
+        { pos = 34; number = 38; main = 86; secondary = 72; sector = 68; tyre = 92; age = 76; pits = 62; last = 80; }
+        else if (width >= (strategy ? 760 : 540))
+        { pos = 32; number = 36; main = 76; secondary = 64; sector = 60; tyre = 80; age = 64; pits = 54; last = 70; }
+        else if (width >= (strategy ? 640 : 460))
+        { pos = 30; number = 34; main = 68; secondary = 58; sector = 54; tyre = 72; age = 54; pits = 48; last = 0; }
+        else
+        { pos = 30; number = 34; main = 64; secondary = 54; sector = 0; tyre = 64; age = 0; pits = 44; last = 0; }
+        PosColumnWidth = new GridLength(pos);
+        NumberColumnWidth = new GridLength(number);
+        MainColumnWidth = new GridLength(main);
+        SecondaryColumnWidth = new GridLength(secondary);
+        SectorColumnWidth = new GridLength(sector);
+        if (strategy)
+        {
+            TyreColumnWidth = new GridLength(tyre);
+            AgeColumnWidth = new GridLength(age);
+            PitsColumnWidth = new GridLength(pits);
+            LastColumnWidth = new GridLength(last);
+            HeaderTyreColumn.Width = TyreColumnWidth;
+            HeaderAgeColumn.Width = AgeColumnWidth;
+            HeaderPitsColumn.Width = PitsColumnWidth;
+            HeaderLastColumn.Width = LastColumnWidth;
+        }
     }
 
     /// <summary>Shows the strategy columns (neumático/edad/paradas/última).</summary>
@@ -144,14 +195,18 @@ public partial class TowerControl : UserControl
     {
         var tower = (TowerControl)sender;
         var show = (bool)e.NewValue;
-        tower.TyreColumnWidth = new GridLength(show ? 92 : 0);
-        tower.AgeColumnWidth = new GridLength(show ? 76 : 0);
-        tower.PitsColumnWidth = new GridLength(show ? 62 : 0);
-        tower.LastColumnWidth = new GridLength(show ? 80 : 0);
-        tower.HeaderTyreColumn.Width = tower.TyreColumnWidth;
-        tower.HeaderAgeColumn.Width = tower.AgeColumnWidth;
-        tower.HeaderPitsColumn.Width = tower.PitsColumnWidth;
-        tower.HeaderLastColumn.Width = tower.LastColumnWidth;
+        if (!show)
+        {
+            tower.TyreColumnWidth = new GridLength(0);
+            tower.AgeColumnWidth = new GridLength(0);
+            tower.PitsColumnWidth = new GridLength(0);
+            tower.LastColumnWidth = new GridLength(0);
+            tower.HeaderTyreColumn.Width = tower.TyreColumnWidth;
+            tower.HeaderAgeColumn.Width = tower.AgeColumnWidth;
+            tower.HeaderPitsColumn.Width = tower.PitsColumnWidth;
+            tower.HeaderLastColumn.Width = tower.LastColumnWidth;
+        }
+        tower.ApplyResponsiveWidths(tower.ActualWidth);
     }
 
     private static Brush Frozen(byte red, byte green, byte blue)

@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:TReS.App"
         Title="T-ReS MS"
-        Height="900" Width="1600" MinHeight="680" MinWidth="1180"
+        Height="900" Width="1600" MinHeight="640" MinWidth="1024"
         Background="#FF050D18" Foreground="#FFEAF2FB"
         FontFamily="Segoe UI"
         WindowStartupLocation="CenterScreen">
@@ -332,11 +332,11 @@
                  reutilizan estos mismos paneles cambiando columnas/visibilidad. -->
             <Grid x:Name="MainPanelsGrid">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition x:Name="TowerColumn" Width="1.45*" MinWidth="500"/>
+                    <ColumnDefinition x:Name="TowerColumn" Width="1.45*" MinWidth="430"/>
                     <ColumnDefinition x:Name="SpacerColumn1" Width="8"/>
-                    <ColumnDefinition x:Name="MapColumn" Width="1.55*" MinWidth="420"/>
+                    <ColumnDefinition x:Name="MapColumn" Width="1.55*" MinWidth="340"/>
                     <ColumnDefinition x:Name="SpacerColumn2" Width="8"/>
-                    <ColumnDefinition x:Name="PlayerColumn" Width="0.95*" MinWidth="308"/>
+                    <ColumnDefinition x:Name="PlayerColumn" Width="0.95*" MinWidth="280"/>
                 </Grid.ColumnDefinitions>
 
                 <!-- ── Torre de tiempos única (TIMING y TELEMETRÍA; la
@@ -413,31 +413,39 @@
 
                 <!-- ── Tu coche ── -->
                 <Border x:Name="PlayerPanel" Grid.Column="4" Style="{StaticResource Panel}" Padding="12">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel>
-                            <Border Style="{StaticResource PanelHeaderBand}" Margin="-12,-12,-12,0">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <Border Style="{StaticResource PanelHeaderBand}" Margin="-12,-12,-12,0">
                             <DockPanel>
-                                <TextBlock Text="TU COCHE" Style="{StaticResource SectionHeader}" FontSize="11"/>
+                                <TextBlock Text="TU COCHE" Style="{StaticResource SectionHeader}" FontSize="11"
+                                           VerticalAlignment="Center"/>
                                 <TextBlock x:Name="PlayerStateLabel" DockPanel.Dock="Right" Text="ESPERANDO"
-                                           Foreground="#FFF5B544" FontSize="10" FontWeight="Bold" HorizontalAlignment="Right"/>
+                                           Foreground="#FFF5B544" FontSize="10" FontWeight="Bold"
+                                           HorizontalAlignment="Right" VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis"/>
                             </DockPanel>
-                            </Border>
-                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                        </Border>
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel>
+                            <Grid Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                 <TextBlock x:Name="PlayerPositionLabel" Text="P—" FontSize="40" FontWeight="Bold"
                                            Foreground="{StaticResource CyanBrush}" VerticalAlignment="Center"/>
                                 <Border Background="{StaticResource InnerCardBrush}" BorderBrush="{StaticResource PanelBorderBrush}"
                                         BorderThickness="1" CornerRadius="5" Padding="9,4"
-                                        Margin="12,0,0,0" VerticalAlignment="Center">
+                                        Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
                                     <TextBlock x:Name="PlayerNumberLabel" Text="—" Style="{StaticResource Mono}"
                                                FontSize="17" FontWeight="Bold"/>
                                 </Border>
-                                <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                                <StackPanel Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center">
                                     <TextBlock x:Name="PlayerNameLabel" Text="—" FontSize="16" FontWeight="SemiBold"
-                                               TextTrimming="CharacterEllipsis" MaxWidth="220"/>
+                                               TextTrimming="CharacterEllipsis"/>
                                     <TextBlock x:Name="PlayerTeamLabel" Text="—" FontSize="11"
-                                               Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" MaxWidth="220"/>
+                                               Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"/>
                                 </StackPanel>
-                            </StackPanel>
+                            </Grid>
                             <TextBlock x:Name="PlayerEmptyLabel" Text="Esperando telemetría…"
                                        Foreground="{StaticResource MutedBrush}" FontSize="11"
                                        TextWrapping="Wrap" Margin="0,8,0,0"/>
@@ -582,6 +590,7 @@
                             </Border>
                         </StackPanel>
                     </ScrollViewer>
+                    </Grid>
                 </Border>
             </Grid>
 
@@ -595,11 +604,11 @@
                  deslizadores visuales de solo lectura. ── -->
             <Grid x:Name="EngineerPanel" Visibility="Collapsed">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="1.32*" MinWidth="500"/>
+                    <ColumnDefinition Width="1.32*" MinWidth="430"/>
                     <ColumnDefinition Width="8"/>
-                    <ColumnDefinition Width="1.48*" MinWidth="520"/>
+                    <ColumnDefinition Width="1.48*" MinWidth="420"/>
                     <ColumnDefinition Width="8"/>
-                    <ColumnDefinition Width="0.92*" MinWidth="340"/>
+                    <ColumnDefinition Width="0.92*" MinWidth="300"/>
                 </Grid.ColumnDefinitions>
 
                 <!-- Torre del ingeniero: la misma timetable compartida -->
@@ -891,9 +900,9 @@
                  de S3 y un panel lateral de resumen. ── -->
             <Grid x:Name="StrategyPanel" Visibility="Collapsed">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="1.65*" MinWidth="760"/>
+                    <ColumnDefinition Width="1.65*" MinWidth="620"/>
                     <ColumnDefinition Width="8"/>
-                    <ColumnDefinition Width="0.62*" MinWidth="300"/>
+                    <ColumnDefinition Width="0.62*" MinWidth="260"/>
                 </Grid.ColumnDefinitions>
                 <local:TowerControl x:Name="StrategyTower" Grid.Column="0"
                                     ShowStrategyColumns="True"/>

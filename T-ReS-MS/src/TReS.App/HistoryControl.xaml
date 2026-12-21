@@ -42,11 +42,11 @@
     </UserControl.Resources>
     <Grid>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="1.05*" MinWidth="300"/>
+            <ColumnDefinition Width="1.05*" MinWidth="260"/>
             <ColumnDefinition Width="8"/>
-            <ColumnDefinition Width="1.7*" MinWidth="460"/>
+            <ColumnDefinition Width="1.7*" MinWidth="400"/>
             <ColumnDefinition Width="8"/>
-            <ColumnDefinition Width="1.15*" MinWidth="320"/>
+            <ColumnDefinition Width="1.15*" MinWidth="280"/>
         </Grid.ColumnDefinitions>
 
         <!-- Izquierda: últimas sesiones -->

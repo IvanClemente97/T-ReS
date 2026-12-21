@@ -130,7 +130,12 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        (_screenshotPath, _screenshotTab, _screenshotEngineer) = ParseScreenshotArgs(Environment.GetCommandLineArgs());
+        (_screenshotPath, _screenshotTab, _screenshotEngineer, var screenshotSize) = ParseScreenshotArgs(Environment.GetCommandLineArgs());
+        if (screenshotSize is { } captureSize)
+        {
+            Width = captureSize.Width;
+            Height = captureSize.Height;
+        }
         _settings = TelemetryAppSettings.Load(out var settingsError);
         _adapters = CreateAdapters(_settings, _syntheticAdapter);
         _coordinator = new TelemetryCoordinator(
@@ -787,13 +792,13 @@ public partial class MainWindow : Window
         switch (tab)
         {
             case "mapa":
-                SetColumns(0, 0, 0, 1, 420, 0, 0, 0);
+                SetColumns(0, 0, 0, 1, 340, 0, 0, 0);
                 break;
             case "telemetria":
-                SetColumns(1.35, 500, 0, 0, 0, 8, 1.2, 308);
+                SetColumns(1.35, 430, 0, 0, 0, 8, 1.2, 280);
                 break;
             default:
-                SetColumns(1.45, 500, 8, 1.35, 420, 8, 0.9, 308);
+                SetColumns(1.45, 430, 8, 1.35, 340, 8, 0.9, 280);
                 break;
         }
 
