@@ -52,3 +52,5 @@ distintas y no se duplican.
    `SyntheticTelemetryAdapter.ReadLatestAsync`.
 3. Añade la opción en el ComboBox de Ajustes y un test en
    `SyntheticModeTests` que lo ejercite a través del coordinador.
+
+> Rama Fase 0: incluye histórico (PR #5) + docs + modo sintético. Software 0.2.0.
