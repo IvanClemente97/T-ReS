@@ -114,7 +114,7 @@ public partial class MainWindow
                 trackId,
                 snapshot.TrackLayout,
                 phase,
-                player.Driver.Team,
+                player.Driver.TeamName,
                 DateTimeOffset.UtcNow,
                 setup,
                 player.BestLap?.TotalSeconds,
