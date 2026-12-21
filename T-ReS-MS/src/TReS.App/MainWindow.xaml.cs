@@ -66,6 +66,7 @@ public partial class MainWindow : Window
     private string? _paceSignature;
     private IReadOnlyList<TimeSpan> _lastPaceHistory = Array.Empty<TimeSpan>();
     private readonly TelemetryCoordinator _coordinator;
+    private readonly SyntheticTelemetryAdapter _syntheticAdapter = new();
     private readonly IReadOnlyList<ITelemetryAdapter> _adapters;
     private readonly TelemetryDiagnosticsCollector _diagnosticsCollector;
     private TrackDefinitionCatalog _trackCatalog;
@@ -123,7 +124,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         (_screenshotPath, _screenshotTab, _screenshotEngineer) = ParseScreenshotArgs(Environment.GetCommandLineArgs());
         _settings = TelemetryAppSettings.Load(out var settingsError);
-        _adapters = CreateAdapters(_settings);
+        _adapters = CreateAdapters(_settings, _syntheticAdapter);
         _coordinator = new TelemetryCoordinator(
             _adapters,
             TimeSpan.FromMilliseconds(16),
@@ -182,10 +183,14 @@ public partial class MainWindow : Window
         return brush;
     }
 
-    private static IReadOnlyList<ITelemetryAdapter> CreateAdapters(TelemetryAppSettings settings)
+    private static IReadOnlyList<ITelemetryAdapter> CreateAdapters(
+        TelemetryAppSettings settings, SyntheticTelemetryAdapter syntheticAdapter)
     {
         var adapters = new List<ITelemetryAdapter>
         {
+            // Integrated synthetic mode (EPIC-5): registered but idle until
+            // started from Ajustes; its snapshots are marked IsSynthetic.
+            syntheticAdapter,
             new LmuUdpTelemetryAdapter(settings.LmuPort),
             new AccUdpTelemetryAdapter(
                 settings.AccHost,
@@ -278,8 +283,14 @@ public partial class MainWindow : Window
     private void RefreshDashboard()
     {
         var now = DateTimeOffset.UtcNow;
-        var fresh = _demoSnapshot ?? SelectSnapshot(
-            _coordinator.GetLatestSnapshots(), _settings.PreferredSimulator);
+        var snapshots = _coordinator.GetLatestSnapshots();
+        // While the synthetic mode runs it wins on screen (with its banner)
+        // so a test is never confused with the real session behind it.
+        var fresh = _demoSnapshot
+            ?? snapshots.FirstOrDefault(snapshot => snapshot.IsSynthetic)
+            ?? SelectSnapshot(snapshots, _settings.PreferredSimulator);
+        SyntheticBadge.Visibility = fresh is { IsSynthetic: true } || _syntheticAdapter.IsRunning
+            ? Visibility.Visible : Visibility.Collapsed;
         var view = _demoSnapshot is not null
             ? new RetainedSessionView(fresh, SessionRetentionState.Live, TimeSpan.Zero, false)
             : _sessionTracker.Observe(fresh, now);
@@ -387,6 +398,30 @@ public partial class MainWindow : Window
         age.TotalMinutes >= 1
             ? $"{(int)age.TotalMinutes} min {age.Seconds:00} s"
             : $"{Math.Max(0, (int)age.TotalSeconds)} s";
+
+    private void OnSyntheticStartClicked(object sender, RoutedEventArgs e)
+    {
+        var scenario = Enum.TryParse<SyntheticScenario>(
+            (SyntheticScenarioCombo.SelectedItem as ComboBoxItem)?.Tag as string, out var parsed)
+            ? parsed : SyntheticScenario.Race;
+        var simulator = (SyntheticSimulatorCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "F1";
+        _syntheticAdapter.StartScenario(new SyntheticOptions(simulator, scenario));
+        SyntheticStartButton.IsEnabled = false;
+        SyntheticStopButton.IsEnabled = true;
+        SyntheticStatusLabel.Text =
+            $"Modo sintético en marcha: {scenario} ({simulator}). Datos falsos; deténlo antes de jugar una sesión real.";
+        _lastSessionIdentityKey = string.Empty;
+        RefreshDashboard();
+    }
+
+    private void OnSyntheticStopClicked(object sender, RoutedEventArgs e)
+    {
+        _syntheticAdapter.StopScenario();
+        SyntheticStartButton.IsEnabled = true;
+        SyntheticStopButton.IsEnabled = false;
+        SyntheticStatusLabel.Text = "Modo sintético detenido.";
+        RefreshDashboard();
+    }
 
     private void OnCloseRaceClicked(object sender, RoutedEventArgs e)
     {
@@ -1148,7 +1183,8 @@ public partial class MainWindow : Window
         TrackOutlineState? outline = null;
         var saveFailed = false;
         var savedButNotApplied = false;
-        if (identity.IsKnown && worldPoints.Length > 0 && (!usable || relearnActive))
+        // Synthetic XY must never be learned or saved as a real outline.
+        if (!snapshot.IsSynthetic && identity.IsKnown && worldPoints.Length > 0 && (!usable || relearnActive))
         {
             var reference = worldPoints.FirstOrDefault(point => point.Car.IsPlayer) ?? worldPoints[0];
             outline = _outlineRecorder.Observe(

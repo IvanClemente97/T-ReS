@@ -256,6 +256,11 @@
                     <Ellipse x:Name="LiveDot" Width="10" Height="10" Fill="#FFF5B544" VerticalAlignment="Center"/>
                     <TextBlock x:Name="ConnectionLabel" Text="ESPERANDO" FontSize="11" FontWeight="Bold"
                                Foreground="#FFF5B544" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                    <Border x:Name="SyntheticBadge" Visibility="Collapsed" Background="#FF3A2A08"
+                            BorderBrush="#FFF5B544" BorderThickness="1" CornerRadius="4"
+                            Padding="7,2" Margin="12,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="MODO SINTÉTICO · DATOS FALSOS" FontSize="10" FontWeight="Bold" Foreground="#FFF5B544"/>
+                    </Border>
                     <Border x:Name="DemoBadge" Visibility="Collapsed" Background="#FF3A2A08"
                             BorderBrush="#FFF5B544" BorderThickness="1" CornerRadius="4"
                             Padding="7,2" Margin="12,0,0,0" VerticalAlignment="Center">
@@ -977,6 +982,32 @@
                             <Button Content="Probar voz" Style="{StaticResource SmallButton}"
                                     Click="OnEngineerVoiceTestClicked"/>
                         </WrapPanel>
+                        <TextBlock Text="PRUEBAS SINTÉTICAS (SIN SIMULADOR)" Style="{StaticResource SectionHeader}" Margin="0,18,0,0"/>
+                        <TextBlock Text="Genera una sesión falsa dentro de la aplicación para probar torre, mapa, ingeniero y retenida sin abrir el juego. Se marca siempre como MODO SINTÉTICO, no se mezcla con una sesión real, no aprende trazados y no debe grabarse en el historial como sesión real. Escenarios de fallo: desconexión, datos corruptos y datos obsoletos."
+                                   Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,7,0,0" TextWrapping="Wrap"/>
+                        <WrapPanel Margin="0,10,0,0">
+                            <ComboBox x:Name="SyntheticScenarioCombo" Width="190" Margin="0,0,10,4" SelectedIndex="0">
+                                <ComboBoxItem Content="Carrera" Tag="Race"/>
+                                <ComboBoxItem Content="Clasificación" Tag="Qualifying"/>
+                                <ComboBoxItem Content="Práctica" Tag="Practice"/>
+                                <ComboBoxItem Content="Desconexión" Tag="Disconnect"/>
+                                <ComboBoxItem Content="Datos corruptos" Tag="CorruptData"/>
+                                <ComboBoxItem Content="Datos obsoletos" Tag="StaleData"/>
+                            </ComboBox>
+                            <ComboBox x:Name="SyntheticSimulatorCombo" Width="120" Margin="0,0,10,4" SelectedIndex="0">
+                                <ComboBoxItem Content="F1" Tag="F1"/>
+                                <ComboBoxItem Content="LMU" Tag="LMU"/>
+                                <ComboBoxItem Content="ACC" Tag="ACC"/>
+                                <ComboBoxItem Content="AC1" Tag="AC1"/>
+                                <ComboBoxItem Content="EVO" Tag="EVO"/>
+                            </ComboBox>
+                            <Button x:Name="SyntheticStartButton" Content="Iniciar sintético" Style="{StaticResource SmallButton}"
+                                    Margin="0,0,10,4" Click="OnSyntheticStartClicked"/>
+                            <Button x:Name="SyntheticStopButton" Content="Detener" Style="{StaticResource SmallButton}"
+                                    Margin="0,0,10,4" IsEnabled="False" Click="OnSyntheticStopClicked"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="SyntheticStatusLabel" Text="Modo sintético detenido."
+                                   Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap"/>
                     </StackPanel>
                 </ScrollViewer>
             </Border>

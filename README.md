@@ -39,6 +39,8 @@ Los tres proyectos mantienen dependencias y ciclos de ejecución separados. Leds
 
 Documentación específica: [LMU](T-ReS-MS/docs/lmu-integration.md), [ACC](T-ReS-MS/docs/acc-integration.md), [F1 25/2026](T-ReS-MS/docs/f1-integration.md), [AC1](T-ReS-MS/docs/ac1-integration.md), [EVO](T-ReS-MS/docs/evo-integration.md).
 
+Para desarrolladores: [CONTRIBUTING.md](CONTRIBUTING.md) · [Arquitectura](T-ReS-MS/docs/architecture.md) · [Modo sintético integrado](T-ReS-MS/docs/synthetic-mode.md) · [Backlog épico](backlog.yml). El trabajo en curso se nombra internamente «0.2.1»; el software generado sigue siendo la versión oficial **0.2.0**.
+
 ### Requisitos
 
 - Windows 10/11 de 64 bits.

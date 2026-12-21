@@ -182,6 +182,13 @@ public sealed record SessionSnapshot(
     IReadOnlyList<CarTelemetry> Cars)
 {
     public string? SessionId { get; init; }
+
+    /// <summary>
+    /// True only for the integrated synthetic mode (EPIC-5). Synthetic
+    /// snapshots must never be recorded as a real session nor used to
+    /// learn a real track outline.
+    /// </summary>
+    public bool IsSynthetic { get; init; }
     public string? TrackId { get; init; }
     public bool IsProvisional { get; init; }
     public SessionPhase Phase { get; init; } = SessionPhase.Unknown;

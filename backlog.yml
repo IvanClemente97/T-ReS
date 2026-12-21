@@ -1,0 +1,122 @@
+# Backlog épico T-ReS Multi-Sim (interno «0.2.1»; software oficial 0.2.0)
+# Fuente versionada; issues en GitHub enlazan aquí. Omitir lo ya hecho.
+version_oficial: "0.2.0"
+nombre_interno_trabajo: "0.2.1"
+milestones: [M0-Fundaciones, M1-Valor-Visible, M2-UX-Analisis, M3-Extensibilidad, M4-Cobertura]
+labels:
+  type: [epic, design, feature, test, verification, docs, ci, bug]
+  priority: [P0, P1, P2, P3]
+  agent: [design, test, verification, integration]
+  area: [adapters, recording, analysis, dashboard, synthetic, docs, api, plugins]
+epics:
+  - id: EPIC-6
+    title: "Documentación para desarrolladores"
+    priority: P0
+    milestone: M0-Fundaciones
+    labels: [type:epic, area:docs]
+    ya_existia: "Docs técnicas T-ReS-MS/docs/* (integraciones, ingeniero, sintéticos CI, validación)."
+    issues:
+      - {id: E6.1, title: "Redactar CONTRIBUTING.md", type: docs, agent: design}
+      - {id: E6.2, title: "Plantillas de issue (bug, feature, simulador) y de PR", type: docs, agent: design}
+      - {id: E6.3, title: "Configurar DocFX en el workflow de CI", type: ci, agent: integration, nota: "docfx.json listo; workflow pendiente de pegar por Ivan (sin permiso workflows)"}
+      - {id: E6.4, title: "Guía de arquitectura con diagramas", type: docs, agent: design}
+      - {id: E6.5, title: "Publicar documentación en GitHub Pages", type: ci, agent: integration, nota: "workflow preparado aparte para Ivan"}
+      - {id: E6.6, title: "Verificar exactitud técnica contra el código", type: verification, agent: verification}
+  - id: EPIC-5
+    title: "Modo de pruebas sintéticas integrado"
+    priority: P0
+    milestone: M0-Fundaciones
+    labels: [type:epic, area:synthetic]
+    ya_existia: "Alimentadores sintéticos por puerto de los 5 sims + malfunction en CI; modo captura --screenshot."
+    issues:
+      - {id: E5.1, title: "Diseñar framework de generadores sintéticos", type: design, agent: design}
+      - {id: E5.2, title: "Generadores por adaptador con perfiles de escenario", type: feature, agent: design}
+      - {id: E5.3, title: "Adaptador virtual en el coordinador", type: feature, agent: design}
+      - {id: E5.4, title: "Pantalla de selección y control de escenarios en la UI", type: feature, agent: design, nota: "Sección en AJUSTES + banner; se suma a la interfaz aprobada"}
+      - {id: E5.5, title: "Pruebas de integración que consuman el modo sintético", type: test, agent: test}
+      - {id: E5.6, title: "Documentar escenarios y cómo añadir nuevos", type: docs, agent: design}
+      - {id: E5.7, title: "Cobertura de escenarios límite (staleness, integridad)", type: verification, agent: verification}
+  - id: EPIC-2
+    title: "Grabación y reproducción de sesiones"
+    priority: P1
+    milestone: M1-Valor-Visible
+    labels: [type:epic, area:recording]
+    ya_existia: "Grabación automática Node+SQLite, retención y pestaña HISTORIAL en PR #5 (incluido en la rama Fase 0). Falta reproducción."
+    issues:
+      - {id: E2.1, title: "Especificar formato de grabación y versionado", type: design, agent: design, estado: "hecho en PR #5 (SQLite versionado)"}
+      - {id: E2.2, title: "Metadatos de sesión", type: design, agent: design, estado: "hecho en PR #5"}
+      - {id: E2.3, title: "Grabador asíncrono sin bloquear UI (mapa 60 Hz)", type: feature, agent: design, estado: "hecho en PR #5"}
+      - {id: E2.4, title: "Reproductor que inyecta snapshots al pipeline", type: feature, agent: design}
+      - {id: E2.5, title: "Controles de reproducción en la UI", type: feature, agent: design}
+      - {id: E2.6, title: "Gestión de almacenamiento y límites", type: feature, agent: design, estado: "hecho en PR #5 (retención/favoritas)"}
+      - {id: E2.7, title: "Pruebas round-trip", type: test, agent: test}
+      - {id: E2.8, title: "Rendimiento: no degradar mapa 60 Hz", type: test, agent: test}
+      - {id: E2.9, title: "Integridad de sesiones grabadas", type: verification, agent: verification}
+  - id: EPIC-7
+    title: "Exportación de datos y API en tiempo real"
+    priority: P1
+    milestone: M1-Valor-Visible
+    labels: [type:epic, area:api]
+    ya_existia: "Export CSV de vueltas en HISTORIAL (PR #5). Faltan JSON completo y API local."
+    issues:
+      - {id: E7.1, title: "Esquema de mensajes y endpoints", type: design, agent: design}
+      - {id: E7.2, title: "Exportadores CSV y JSON de sesiones", type: feature, agent: design}
+      - {id: E7.3, title: "Servidor local HTTP/WebSocket de telemetría", type: feature, agent: design}
+      - {id: E7.4, title: "Loopback y puerto configurable", type: feature, agent: design}
+      - {id: E7.5, title: "Pruebas de contrato", type: test, agent: test}
+      - {id: E7.6, title: "Pruebas de carga con clientes concurrentes", type: test, agent: test}
+      - {id: E7.7, title: "Revisión de seguridad local", type: verification, agent: verification}
+  - id: EPIC-4
+    title: "Dashboard personalizable"
+    priority: P2
+    milestone: M2-UX-Analisis
+    labels: [type:epic, area:dashboard]
+    issues:
+      - {id: E4.1, title: "Modelo de layout y persistencia versionada", type: design, agent: design}
+      - {id: E4.2, title: "Contrato común de widgets y catálogo inicial", type: design, agent: design}
+      - {id: E4.3, title: "Vistas de configuración de layout", type: feature, agent: design}
+      - {id: E4.4, title: "Migración de settings.json entre versiones", type: feature, agent: design}
+      - {id: E4.5, title: "Pruebas de persistencia y migración", type: test, agent: test}
+      - {id: E4.6, title: "Pruebas de UI automatizadas", type: test, agent: test}
+      - {id: E4.7, title: "Compatibilidad hacia atrás de settings.json", type: verification, agent: verification}
+  - id: EPIC-3
+    title: "Análisis y comparación de vueltas"
+    priority: P2
+    milestone: M2-UX-Analisis
+    labels: [type:epic, area:analysis]
+    ya_existia: "Comparativas básicas en HISTORIAL (anterior/mejor histórica/sectores) en PR #5."
+    issues:
+      - {id: E3.1, title: "Modelo de vueltas, sectores y trazada", type: design, agent: design}
+      - {id: E3.2, title: "Motor de métricas y deltas", type: feature, agent: design}
+      - {id: E3.3, title: "Vistas de comparación (curvas, deltas, mapa de calor)", type: feature, agent: design}
+      - {id: E3.4, title: "Exportación de informes de análisis", type: feature, agent: design}
+      - {id: E3.5, title: "Pruebas con datasets sintéticos de referencia", type: test, agent: test}
+      - {id: E3.6, title: "Validar exactitud numérica contra cálculos manuales", type: verification, agent: verification}
+  - id: EPIC-8
+    title: "Sistema de plugins para adaptadores"
+    priority: P3
+    milestone: M3-Extensibilidad
+    labels: [type:epic, area:plugins]
+    issues:
+      - {id: E8.1, title: "Contrato público de plugin (semver)", type: design, agent: design}
+      - {id: E8.2, title: "Descubrimiento y carga con manifiesto", type: feature, agent: design}
+      - {id: E8.3, title: "Aislamiento de fallos de plugin", type: feature, agent: design}
+      - {id: E8.4, title: "Plantilla y plugin de ejemplo", type: feature, agent: design}
+      - {id: E8.5, title: "Pruebas de carga, aislamiento y compatibilidad", type: test, agent: test}
+      - {id: E8.6, title: "Revisión de seguridad de carga de plugins", type: verification, agent: verification}
+  - id: EPIC-1
+    title: "Soporte para más simuladores"
+    priority: P3
+    milestone: M4-Cobertura
+    labels: [type:epic, area:adapters]
+    ya_existia: "Adaptadores LMU, ACC, F1, AC1 y EVO; matriz en docs/audit-and-compatibility-matrix.md."
+    issues:
+      - {id: E1.1, title: "Revisar y versionar contrato de adaptador", type: design, agent: design}
+      - {id: E1.2, title: "Matriz de datos por simulador", type: docs, agent: design}
+      - {id: E1.3, title: "Adaptador iRacing", type: feature, agent: design}
+      - {id: E1.4, title: "Adaptador rFactor 2", type: feature, agent: design}
+      - {id: E1.5, title: "Adaptador Automobilista 2", type: feature, agent: design}
+      - {id: E1.6, title: "Adaptador Assetto Corsa con CSP", type: feature, agent: design}
+      - {id: E1.7, title: "Integrar nuevos adaptadores en coordinador y dashboard", type: feature, agent: design}
+      - {id: E1.8, title: "Pruebas sintéticas por adaptador nuevo", type: test, agent: test}
+      - {id: E1.9, title: "Ficha de auditoría por simulador nuevo", type: docs, agent: verification}
