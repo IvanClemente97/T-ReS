@@ -171,12 +171,7 @@ public static class IsiSnapshotMapper
                 innerTemps = WheelValues(telemetry, t, 208, v2 => v2 - 273.15, -50, 300);
                 brakeTemps = WheelValues(telemetry, t, 24, v2 => v2, -50, 1500);
                 wear = WheelValues(telemetry, t, 152, v2 => v2 * 100, 0, 100);
-                if (isPlayer && playerTelemetryIndex >= 0)
-                {
-                    // LMU tells us exactly which telemetry slot is the player;
-                    // scoring mIsPlayer already identified the car, so this is
-                    // only a consistency anchor, not a second identity source.
-                }
+                _ = playerTelemetryIndex; // scoring mIsPlayer is the identity source
             }
 
             var leaderGap = Gap(timeBehindLeader, lapsBehindLeader, GapKind.TimeToLeader, place);
@@ -285,9 +280,8 @@ public static class IsiSnapshotMapper
     private static GapMeasurement? Gap(double seconds, int laps, GapKind kind, int place)
     {
         if (place <= 1 && kind == GapKind.TimeToLeader) return null;
-        if (laps > 0 && laps < 1000)
-            return new GapMeasurement(laps, kind == GapKind.TimeToLeader ? GapKind.LapsToLeader : GapKind.TimeToCarAhead,
-                GapUnit.Laps);
+        if (laps > 0 && laps < 1000 && kind == GapKind.TimeToLeader)
+            return new GapMeasurement(laps, GapKind.LapsToLeader, GapUnit.Laps);
         return Bin.Finite(seconds, 0, 3600) is double value && value > 0
             ? new GapMeasurement(value, kind, GapUnit.Seconds)
             : null;

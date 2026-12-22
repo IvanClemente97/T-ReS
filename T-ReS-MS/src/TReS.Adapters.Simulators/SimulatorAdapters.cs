@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
@@ -472,7 +471,7 @@ public sealed class Ac1TelemetryAdapter : SharedMemoryAdapterBase
                     Interlocked.Increment(ref _cspRejected);
             }
         }
-        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException)
+        catch (Exception)
         {
             // Stopped or socket closed: CSP is optional, memory path continues.
         }
@@ -519,7 +518,7 @@ public sealed class Ac1TelemetryAdapter : SharedMemoryAdapterBase
         if (_receiveTask is not null)
         {
             try { await _receiveTask.WaitAsync(cancellationToken).ConfigureAwait(false); }
-            catch (Exception ex) when (ex is OperationCanceledException or TimeoutException) { }
+            catch (Exception) { }
             _receiveTask = null;
         }
         lifetime?.Dispose();

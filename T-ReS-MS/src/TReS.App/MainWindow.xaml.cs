@@ -12,8 +12,6 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
-using TReS.Adapters.ACC;
-using TReS.Adapters.AC1;
 using TReS.Adapters.EVO;
 using TReS.Adapters.F1;
 using TReS.Adapters.LMU;
@@ -482,7 +480,7 @@ public partial class MainWindow : Window
 
     private void OnLmuCheckClicked(object sender, RoutedEventArgs e)
     {
-        var diagnosis = _adapters.OfType<LmuUdpTelemetryAdapter>().FirstOrDefault()?.Diagnosis
+        var diagnosis = _adapters.OfType<LmuTelemetryAdapter>().FirstOrDefault()?.DetailDiagnostics
             ?? "LMU: adaptador no creado.";
         LmuCheckLabel.Text = diagnosis + "\n" + LmuPluginCheck.Run();
     }
