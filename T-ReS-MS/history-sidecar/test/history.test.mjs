@@ -43,9 +43,9 @@ after(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-test('health reports version 0.2.0 and rejects bad token', async () => {
+test('health reports version 0.3.0 and rejects bad token', async () => {
   const ok = await call('GET', '/health');
-  assert.equal(ok.body.version, '0.2.0');
+  assert.equal(ok.body.version, '0.3.0');
   const bad = await fetch(base + '/health');
   assert.equal(bad.status, 401);
 });
@@ -272,7 +272,7 @@ test('export json, replay window and /api/v1 aliases', async () => {
             {kind:'rivals',seq:0,tStart:0,hz:2,samples:rivals}]});
   const exp = await call('GET','/api/v1/sessions/replay1/export.json');
   assert.equal(exp.status,200); assert.equal(exp.body.schema,'tres-session-export');
-  assert.equal(exp.body.softwareVersion,'0.2.0');
+  assert.equal(exp.body.softwareVersion,'0.3.0');
   assert.equal(exp.body.traces.player[0].samples.length,41);
   assert.match(exp.body.traces.player[0].sha256,/^[0-9a-f]{64}$/);
   assert.equal(exp.body.integrity.corruptChunks,0);
@@ -285,4 +285,35 @@ test('export json, replay window and /api/v1 aliases', async () => {
   const many = await Promise.all(Array.from({length:12},
     ()=>call('GET','/api/v1/sessions')));
   assert.ok(many.every(r=>r.status===200));
+});
+
+test('LMU derived final classification keeps class and is not official', async () => {
+  const ingest = await call('POST', '/ingest', {
+    session: { id: 'lmu-fuji', simulator: 'lmu', track: 'Fuji', sessionType: 'Carrera',
+      startedAt: '2026-12-22T22:30:00Z', playerName: 'Ivan' },
+    participants: [
+      { id: 'lmu-entry:7', name: 'Ivan', vehicleClass: 'Hypercar', carModel: 'Porsche 963', isPlayer: true },
+      { id: 'lmu-entry:8', name: 'Rival', vehicleClass: 'LMGT3', carModel: 'BMW M4' }
+    ],
+    laps: [
+      { participantId: 'lmu-entry:7', lapNumber: 10, lapMs: 92000,
+        sector1Ms: 31000, sector2Ms: 36000, sector3Ms: 25000, valid: true }
+    ],
+    finalClassification: [
+      { position: 1, participantId: 'lmu-entry:8', name: 'Rival', vehicleClass: 'LMGT3',
+        numLaps: 10, bestLapMs: 91000, gapSeconds: null },
+      { position: 2, participantId: 'lmu-entry:7', name: 'Ivan', vehicleClass: 'Hypercar',
+        isPlayer: true, numLaps: 10, bestLapMs: 92000, gapSeconds: 12.5 }
+    ],
+    finalOfficial: false,
+    close: { complete: false, durationSeconds: 1200 }
+  });
+  assert.equal(ingest.status, 200);
+  const detail = await call('GET', '/sessions/lmu-fuji');
+  assert.equal(detail.body.session.official, false);
+  assert.equal(detail.body.finalClassification.length, 2);
+  assert.equal(detail.body.finalClassification[1].vehicleClass, 'Hypercar');
+  assert.equal(detail.body.finalClassification[1].gapSeconds, 12.5);
+  assert.equal(detail.body.laps[0].sector3Ms, 25000);
+  assert.equal(detail.body.participants[0].vehicleClass, 'Hypercar');
 });

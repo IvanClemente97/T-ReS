@@ -201,7 +201,7 @@
                     <TextBlock DockPanel.Dock="Top" Text="🗺  MAPA DE LA CARRERA" Style="{StaticResource HistHeader}"/>
                     <TextBlock x:Name="LapMapLabel" DockPanel.Dock="Bottom" Style="{StaticResource HistSmall}"
                                TextWrapping="Wrap" Margin="0,6,0,0"/>
-                    <Canvas x:Name="LapMapCanvas" Margin="0,8,0,0" Background="#071426"/>
+                    <Canvas x:Name="LapMapCanvas" Margin="0,8,0,0" Background="#040B14"/>
                 </DockPanel>
                 <DockPanel Grid.Column="2">
                     <DockPanel DockPanel.Dock="Top">

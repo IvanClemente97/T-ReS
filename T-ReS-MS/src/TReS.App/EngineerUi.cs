@@ -10,6 +10,7 @@ using System.Windows.Media;
 using System.Windows.Shapes;
 using TReS.Domain;
 using TReS.Telemetry;
+using TReS.TrackData;
 
 namespace TReS.App;
 
@@ -1147,74 +1148,70 @@ public partial class MainWindow
             return;
         }
 
-        var projected = ProjectPoints(points, width, height, 16);
-        var sectorBrushes = new Brush[]
-        {
-            report.Sectors[0].IsWeakest ? YellowBrush : GreenBrush,
-            report.Sectors[1].IsWeakest ? YellowBrush : GreenBrush,
-            report.Sectors[2].IsWeakest ? YellowBrush : GreenBrush
-        };
-        for (var sector = 0; sector < 3; sector++)
-        {
-            var from = projected.Count * sector / 3;
-            var to = sector == 2 ? projected.Count : projected.Count * (sector + 1) / 3 + 1;
-            var segment = new PointCollection();
-            for (var i = from; i < Math.Min(to, projected.Count); i++)
-                segment.Add(projected[i]);
-            if (sector == 2 && projected.Count > 0)
-                segment.Add(projected[0]);
-            EngineerMiniMap.Children.Add(new Polyline
-            {
-                Points = segment,
-                Stroke = sectorBrushes[sector],
-                StrokeThickness = 3.5,
-                StrokeLineJoin = PenLineJoin.Round
-            });
-        }
+        // Same map as MAPA/TIMING (TrackMapStyle): blueprint grid, glow +
+        // cyan closed outline, uniform scale. Sector strength stays in the
+        // legend/cards, not as a different green/yellow circuit shape.
+        EngineerMiniMap.Background = TrackMapStyle.Background;
+        if (!TrackMapStyle.TryViewport(points, width, height, out var viewport))
+            return;
+        TrackMapStyle.AddGrid(EngineerMiniMap, width, height);
+        TrackMapStyle.AddOutline(EngineerMiniMap, viewport, points, closed: true);
 
         foreach (var car in snapshot.Cars)
         {
-            if (car.LapProgress is not double progress)
+            // Exact XY when the source gives it; otherwise arc-length
+            // projection by lap progress (never by point index).
+            TrackCoordinate? coordinate = null;
+            var world = car.WorldPosition ?? car.Position;
+            if (world is { Kind: PositionKind.World3D, X: double wx, Z: double wz })
+                coordinate = new TrackCoordinate(wx, wz);
+            else if (car.LapProgress is double progress &&
+                     _trackCatalog.TryGet(snapshot.SimulatorId, snapshot.TrackId,
+                         snapshot.TrackName, snapshot.TrackLayout, out var definition) &&
+                     definition is not null &&
+                     TrackMapProjection.TryProjectProgress(definition, progress, out var projectedPoint))
+                coordinate = projectedPoint;
+            if (coordinate is not TrackCoordinate at)
                 continue;
-            var index = Math.Clamp(
-                (int)(progress * projected.Count), 0, projected.Count - 1);
-            var point = projected[index];
+            var point = TrackMapStyle.ToCanvas(viewport, at);
             var isPlayer = car.IsPlayer;
+            var size = isPlayer ? 24d : car.OverallPosition == 1 ? 20d : 18d;
             var dot = new Ellipse
             {
-                Width = isPlayer ? 15 : 7,
-                Height = isPlayer ? 15 : 7,
-                Fill = isPlayer ? CyanBrush : GreyBrush,
-                Stroke = Brushes.White,
-                StrokeThickness = isPlayer ? 2 : 0.8
+                Width = size,
+                Height = size,
+                Fill = GetCarBrush(car),
+                Stroke = isPlayer ? CyanBrush : car.OverallPosition == 1 ? GoldBrush : MarkerStrokeBrush,
+                StrokeThickness = isPlayer || car.OverallPosition == 1 ? 2.5 : 1.5
             };
-            Canvas.SetLeft(dot, point.X - dot.Width / 2);
-            Canvas.SetTop(dot, point.Y - dot.Height / 2);
+            Canvas.SetLeft(dot, point.X - size / 2);
+            Canvas.SetTop(dot, point.Y - size / 2);
             EngineerMiniMap.Children.Add(dot);
+            var label = new TextBlock
+            {
+                Text = car.OverallPosition?.ToString(CultureInfo.InvariantCulture) ?? "—",
+                Foreground = MarkerLabelBrush, FontSize = 10, FontWeight = FontWeights.Bold,
+                Width = size, TextAlignment = TextAlignment.Center, IsHitTestVisible = false
+            };
+            Canvas.SetLeft(label, point.X - size / 2);
+            Canvas.SetTop(label, point.Y - 7);
+            EngineerMiniMap.Children.Add(label);
             if (isPlayer)
             {
-                var label = new Border
+                var name = new TextBlock
                 {
-                    Background = CyanBrush,
-                    CornerRadius = new CornerRadius(4),
-                    Padding = new Thickness(6, 1, 6, 1),
-                    Child = new TextBlock
-                    {
-                        Text = "TÚ",
-                        FontSize = 10,
-                        FontWeight = FontWeights.Bold,
-                        Foreground = new SolidColorBrush(Color.FromRgb(0x04, 0x26, 0x3A))
-                    }
+                    Text = car.Driver.DisplayName, Foreground = CyanBrush,
+                    FontSize = 11, FontWeight = FontWeights.Bold, IsHitTestVisible = false
                 };
-                Canvas.SetLeft(label, point.X + 10);
-                Canvas.SetTop(label, point.Y - 10);
-                EngineerMiniMap.Children.Add(label);
+                Canvas.SetLeft(name, point.X + size / 2 + 4);
+                Canvas.SetTop(name, point.Y - 8);
+                EngineerMiniMap.Children.Add(name);
             }
         }
 
         var weakest = report.WeakestSector;
         EngineerMiniMapLegend.Text =
-            "● S1  ● S2  ● S3" +
+            "Mismo mapa que MAPA · ● S1  ● S2  ● S3" +
             (weakest is not null ? $"   ⚠ Sector débil: S{weakest.Sector}" : string.Empty);
     }
 
@@ -1235,7 +1232,7 @@ public partial class MainWindow
         TopOutlineCanvas.Children.Add(new Polyline
         {
             Points = collection,
-            Stroke = CyanBrush,
+            Stroke = TrackMapStyle.Line,
             StrokeThickness = 1.6,
             StrokeLineJoin = PenLineJoin.Round
         });

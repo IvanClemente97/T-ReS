@@ -1,8 +1,8 @@
 # Arquitectura de T-ReS MS
 
-Verificado contra el código de `main` 0.2.0 (merge `a744940`) en la Fase 0
-interna «0.2.1». La versión oficial del software generado sigue siendo
-**0.2.0**. Esta fase se suma a la interfaz nueva aprobada (muro de boxes
+Verificado contra el código de `main` 0.3.0 (merge `a744940`) en la Fase 0
+La versión oficial del software generado es
+**0.3.0**. Esta fase se suma a la interfaz nueva aprobada (muro de boxes
 azul, timetable unificada, modo ingeniero automático con voz, mapa exacto
 a 60 Hz, telemetría retenida con «Cerrar carrera»); no la sustituye.
 
@@ -81,7 +81,7 @@ duplican.
 La grabación de sesiones con sidecar Node.js + SQLite y la pestaña
 HISTORIAL (eventos completos, clasificación final oficial y juegos de
 neumáticos de F1) vienen del PR #5 y forman parte de esta rama: interfaz
-nueva + histórico + Fase 0 todo junto, versión oficial 0.2.0. El
+nueva + histórico + Fase 0 todo junto, versión oficial 0.3.0. El
 grabador ignora snapshots con `IsSynthetic = true`: el modo sintético
 nunca se graba como sesión real. Detalle en [history.md](history.md).
 
@@ -100,4 +100,4 @@ sintéticos desde su especificación oficial.
 - [x] Mapa 60 Hz (no 30 del backlog original) contrastado con `CompositionTarget.Rendering`.
 - [x] Retenida, ingeniero/voz y torre única contrastados con su código.
 - [x] Historial del PR #5 incluido en esta rama; sintético excluido de la grabación.
-- [x] Versión oficial 0.2.0; «0.2.1» solo interno.
+- [x] Versión oficial 0.3.0.

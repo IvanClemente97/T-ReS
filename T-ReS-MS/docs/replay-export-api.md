@@ -1,4 +1,4 @@
-# Replay, exportación JSON y API local (interno «0.2.1», software 0.2.0)
+# Replay, exportación JSON y API local (software 0.3.0)
 
 Suma a la interfaz aprobada y al HISTORIAL existente; no sustituye nada.
 
@@ -19,7 +19,7 @@ eventos, setup y cambios, notas del ingeniero, clasificación final,
 metadatos y trazas descomprimidas con leyenda de campos
 (`playerFields`/`rivalFields`), hash SHA-256 por bloque e integridad
 (bloques corruptos contados y omitidos, nunca servidos como buenos).
-Esquema `tres-session-export` v1, `softwareVersion: 0.2.0`. El CSV de
+Esquema `tres-session-export` v1, `softwareVersion: 0.3.0`. El CSV de
 vueltas sigue existiendo.
 
 ## API local v1

@@ -271,14 +271,20 @@ public partial class HistoryControl : UserControl
                 leaderTime ??= total;
                 var gap = entry.GetProperty("position").GetInt32() == 1
                     ? "—"
-                    : total is double value && leaderTime is double leader && value >= leader
-                        ? $"+{value - leader:0.000}"
-                        : "—";
+                    : HistoryClient.NullableInt(entry, "lapsBehind") is int lapsBehind and > 0
+                        ? $"+{lapsBehind} vuelta{(lapsBehind == 1 ? string.Empty : "s")}"
+                        : HistoryClient.NullableDouble(entry, "gapSeconds") is double gapSeconds
+                            ? $"+{gapSeconds:0.000}"
+                            : total is double value && leaderTime is double leader && value >= leader
+                                ? $"+{value - leader:0.000}"
+                                : "—";
                 var name = HistoryClient.NullableString(entry, "name") ?? "—";
+                var vehicleClass = HistoryClient.NullableString(entry, "vehicleClass");
                 FinalPanel.Children.Add(Row(new[]
                 {
                     $"{entry.GetProperty("position").GetInt32()}",
                     $"{HistoryClient.NullableInt(entry, "raceNumber")?.ToString(CultureInfo.InvariantCulture) ?? "—"}  {Code(name)}  {name}" +
+                    (vehicleClass is null ? string.Empty : $"  [{vehicleClass}]") +
                     (isPlayer ? "  TÚ" : string.Empty),
                     gap,
                     $"{HistoryClient.NullableInt(entry, "pitStops")?.ToString(CultureInfo.InvariantCulture) ?? "—"}",

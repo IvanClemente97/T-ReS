@@ -1,12 +1,12 @@
 ; Inno Setup installer definition for T-ReS Multi-Sim.
 ; Version rule (Ivan, 2026-12-21): every generated software is version
-; 0.2.0. Do not bump the version in builds or installer.
+; 0.3.0. Do not bump the version in builds or installer.
 
 #define MyAppName "T-ReS Multi-Sim"
 
 #ifndef MyAppVersion
 
- #define MyAppVersion "0.2.0"
+ #define MyAppVersion "0.3.0"
 
 #endif
 

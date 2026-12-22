@@ -17,6 +17,21 @@ public sealed record LapTraceSegment(
     int LapNumber, bool Inferred, IReadOnlyList<LapTraceSample> Samples)
 {
     public double DurationSeconds => Samples.Count < 2 ? 0 : Samples[^1].T - Samples[0].T;
+
+    /// <summary>Fraction of the lap covered by recorded progress (0..1).</summary>
+    public double Coverage
+    {
+        get
+        {
+            var progresses = Samples.Where(s => s.LapProgress is not null)
+                .Select(s => s.LapProgress!.Value).ToArray();
+            return progresses.Length == 0 ? 0 : progresses.Max() - progresses.Min();
+        }
+    }
+
+    /// <summary>A lap that can honestly be compared: (almost) full coverage.
+    /// Partial out/in-laps and pit fragments are never the "fastest lap".</summary>
+    public bool IsComplete => Coverage >= 0.9 && Samples.Count >= 50;
     public double? MaxSpeedKmh => Samples.Select(s => s.SpeedKmh).Max();
     public int GearChanges
     {
@@ -122,19 +137,50 @@ public static class LapTraceAnalysis
         return result;
     }
 
-    /// <summary>Channel value nearest a lap progress, for chart resampling.</summary>
+    /// <summary>Channel value at a lap progress, linearly interpolated
+    /// between the bracketing recorded samples (20 Hz trace: nearest-sample
+    /// steps made pedals/gear look blocky and offset vs the map cursor).</summary>
     public static double? ValueAtProgress(
         LapTraceSegment segment, double progress, Func<LapTraceSample, double?> channel)
     {
-        LapTraceSample? best = null;
-        var bestDistance = double.MaxValue;
+        LapTraceSample? previous = null;
         foreach (var sample in segment.Samples)
         {
             if (sample.LapProgress is not double current || channel(sample) is null) continue;
-            var distance = Math.Abs(current - progress);
-            if (distance < bestDistance) { bestDistance = distance; best = sample; }
+            if (current >= progress)
+            {
+                if (previous?.LapProgress is not double before || current <= before ||
+                    channel(previous) is not double beforeValue)
+                    return Math.Abs(current - progress) <= 0.02 ? channel(sample) : null;
+                var fraction = (progress - before) / (current - before);
+                return beforeValue + (channel(sample)!.Value - beforeValue) * fraction;
+            }
+            previous = sample;
         }
-        return best is null || bestDistance > 0.02 ? null : channel(best);
+        return previous is not null && Math.Abs(previous.LapProgress!.Value - progress) <= 0.02
+            ? channel(previous) : null;
+    }
+
+    /// <summary>Exact XY at a lap progress, interpolated between recorded
+    /// samples so the A/B map markers glide instead of stepping at 20 Hz.</summary>
+    public static (double X, double Z)? PositionAtProgress(LapTraceSegment segment, double progress)
+    {
+        LapTraceSample? previous = null;
+        foreach (var sample in segment.Samples)
+        {
+            if (sample.LapProgress is not double current ||
+                sample.WorldX is null || sample.WorldZ is null) continue;
+            if (current >= progress)
+            {
+                if (previous?.LapProgress is not double before || current <= before)
+                    return (sample.WorldX.Value, sample.WorldZ.Value);
+                var fraction = (progress - before) / (current - before);
+                return (previous.WorldX!.Value + (sample.WorldX.Value - previous.WorldX.Value) * fraction,
+                        previous.WorldZ!.Value + (sample.WorldZ.Value - previous.WorldZ.Value) * fraction);
+            }
+            previous = sample;
+        }
+        return previous is null ? null : (previous.WorldX!.Value, previous.WorldZ!.Value);
     }
 
     /// <summary>Theoretical optimum: sum of the best recorded sector times

@@ -1,4 +1,4 @@
-# Simuladores: investigación, matriz y guías (interno 0.2.1, software 0.2.0)
+# Simuladores: investigación, matriz y guías (software 0.3.0)
 
 Estado: implementado en código con tests sintéticos derivados de las
 especificaciones/layouts documentados. **Nada de esto sustituye la validación

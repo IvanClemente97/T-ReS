@@ -1,6 +1,6 @@
 # LMU paso a paso (Windows): plugin LMU-Socket y alternativas
 
-T-ReS MS (software 0.2.0) lee LMU por UDP 5000 desde el plugin comunitario
+T-ReS MS (software 0.3.0) lee LMU por UDP 5000 desde el plugin comunitario
 **LMU-Socket 0.2.2**. LMU no envía UDP por sí mismo. T-ReS no instala ni
 modifica el juego: AJUSTES → «Comprobar LMU» solo lee y diagnostica.
 

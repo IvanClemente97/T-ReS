@@ -48,6 +48,8 @@ public sealed class HistoryRecorder
     private string? _pendingVerdictField;
     private bool _finalSent;
     private bool _headerSent;
+    private SessionSnapshot? _lastSnapshot;
+    private readonly Dictionary<string, int> _lastCompletedLaps = new();
     private JsonObject? _pendingPayload;
     private Task _flushTask = Task.CompletedTask;
 
@@ -56,13 +58,26 @@ public sealed class HistoryRecorder
     public string? StatusText { get; private set; }
 
     private static string IdentityOf(SessionSnapshot snapshot) =>
-        $"{snapshot.SimulatorId}|{snapshot.SessionId}|{snapshot.TrackId}|{snapshot.TrackName}|{snapshot.Phase}|{snapshot.SessionDetail}";
+        // LMU native (SessionId set) and LMU-Socket (null) are the same
+        // session: identity by simulator+track+phase so switching source
+        // mid-session does not fragment the recording.
+        snapshot.SimulatorId == "lmu"
+            ? $"lmu|{snapshot.TrackId}|{snapshot.TrackName}|{snapshot.Phase}"
+            : $"{snapshot.SimulatorId}|{snapshot.SessionId}|{snapshot.TrackId}|{snapshot.TrackName}|{snapshot.Phase}|{snapshot.SessionDetail}";
 
     public void Observe(SessionSnapshot snapshot, IReadOnlyList<string> engineerNotes)
     {
         lock (_gate)
         {
             var identity = IdentityOf(snapshot);
+            // Session finishing changes Phase: keep recording into the same
+            // session so the derived final classification lands in it,
+            // instead of opening a new empty fragment.
+            if (snapshot.Phase == SessionPhase.Finished && _identity is not null &&
+                _lastSnapshot is not null &&
+                _lastSnapshot.SimulatorId == snapshot.SimulatorId &&
+                _lastSnapshot.TrackName == snapshot.TrackName)
+                identity = _identity;
             if (identity == _suppressedIdentity)
                 return;
             if (identity != _identity)
@@ -79,11 +94,14 @@ public sealed class HistoryRecorder
                 _changeSeq = 0;
                 _sentLapKeys.Clear();
                 _sentEventKeys.Clear();
+                _lastCompletedLaps.Clear();
+                _lastSnapshot = null;
                 _lastSetup = null;
                 _finalSent = false;
                 _headerSent = false;
             }
 
+            _lastSnapshot = snapshot;
             var payload = PayloadLocked(snapshot);
             CollectParticipants(snapshot, payload);
             CollectLaps(snapshot, payload);
@@ -138,6 +156,8 @@ public sealed class HistoryRecorder
         if (_sessionId is null || _pendingPayload is null)
             return;
         var payload = _pendingPayload;
+        if (!_finalSent && _lastSnapshot is not null)
+            CollectDerivedFinal(_lastSnapshot, payload);
         payload["close"] = new JsonObject
         {
             ["endedAt"] = DateTimeOffset.UtcNow.ToString("o", CultureInfo.InvariantCulture),
@@ -237,6 +257,8 @@ public sealed class HistoryRecorder
                 ["name"] = car.Driver.DisplayName,
                 ["raceNumber"] = car.RaceNumber,
                 ["team"] = car.Driver.TeamName,
+                ["vehicleClass"] = car.Driver.VehicleClass,
+                ["carModel"] = car.Driver.CarModel,
                 ["teamColor"] = car.TeamColor,
                 ["isPlayer"] = car.IsPlayer
             });
@@ -269,8 +291,47 @@ public sealed class HistoryRecorder
             }
         }
 
-        // Sims without per-car history: at least the player's laps.
+        // Sims without per-car lap history (LMU native/socket, rF2, AMS2,
+        // ACC…): derive each completed lap from CompletedLaps + LastLap +
+        // last-lap sectors, for every car. This is what makes LMU laps,
+        // sectors and the final classification exist in HISTORIAL at all.
         if (snapshot.LapHistoryByParticipant.Count == 0)
+        {
+            foreach (var car in snapshot.Cars)
+            {
+                var participantId = car.ParticipantId ?? car.Driver.DriverId;
+                if (car.CompletedLaps is not int completed || completed <= 0 ||
+                    car.LastLap is not TimeSpan lastLap || lastLap <= TimeSpan.Zero)
+                {
+                    if (car.CompletedLaps is int seen)
+                        _lastCompletedLaps[participantId] = Math.Max(
+                            _lastCompletedLaps.GetValueOrDefault(participantId), seen);
+                    continue;
+                }
+                var previous = _lastCompletedLaps.TryGetValue(participantId, out var prev)
+                    ? prev : completed - 1; // first sighting: last lap is real
+                _lastCompletedLaps[participantId] = completed;
+                if (completed <= previous)
+                    continue;
+                var key = $"{participantId}|{completed}|{(int)lastLap.TotalMilliseconds}";
+                if (!_sentLapKeys.Add(key))
+                    continue;
+                array.Add(new JsonObject
+                {
+                    ["participantId"] = participantId,
+                    ["lapNumber"] = completed,
+                    ["lapMs"] = (int)lastLap.TotalMilliseconds,
+                    ["sector1Ms"] = car.Sector1Time is TimeSpan s1 ? (int)s1.TotalMilliseconds : null,
+                    ["sector2Ms"] = car.Sector2Time is TimeSpan s2 ? (int)s2.TotalMilliseconds : null,
+                    ["sector3Ms"] = car.Sector3Time is TimeSpan s3 ? (int)s3.TotalMilliseconds : null,
+                    ["valid"] = true,
+                    ["compound"] = car.TyreCompound
+                });
+            }
+        }
+
+        // Sims without per-car history: at least the player's laps.
+        if (snapshot.LapHistoryByParticipant.Count == 0 && snapshot.PlayerLapHistory.Count > 0)
         {
             var player = snapshot.Cars.FirstOrDefault(car => car.IsPlayer);
             if (player is null)
@@ -475,7 +536,7 @@ public sealed class HistoryRecorder
                 Round(player.LapProgress),
                 player.CurrentSector,
                 player.TyreCompound, player.TyreAgeLaps,
-                Round(player.FuelInTankKg),
+                Round(player.FuelInTankKg ?? player.FuelLiters),
                 // Appended field (index 17): current lap number, so lap
                 // analysis does not have to infer it. Older traces lack it.
                 player.CompletedLaps is int completed ? JsonValue.Create(completed + 1) : null
@@ -541,8 +602,17 @@ public sealed class HistoryRecorder
 
     private void CollectFinal(SessionSnapshot snapshot, JsonObject payload)
     {
-        if (_finalSent || snapshot.FinalClassification is not { Count: > 0 } final)
+        if (_finalSent)
             return;
+        if (snapshot.FinalClassification is not { Count: > 0 } final)
+        {
+            // LMU and friends send no official final packet: when the
+            // session finishes, record the last known classification
+            // (labelled not official) instead of an empty panel.
+            if (snapshot.Phase == SessionPhase.Finished)
+                CollectDerivedFinal(snapshot, payload);
+            return;
+        }
         _finalSent = true;
         var byIndex = snapshot.Cars.ToDictionary(
             car => car.ParticipantId ?? string.Empty, car => car);
@@ -580,6 +650,42 @@ public sealed class HistoryRecorder
         }
 
         payload["finalClassification"] = array;
+        payload["finalOfficial"] = true;
+    }
+
+    /// <summary>Last-known classification from the live tower (position,
+    /// class, laps, gap, best lap). Used for LMU/rF2/AMS2/ACC, which have
+    /// no F1-style final packet; flagged finalOfficial=false end to end.</summary>
+    private void CollectDerivedFinal(SessionSnapshot snapshot, JsonObject payload)
+    {
+        if (_finalSent || snapshot.Cars.Count == 0)
+            return;
+        _finalSent = true;
+        var array = new JsonArray();
+        foreach (var car in snapshot.Cars
+                     .OrderBy(c => c.OverallPosition ?? int.MaxValue))
+        {
+            array.Add(new JsonObject
+            {
+                ["position"] = car.OverallPosition,
+                ["participantId"] = car.ParticipantId ?? car.Driver.DriverId,
+                ["name"] = car.Driver.DisplayName,
+                ["raceNumber"] = car.RaceNumber,
+                ["team"] = car.Driver.TeamName,
+                ["vehicleClass"] = car.Driver.VehicleClass,
+                ["carModel"] = car.Driver.CarModel,
+                ["teamColor"] = car.TeamColor,
+                ["isPlayer"] = car.IsPlayer,
+                ["numLaps"] = car.CompletedLaps,
+                ["pitStops"] = car.PitStops,
+                ["resultLabel"] = "Última clasificación conocida",
+                ["bestLapMs"] = car.BestLap is TimeSpan best ? (int)best.TotalMilliseconds : null,
+                ["gapSeconds"] = car.LeaderGap is { Unit: GapUnit.Seconds } gap ? gap.Value : null,
+                ["lapsBehind"] = car.LeaderGap is { Unit: GapUnit.Laps } laps ? (int)laps.Value : null
+            });
+        }
+        payload["finalClassification"] = array;
+        payload["finalOfficial"] = false;
     }
 
     private JsonObject SummaryOf(SessionSnapshot snapshot)

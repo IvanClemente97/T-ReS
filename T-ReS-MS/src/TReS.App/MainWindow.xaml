@@ -250,7 +250,7 @@
                 <StackPanel DockPanel.Dock="Bottom" Margin="14,10">
                     <TextBlock x:Name="SessionStatusLabel" Text="" Foreground="{StaticResource MutedBrush}"
                                FontSize="10" TextWrapping="Wrap"/>
-                    <TextBlock x:Name="SidebarVersionLabel" Text="T-ReS MS · 0.2.0" Foreground="{StaticResource MutedBrush}"
+                    <TextBlock x:Name="SidebarVersionLabel" Text="T-ReS MS · 0.3.0" Foreground="{StaticResource MutedBrush}"
                                FontSize="10" Margin="0,6,0,0"/>
                 </StackPanel>
                 <StackPanel>

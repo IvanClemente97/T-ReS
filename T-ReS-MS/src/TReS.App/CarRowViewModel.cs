@@ -59,16 +59,16 @@ public sealed class EngineerRowViewModel : INotifyPropertyChanged
     private string _tyreAge = "—";
     private string _pitStops = "—";
     private string _lastLap = "—";
-    private string _classLabel = "—";
-    private bool _isFirstOfClass;
     private bool _isPlayer;
     private bool _showCutLine;
     private double _rowHeight = 38;
     private Brush _teamBrush = Brushes.Gray;
+    private string _classLabel = "—";
+    private Brush _classBrush = Brushes.Gray;
+    private bool _isFirstOfClass;
     private Brush _sector1Brush = Brushes.Gray;
     private Brush _sector2Brush = Brushes.Gray;
     private Brush _sector3Brush = Brushes.Gray;
-    private Brush _classBrush = Brushes.Gray;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -85,17 +85,16 @@ public sealed class EngineerRowViewModel : INotifyPropertyChanged
     public string TyreAge { get => _tyreAge; set => Set(ref _tyreAge, value); }
     public string PitStops { get => _pitStops; set => Set(ref _pitStops, value); }
     public string LastLap { get => _lastLap; set => Set(ref _lastLap, value); }
-    /// <summary>Multiclass chip text, e.g. "Hypercar · P2"; «—» without class data.</summary>
-    public string ClassLabel { get => _classLabel; set => Set(ref _classLabel, value); }
-    public bool IsFirstOfClass { get => _isFirstOfClass; set => Set(ref _isFirstOfClass, value); }
     public bool IsPlayer { get => _isPlayer; set => Set(ref _isPlayer, value); }
     public bool ShowCutLine { get => _showCutLine; set => Set(ref _showCutLine, value); }
     public double RowHeight { get => _rowHeight; set => Set(ref _rowHeight, value); }
     public Brush TeamBrush { get => _teamBrush; set => Set(ref _teamBrush, value); }
+    public string ClassLabel { get => _classLabel; set => Set(ref _classLabel, value); }
+    public Brush ClassBrush { get => _classBrush; set => Set(ref _classBrush, value); }
+    public bool IsFirstOfClass { get => _isFirstOfClass; set => Set(ref _isFirstOfClass, value); }
     public Brush Sector1Brush { get => _sector1Brush; set => Set(ref _sector1Brush, value); }
     public Brush Sector2Brush { get => _sector2Brush; set => Set(ref _sector2Brush, value); }
     public Brush Sector3Brush { get => _sector3Brush; set => Set(ref _sector3Brush, value); }
-    public Brush ClassBrush { get => _classBrush; set => Set(ref _classBrush, value); }
 
     private void Set<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
     {

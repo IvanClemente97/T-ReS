@@ -41,6 +41,19 @@ public sealed record LmuScoringVehicle(
     double? LastSector1Seconds = null,
     double? LastSector2Seconds = null);
 
+/// <summary>Player/all-car physics channels from TelemInfoV01 (throttle,
+/// brake, gear…), keyed by the same mID as scoring. Without these the lap
+/// analysis trace for LMU-Socket sessions has no pedals/gear at all.</summary>
+public sealed record LmuTelemetryVehicle(
+    int Id,
+    int? Gear,
+    double? Throttle,
+    double? Brake,
+    double? Steering,
+    double? FuelLiters,
+    double? SpeedKmh,
+    bool? DrsActive);
+
 public sealed record LmuScoringChunk(
     int ScoringSequence,
     int ChunkIndex,
@@ -178,12 +191,94 @@ public static class LmuJsonPacketParser
             TimeBehindNextSeconds: GetOptionalDouble(item, "mTimeBehindNext"),
             PitStops: GetOptionalInt32(item, "mNumPitstops") ?? GetOptionalInt32(item, "mNumPitStops"),
             InPits: GetOptionalBool(item, "mInPits"),
-            CurrentSector: GetOptionalInt32(item, "mSector") is int sector && sector is >= 0 and <= 2
-                ? sector + 1 : null,
+            // ISI mSector: 0 = sector 3, 1 = sector 1, 2 = sector 2.
+            CurrentSector: GetOptionalInt32(item, "mSector") switch
+            {
+                0 => 3, 1 => 1, 2 => 2, _ => null
+            },
             BestSector1Seconds: GetOptionalDouble(item, "mBestSector1"),
             BestSector2Seconds: GetOptionalDouble(item, "mBestSector2"),
             LastSector1Seconds: GetOptionalDouble(item, "mLastSector1"),
             LastSector2Seconds: GetOptionalDouble(item, "mLastSector2"));
+        return true;
+    }
+
+    /// <summary>Parse a TelemInfoV01 datagram. The plugin sends either one
+    /// vehicle object or an array under mVehicles/vehicles depending on the
+    /// telemetry mode; both shapes are accepted, field names are the ISI
+    /// struct names. Unknown/absent channels stay null, never invented.</summary>
+    public static bool TryParseTelemetry(
+        ReadOnlyMemory<byte> utf8Json, out IReadOnlyList<LmuTelemetryVehicle> vehicles)
+    {
+        vehicles = Array.Empty<LmuTelemetryVehicle>();
+        try
+        {
+            using var document = JsonDocument.Parse(utf8Json);
+            var root = document.RootElement;
+            if (!HasType(root, "TelemInfoV01"))
+                return false;
+            var list = new List<LmuTelemetryVehicle>();
+            if (TryGetArrayAny(root, out var array, "mVehicles", "vehicles", "Vehicles", "mTelemInfo"))
+            {
+                foreach (var item in array.EnumerateArray())
+                    if (TryParseTelemetryVehicle(item, out var vehicle) && vehicle is not null)
+                        list.Add(vehicle);
+            }
+            else if (TryParseTelemetryVehicle(root, out var single) && single is not null)
+            {
+                list.Add(single);
+            }
+            vehicles = list;
+            return list.Count > 0;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static bool TryParseTelemetryVehicle(JsonElement item, out LmuTelemetryVehicle? vehicle)
+    {
+        vehicle = null;
+        if (item.ValueKind != JsonValueKind.Object ||
+            !TryGetInt32Any(item, out var id, "mID", "id", "Id"))
+            return false;
+        double? Channel(params string[] names)
+        {
+            foreach (var name in names)
+                if (GetOptionalDouble(item, name) is double value && value is >= -1 and <= 1)
+                    return Math.Clamp(value, -1, 1);
+            return null;
+        }
+        double? speed = null;
+        if (item.TryGetProperty("mLocalVel", out var vel) || item.TryGetProperty("localVel", out vel))
+        {
+            double? vx = null, vy = null, vz = null;
+            if (vel.ValueKind == JsonValueKind.Object)
+            {
+                vx = GetOptionalDouble(vel, "x") ?? GetOptionalDouble(vel, "X");
+                vy = GetOptionalDouble(vel, "y") ?? GetOptionalDouble(vel, "Y");
+                vz = GetOptionalDouble(vel, "z") ?? GetOptionalDouble(vel, "Z");
+            }
+            else if (vel.ValueKind == JsonValueKind.Array && vel.GetArrayLength() >= 3)
+            {
+                vx = NumberOrNull(vel[0]); vy = NumberOrNull(vel[1]); vz = NumberOrNull(vel[2]);
+            }
+            if (vx is double x && vy is double y && vz is double z)
+            {
+                var kmh = Math.Sqrt(x * x + y * y + z * z) * 3.6;
+                if (kmh is >= 0 and <= 500) speed = kmh;
+            }
+        }
+        vehicle = new LmuTelemetryVehicle(
+            id,
+            GetOptionalInt32(item, "mGear") is int gear && gear is >= -1 and <= 10 ? gear : null,
+            Channel("mUnfilteredThrottle", "mFilteredThrottle", "throttle"),
+            Channel("mUnfilteredBrake", "mFilteredBrake", "brake"),
+            Channel("mUnfilteredSteering", "mFilteredSteering", "steering"),
+            GetOptionalDouble(item, "mFuel") is double fuel && fuel is >= 0 and <= 1000 ? fuel : null,
+            speed,
+            GetOptionalBool(item, "mDrsActive") ?? GetOptionalBool(item, "mDRSActive"));
         return true;
     }
 
@@ -329,6 +424,14 @@ public static class LmuSnapshotMapper
         LmuSessionInfo session,
         LmuScoringAssembly assembly,
         DateTimeOffset receivedAt,
+        out SessionSnapshot? snapshot) =>
+        TryCreateSnapshot(session, assembly, receivedAt, null, out snapshot);
+
+    public static bool TryCreateSnapshot(
+        LmuSessionInfo session,
+        LmuScoringAssembly assembly,
+        DateTimeOffset receivedAt,
+        IReadOnlyDictionary<int, LmuTelemetryVehicle>? telemetryById,
         out SessionSnapshot? snapshot)
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -396,11 +499,39 @@ public static class LmuSnapshotMapper
                     ? new GapMeasurement(next, GapKind.TimeToCarAhead, GapUnit.Seconds) : null,
                 PitStops = vehicle.PitStops,
                 CurrentSector = vehicle.CurrentSector,
+                // ISI sector2 fields are cumulative (S1+S2): S2 and S3 are
+                // differences of the same lap. Best S3 cannot be derived
+                // (best fields come from different laps) and stays null;
+                // the tower shows last-lap S3, which is real (Fuji included).
                 BestSector1Time = ToLapTime(vehicle.BestSector1Seconds),
-                BestSector2Time = ToLapTime(vehicle.BestSector2Seconds),
+                BestSector2Time = Difference(vehicle.BestSector2Seconds, vehicle.BestSector1Seconds),
                 Sector1Time = ToLapTime(vehicle.LastSector1Seconds),
-                Sector2Time = ToLapTime(vehicle.LastSector2Seconds),
+                Sector2Time = Difference(vehicle.LastSector2Seconds, vehicle.LastSector1Seconds),
+                Sector3Time = Difference(vehicle.LastLapSeconds, vehicle.LastSector2Seconds),
                 Position = position,
+                SpeedKmh = telemetryById is not null &&
+                           telemetryById.TryGetValue(vehicle.Id, out var telem) &&
+                           telem.SpeedKmh is double kmh
+                    ? (int)Math.Round(kmh) : null,
+                Throttle = telemetryById is not null &&
+                           telemetryById.TryGetValue(vehicle.Id, out var telem2)
+                    ? telem2.Throttle : null,
+                Brake = telemetryById is not null &&
+                        telemetryById.TryGetValue(vehicle.Id, out var telem3)
+                    ? telem3.Brake : null,
+                Steering = telemetryById is not null &&
+                           telemetryById.TryGetValue(vehicle.Id, out var telem4)
+                    ? telem4.Steering : null,
+                Gear = telemetryById is not null &&
+                       telemetryById.TryGetValue(vehicle.Id, out var telem5)
+                    ? telem5.Gear : null,
+                FuelLiters = telemetryById is not null &&
+                             telemetryById.TryGetValue(vehicle.Id, out var telem6)
+                    ? telem6.FuelLiters : null,
+                DrsActive = telemetryById is not null &&
+                            telemetryById.TryGetValue(vehicle.Id, out var telem7)
+                    ? telem7.DrsActive : null,
+                InPits = vehicle.InPits,
                 Gap = gap,
                 LeaderGap = gap,
                 WorldPosition = hasWorldPosition ? position : null,
@@ -433,6 +564,11 @@ public static class LmuSnapshotMapper
         };
         return true;
     }
+
+    private static TimeSpan? Difference(double? cumulative, double? previous) =>
+        cumulative is double c && previous is double p && c > p
+            ? ToLapTime(c - p)
+            : null;
 
     private static TimeSpan? ToLapTime(double? seconds) =>
         seconds is > 0 && double.IsFinite(seconds.Value)

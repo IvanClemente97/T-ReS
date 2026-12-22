@@ -69,7 +69,16 @@ La marca del fabricante no se deduce del texto del modelo. El adaptador conserva
   `mEndET-mCurrentET`.
 - La fase de sesión numérica de LMU todavía se conserva como desconocida en el dominio hasta validar el mapeo de enumeraciones.
 - No se dispone de manufacturer, team name ni class position en los campos de scoring utilizados.
-- El adaptador no consume todavía `TelemInfoV01`; el objetivo actual es clasificación y mapa de parrilla.
+- El adaptador consume `TelemInfoV01` (marcha, acelerador, freno, dirección,
+  combustible y velocidad por `mLocalVel`) y lo fusiona por `mID` con el
+  scoring: la traza de análisis por vuelta de LMU-Socket tiene canales reales.
+- Sectores ISI: `mSector` 0 = sector 3, 1 = sector 1, 2 = sector 2;
+  `mLastSector2`/`mBestSector2` son acumulativos (S1+S2), así que S2 y S3 de
+  la última vuelta son diferencias de la misma vuelta. No existe un mejor S3
+  real en el scoring ISI (los campos best vienen de vueltas distintas) y no
+  se inventa: la torre muestra S1/S2/S3 de la última vuelta completada.
+- La torre agrupa por clase real (`mVehicleClass`: Hypercar, LMGT3…) con chip
+  de clase y posición en clase cuando hay multiclass.
 - Los timestamps del snapshot representan hora local de recepción, no reloj UTC de captura del simulador.
 
 ## Fuentes

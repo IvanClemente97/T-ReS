@@ -38,7 +38,7 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
-        Log($"Arranque T-ReS MS 0.2.0 · args: {string.Join(' ', e.Args)}");
+        Log($"Arranque T-ReS MS 0.3.0 · args: {string.Join(' ', e.Args)}");
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
             Log($"Excepción no controlada (AppDomain): {args.ExceptionObject}");

@@ -151,11 +151,15 @@ public static class IsiSnapshotMapper
 
             if (telemetryById.TryGetValue(id, out var t))
             {
-                gear = Bin.I32(telemetry, t + 360) is int g && g is >= -1 and <= 10 ? g : null;
-                throttle = Bin.Finite(Bin.F64(telemetry, t + 432), 0, 1);
-                brake = Bin.Finite(Bin.F64(telemetry, t + 440), 0, 1);
-                steering = Bin.Finite(Bin.F64(telemetry, t + 448), -1, 1);
-                fuelLiters = Bin.Finite(Bin.F64(telemetry, t + 536), 0, 1000);
+                // TelemInfoV01 is #pragma pack(4): mGear 352, mEngineRPM 356,
+                // mUnfilteredThrottle 388, brake 396, steering 404, mFuel 524.
+                // The old +8/+44 offsets read filtered/clutch channels, which
+                // is why the LMU lap trace showed wrong pedals and gear.
+                gear = Bin.I32(telemetry, t + 352) is int g && g is >= -1 and <= 10 ? g : null;
+                throttle = Bin.Finite(Bin.F64(telemetry, t + 388), 0, 1);
+                brake = Bin.Finite(Bin.F64(telemetry, t + 396), 0, 1);
+                steering = Bin.Finite(Bin.F64(telemetry, t + 404), -1, 1);
+                fuelLiters = Bin.Finite(Bin.F64(telemetry, t + 524), 0, 1000);
                 var rearBrakeBias = Bin.F64(telemetry, t + 680);
                 if (Bin.Finite(rearBrakeBias, 0, 1) is double rb)
                     brakeBias = (int)Math.Round((1 - rb) * 100);
@@ -212,7 +216,9 @@ public static class IsiSnapshotMapper
                 Sector3Time = Difference(lastLap, lastS12),
                 BestSector1Time = Bin.LapSeconds(bestS1),
                 BestSector2Time = Difference(bestS12, bestS1),
-                BestSector3Time = Difference(bestLap, bestS12),
+                // No real best S3 in ISI scoring: best fields come from
+                // different laps, so bestLap-bestS12 would be invented.
+                BestSector3Time = null,
                 SpeedKmh = speed,
                 Throttle = throttle,
                 Brake = brake,

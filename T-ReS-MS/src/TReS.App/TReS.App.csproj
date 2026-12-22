@@ -69,7 +69,7 @@
   <!-- Bundle a pinned portable Node.js runtime for the history sidecar so
        Ivan never installs Node. Runs only on win-x64 publish (CI installer
        build); plain builds/tests never download anything. The workflow
-       needs no change. Version rule: the software generated is 0.2.0. -->
+       needs no change. Version rule: the software generated is 0.3.0. -->
   <Target Name="BundleHistoryNodeRuntime" AfterTargets="Publish"
           Condition="'$(RuntimeIdentifier)' == 'win-x64'">
     <PropertyGroup>

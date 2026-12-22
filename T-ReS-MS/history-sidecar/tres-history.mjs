@@ -1,5 +1,5 @@
-// T-ReS MS history sidecar (version 0.2.0 — regla del proyecto: todo el
-// software generado es 0.2.0). Local Node.js process, sole owner of the
+// T-ReS MS history sidecar (version 0.3.0 — regla del proyecto: todo el
+// software generado es 0.3.0). Local Node.js process, sole owner of the
 // SQLite history database. Listens only on 127.0.0.1 with an ephemeral port
 // and a per-start random token; prints "READY <port>" on stdout for the app.
 //
@@ -118,6 +118,15 @@ db.exec(`
   CREATE UNIQUE INDEX IF NOT EXISTS idx_setups_dedupe
     ON setups(simulator_id, track_id, COALESCE(layout, ''), phase, setup_hash);
 `);
+// Additive columns for multiclass history (LMU classes, derived final gap).
+for (const ddl of [
+  'ALTER TABLE participants ADD COLUMN vehicle_class TEXT',
+  'ALTER TABLE participants ADD COLUMN car_model TEXT',
+  'ALTER TABLE final_classification ADD COLUMN vehicle_class TEXT',
+  'ALTER TABLE final_classification ADD COLUMN car_model TEXT',
+  'ALTER TABLE final_classification ADD COLUMN gap_seconds REAL',
+  'ALTER TABLE final_classification ADD COLUMN laps_behind INTEGER',
+]) { try { db.exec(ddl); } catch { /* column already exists */ } }
 const versionRow = db.prepare('SELECT version FROM schema_version').get();
 if (!versionRow) db.prepare('INSERT INTO schema_version (version) VALUES (1)').run();
 
@@ -165,14 +174,17 @@ function ingest(body) {
         s.totalLaps ?? null);
 
     const upsertParticipant = db.prepare(`
-      INSERT INTO participants (session_id, participant_id, name, race_number, team, team_color, is_player)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO participants (session_id, participant_id, name, race_number, team, team_color, is_player, vehicle_class, car_model)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(session_id, participant_id) DO UPDATE SET
         name = excluded.name, race_number = excluded.race_number,
-        team = excluded.team, team_color = excluded.team_color, is_player = excluded.is_player`);
+        team = excluded.team, team_color = excluded.team_color, is_player = excluded.is_player,
+        vehicle_class = COALESCE(excluded.vehicle_class, participants.vehicle_class),
+        car_model = COALESCE(excluded.car_model, participants.car_model)`);
     for (const p of body.participants || [])
       upsertParticipant.run(s.id, p.id, p.name ?? null, p.raceNumber ?? null,
-        p.team ?? null, p.teamColor ?? null, p.isPlayer ? 1 : 0);
+        p.team ?? null, p.teamColor ?? null, p.isPlayer ? 1 : 0,
+        p.vehicleClass ?? null, p.carModel ?? null);
 
     const upsertLap = db.prepare(`
       INSERT INTO laps (session_id, participant_id, lap_number, lap_ms, sector1_ms, sector2_ms, sector3_ms, valid, compound)
@@ -212,16 +224,21 @@ function ingest(body) {
         INSERT INTO final_classification (session_id, position, vehicle_index, participant_id,
           name, race_number, team, team_color, is_player, num_laps, grid_position, points,
           pit_stops, result_status, result_label, best_lap_ms, total_race_time,
-          penalties_time, num_penalties, tyre_stints)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+          penalties_time, num_penalties, tyre_stints, vehicle_class, car_model,
+          gap_seconds, laps_behind)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
       for (const f of body.finalClassification)
         insertFinal.run(s.id, f.position, f.vehicleIndex ?? null, f.participantId ?? null,
           f.name ?? null, f.raceNumber ?? null, f.team ?? null, f.teamColor ?? null,
           f.isPlayer ? 1 : 0, f.numLaps ?? null, f.gridPosition ?? null, f.points ?? null,
           f.pitStops ?? null, f.resultStatus ?? null, f.resultLabel ?? null,
           f.bestLapMs ?? null, f.totalRaceTime ?? null, f.penaltiesTime ?? null,
-          f.numPenalties ?? null, f.tyreStints ? JSON.stringify(f.tyreStints) : null);
-      db.prepare('UPDATE sessions SET official = 1 WHERE id = ?').run(s.id);
+          f.numPenalties ?? null, f.tyreStints ? JSON.stringify(f.tyreStints) : null,
+          f.vehicleClass ?? null, f.carModel ?? null, f.gapSeconds ?? null, f.lapsBehind ?? null);
+      // Derived last-known classification (LMU…) is stored but never
+      // presented as the official final classification.
+      if (body.finalOfficial !== false)
+        db.prepare('UPDATE sessions SET official = 1 WHERE id = ?').run(s.id);
     }
 
     const insertChunk = db.prepare(`
@@ -279,7 +296,8 @@ function sessionDetail(id) {
   if (!session) return null;
   const participants = db.prepare(`
     SELECT participant_id AS id, name, race_number AS raceNumber, team,
-      team_color AS teamColor, is_player AS isPlayer
+      team_color AS teamColor, is_player AS isPlayer,
+      vehicle_class AS vehicleClass, car_model AS carModel
     FROM participants WHERE session_id = ?`).all(id)
     .map((r) => ({ ...r, isPlayer: !!r.isPlayer }));
   const laps = db.prepare(`
@@ -302,7 +320,9 @@ function sessionDetail(id) {
       num_laps AS numLaps, grid_position AS gridPosition, points, pit_stops AS pitStops,
       result_status AS resultStatus, result_label AS resultLabel, best_lap_ms AS bestLapMs,
       total_race_time AS totalRaceTime, penalties_time AS penaltiesTime,
-      num_penalties AS numPenalties, tyre_stints AS tyreStints
+      num_penalties AS numPenalties, tyre_stints AS tyreStints,
+      vehicle_class AS vehicleClass, car_model AS carModel,
+      gap_seconds AS gapSeconds, laps_behind AS lapsBehind
     FROM final_classification WHERE session_id = ? ORDER BY position`).all(id)
     .map((r) => ({ ...r, isPlayer: !!r.isPlayer, tyreStints: r.tyreStints ? JSON.parse(r.tyreStints) : null }));
   const meta = {};
@@ -339,7 +359,7 @@ function readChunks(id, kind) {
 function sessionExport(id) {
   const detail = sessionDetail(id); if (!detail) return null;
   const player = readChunks(id, 'player'); const rivals = readChunks(id, 'rivals');
-  return { schema: 'tres-session-export', schemaVersion: 1, softwareVersion: '0.2.0',
+  return { schema: 'tres-session-export', schemaVersion: 1, softwareVersion: '0.3.0',
     exportedAt: nowIso(), ...detail,
     traces: { playerFields: PLAYER_FIELDS, rivalFields: RIVAL_FIELDS,
       player: player.chunks, rivals: rivals.chunks },
@@ -360,7 +380,7 @@ function sessionReplay(id, from, to) {
   const duration = Math.max(detail.session.durationSeconds || 0,
     pSamples.length ? pSamples[pSamples.length-1][0] : 0,
     rSamples.length ? rSamples[rSamples.length-1][0] : 0);
-  return { schema: 'tres-session-replay', schemaVersion: 1, softwareVersion: '0.2.0',
+  return { schema: 'tres-session-replay', schemaVersion: 1, softwareVersion: '0.3.0',
     session: detail.session, participants: detail.participants, events: detail.events,
     playerFields: PLAYER_FIELDS, rivalFields: RIVAL_FIELDS,
     playerSamples: pSamples, rivalSamples: rSamples, durationSeconds: duration,
@@ -635,7 +655,7 @@ const server = createServer((req, res) => {
   (async () => {
     try {
       if (req.method === 'GET' && url.pathname === '/health')
-        return json(res, 200, { ok: true, version: '0.2.0', db: dbPath });
+        return json(res, 200, { ok: true, version: '0.3.0', db: dbPath });
       if (req.method === 'POST' && url.pathname === '/ingest')
         return json(res, 200, ingest(await readBody()));
       if (req.method === 'GET' && url.pathname === '/sessions')

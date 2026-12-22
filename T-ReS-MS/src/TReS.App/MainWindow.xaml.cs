@@ -74,6 +74,9 @@ public partial class MainWindow : Window
     private readonly string _trackDirectory;
     private readonly Dictionary<string, Brush> _teamBrushes = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<MarkerVisual> _markerPool = new();
+    private readonly MapMarkerInterpolator _markerInterpolator = new();
+    private IReadOnlyList<CanvasMarker> _targetMarkers = Array.Empty<CanvasMarker>();
+    private static readonly System.Diagnostics.Stopwatch RenderClock = System.Diagnostics.Stopwatch.StartNew();
 
     private bool _isClosing;
     private bool _renderingSubscribed;
@@ -404,6 +407,12 @@ public partial class MainWindow : Window
             _lastRenderedSnapshotKey = snapshotKey;
             RenderMap(active);
         }
+        else
+        {
+            // 60 Hz display refresh: keep markers gliding between the
+            // (slower) telemetry snapshots instead of freezing then jumping.
+            AdvanceMarkerInterpolation();
+        }
 
         var sessionIdentityKey =
             $"{active.SimulatorId}|{active.TrackId}|{active.TrackName}|{active.TrackLayout}" +
@@ -602,10 +611,10 @@ public partial class MainWindow : Window
 
         var layout = EngineerLayoutSelector.Select(snapshot.Phase);
         var report = EngineerSectorAnalyzer.Analyze(snapshot);
-        var sorted = snapshot.Cars
-            .OrderBy(car => car.OverallPosition.HasValue ? 0 : 1)
-            .ThenBy(car => car.OverallPosition ?? int.MaxValue)
-            .ToArray();
+        // Multiclass (LMU/AMS2/rF2/ACC): group by the real vehicle class
+        // each adapter reports, chip + legend; monoclass stays as before.
+        var categorised = MulticlassTower.Categorise(snapshot.Cars);
+        var sorted = categorised.Entries.Select(entry => entry.Car).ToArray();
 
         while (_towerRows.Count < sorted.Length)
             _towerRows.Add(new EngineerRowViewModel());
@@ -634,6 +643,13 @@ public partial class MainWindow : Window
             row.RowHeight = rowHeight;
             row.IsPlayer = car.IsPlayer;
             row.TeamBrush = GetTeamBarBrush(car);
+            var entry = categorised.Entries[index];
+            row.ClassLabel = entry.ClassName is null
+                ? "—"
+                : MulticlassTower.ShortLabel(entry.ClassName) +
+                  (entry.ClassPosition is int classPos ? $" P{classPos}" : string.Empty);
+            row.ClassBrush = ClassChipBrush(entry.ClassName);
+            row.IsFirstOfClass = entry.IsFirstOfClass;
             row.ShowCutLine = cut is int cutPosition &&
                               car.OverallPosition == cutPosition + 1;
             if (layout == EngineerLayout.Race)
@@ -647,9 +663,13 @@ public partial class MainWindow : Window
                 row.Secondary = car.OverallPosition == 1 ? "—" : FormatLeaderGap(car);
             }
 
-            row.Sector1 = FormatSector(car.BestSector1Time);
-            row.Sector2 = FormatSector(car.BestSector2Time);
-            row.Sector3 = FormatSector(car.BestSector3Time);
+            // ISI/LMU best-sector fields cannot yield a real best S3 (they
+            // are cumulative bests from different laps), so the tower shows
+            // the last completed lap sectors — S1/S2/S3 all real and summing
+            // to the last lap — falling back to best sectors before lap 1.
+            row.Sector1 = FormatSector(car.Sector1Time ?? car.BestSector1Time);
+            row.Sector2 = FormatSector(car.Sector2Time ?? car.BestSector2Time);
+            row.Sector3 = FormatSector(car.Sector3Time ?? car.BestSector3Time);
             row.Sector1Brush = SectorBrush(EngineerSectorAnalyzer.ColourFor(car, 1, report));
             row.Sector2Brush = SectorBrush(EngineerSectorAnalyzer.ColourFor(car, 2, report));
             row.Sector3Brush = SectorBrush(EngineerSectorAnalyzer.ColourFor(car, 3, report));
@@ -680,6 +700,10 @@ public partial class MainWindow : Window
             tower.SecondaryHeader = layout == EngineerLayout.Race ? "Intervalo" : "Gap pole";
             tower.Footer = $"● {detail ?? FormatPhase(snapshot.Phase)} · {snapshot.Cars.Count} pilotos en pista";
             tower.Note = note;
+            tower.ShowClassColumn = categorised.IsMulticlass;
+            tower.ClassLegend = categorised.IsMulticlass
+                ? "Clases: " + string.Join(" · ", categorised.Classes)
+                : string.Empty;
             tower.EmptyVisible = sorted.Length == 0;
             tower.SetUpdatedState(retained ? "RETENIDO" : "ACTUALIZADO", live: !retained);
         }
@@ -2050,40 +2074,8 @@ public partial class MainWindow : Window
         MapCanvas.Children.Add(image);
     }
 
-    private void AddOutline(MapViewportTransform viewport, IReadOnlyList<TrackCoordinate> points, bool closed)
-    {
-        if (points.Count < 2)
-            return;
-
-        Point ToCanvas(TrackCoordinate point)
-        {
-            var mapped = viewport.ToViewport(point);
-            return new Point(mapped.X, mapped.Y);
-        }
-
-        var linePoints = new PointCollection(points.Select(ToCanvas));
-        // The centerline is a closed loop; close it unless the data already repeats the start.
-        if (closed && !points[^1].Equals(points[0]))
-            linePoints.Add(ToCanvas(points[0]));
-
-        // Soft glow under the outline, both in the cached static scene.
-        MapCanvas.Children.Add(new Polyline
-        {
-            Stroke = MapGlowBrush,
-            StrokeThickness = 10,
-            StrokeLineJoin = PenLineJoin.Round,
-            Points = linePoints,
-            IsHitTestVisible = false
-        });
-        MapCanvas.Children.Add(new Polyline
-        {
-            Stroke = MapLineBrush,
-            StrokeThickness = 4,
-            StrokeLineJoin = PenLineJoin.Round,
-            Points = linePoints,
-            IsHitTestVisible = false
-        });
-    }
+    private void AddOutline(MapViewportTransform viewport, IReadOnlyList<TrackCoordinate> points, bool closed) =>
+        TrackMapStyle.AddOutline(MapCanvas, viewport, points, closed);
 
     /// <summary>
     /// Honest labelling for the overlay: the image is a calibrated reference,
@@ -2120,6 +2112,36 @@ public partial class MainWindow : Window
     /// surplus markers are hidden instead of removed.
     /// </summary>
     private void UpdateMarkers(IReadOnlyList<CanvasMarker> markers)
+    {
+        _targetMarkers = markers;
+        var points = markers.Select(marker => new MapMarkerInterpolator.Point(
+            marker.Car.ParticipantId ?? marker.Car.Driver.DriverId, marker.X, marker.Y)).ToArray();
+        // Retained/paused data must stay frozen exactly as recorded.
+        _markerInterpolator.Ingest(points, RenderClock.Elapsed.TotalSeconds,
+            snap: _retentionState == SessionRetentionState.Retained || _demoSnapshot is not null);
+        AdvanceMarkerInterpolation();
+    }
+
+    /// <summary>Called on every display frame: markers glide at 60 Hz
+    /// between telemetry snapshots (TIMING and MAPA share this map).</summary>
+    private void AdvanceMarkerInterpolation()
+    {
+        if (_targetMarkers.Count == 0)
+        {
+            ApplyMarkers(_targetMarkers);
+            return;
+        }
+        var shown = _markerInterpolator.Sample(RenderClock.Elapsed.TotalSeconds);
+        ApplyMarkers(_targetMarkers.Select(marker =>
+        {
+            var id = marker.Car.ParticipantId ?? marker.Car.Driver.DriverId;
+            return shown.TryGetValue(id, out var point)
+                ? marker with { X = point.X, Y = point.Y }
+                : marker;
+        }).ToArray());
+    }
+
+    private void ApplyMarkers(IReadOnlyList<CanvasMarker> markers)
     {
         while (_markerPool.Count < markers.Count)
         {
@@ -2234,6 +2256,23 @@ public partial class MainWindow : Window
         }
 
         return null;
+    }
+
+    private static readonly Brush[] ClassChipPalette =
+    {
+        FrozenBrush(45, 212, 255), FrozenBrush(245, 181, 68), FrozenBrush(74, 222, 128),
+        FrozenBrush(248, 113, 113), FrozenBrush(192, 132, 252), FrozenBrush(251, 146, 60)
+    };
+
+    /// <summary>Stable chip colour per real class name (same class, same colour).</summary>
+    private static Brush ClassChipBrush(string? className)
+    {
+        if (string.IsNullOrWhiteSpace(className))
+            return GreyBrush;
+        var hash = 0;
+        foreach (var ch in className.ToUpperInvariant())
+            hash = hash * 31 + ch;
+        return ClassChipPalette[Math.Abs(hash) % ClassChipPalette.Length];
     }
 
     /// <summary>Team colour bar in the tower; grey when the source gives none.</summary>

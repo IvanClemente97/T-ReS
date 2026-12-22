@@ -23,6 +23,8 @@ public sealed class LmuUdpTelemetryAdapter : ITelemetryAdapter
     private CancellationTokenSource? _lifetime;
     private Task? _receiveTask;
     private LmuSessionInfo? _session;
+    private readonly System.Collections.Generic.Dictionary<int, LmuTelemetryVehicle> _telemetryById = new();
+    private LmuScoringAssembly? _lastAssembly;
     private int _packetsReceived;
     private int _packetsRejected;
     private int _scoringInfoPackets;
@@ -157,6 +159,18 @@ public sealed class LmuUdpTelemetryAdapter : ITelemetryAdapter
         }
     }
 
+    private void PublishLocked()
+    {
+        if (_session is null || _lastAssembly is null ||
+            !LmuSnapshotMapper.TryCreateSnapshot(_session, _lastAssembly,
+                DateTimeOffset.UtcNow, _telemetryById, out var snapshot) ||
+            snapshot is null)
+            return;
+        var result = _snapshotStore.Publish(snapshot, DateTimeOffset.UtcNow, _maximumAge);
+        if (result.Status != SnapshotPublishStatus.Accepted)
+            Interlocked.Increment(ref _packetsRejected);
+    }
+
     private static DateTimeOffset? ReadTimestamp(ref long ticks)
     {
         var value = Interlocked.Read(ref ticks);
@@ -203,8 +217,21 @@ public sealed class LmuUdpTelemetryAdapter : ITelemetryAdapter
             return;
         }
 
+        if (packetType.Equals("TelemInfoV01", StringComparison.OrdinalIgnoreCase))
+        {
+            // Physics channels (pedals/gear/fuel) for the lap trace; merged
+            // into the next scoring snapshot and republished immediately so
+            // the trace is not limited to the scoring chunk rate.
+            if (LmuJsonPacketParser.TryParseTelemetry(payload, out var telemetry))
+            {
+                foreach (var vehicle in telemetry)
+                    _telemetryById[vehicle.Id] = vehicle;
+                PublishLocked();
+            }
+            return;
+        }
         if (!packetType.Equals("ScoringVehicles", StringComparison.OrdinalIgnoreCase))
-            return; // TelemInfoV01 and System datagrams are intentionally ignored by the standings adapter.
+            return; // System datagrams carry nothing the dashboard uses.
 
         if (_session is null ||
             !LmuJsonPacketParser.TryParseScoringChunk(payload, out var chunk) ||
@@ -215,13 +242,9 @@ public sealed class LmuUdpTelemetryAdapter : ITelemetryAdapter
         }
 
         var assembly = _assembler.Accept(chunk);
-        if (!assembly.IsComplete ||
-            !LmuSnapshotMapper.TryCreateSnapshot(_session, assembly, DateTimeOffset.UtcNow, out var snapshot) ||
-            snapshot is null)
+        if (!assembly.IsComplete)
             return;
-
-        var result = _snapshotStore.Publish(snapshot, DateTimeOffset.UtcNow, _maximumAge);
-        if (result.Status != SnapshotPublishStatus.Accepted)
-            Interlocked.Increment(ref _packetsRejected);
+        _lastAssembly = assembly;
+        PublishLocked();
     }
 }

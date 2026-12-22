@@ -2,11 +2,11 @@
 
 ## Regla de versión
 
-Cada software que se genere de T-ReS MS es la **versión 0.2.0** (orden de
+Cada software que se genere de T-ReS MS es la **versión 0.3.0** (orden de
 Ivan, 2026-12-21): app, instalador y artefactos. No se sube de versión en
 builds. La versión está fijada en `Directory.Build.props`, en el instalador
 (`installer/TReS-MS.iss`, `MyAppVersion`) y en el workflow de CI
-(`/DMyAppVersion=0.2.0`).
+(`/DMyAppVersion=0.3.0`).
 
 ## Qué se graba
 
@@ -22,7 +22,13 @@ Por sesión se guarda:
 - Participantes y clasificación final oficial cuando el juego la envía
   (F1 PacketId 8); si no llega, la pestaña muestra la última conocida
   marcada como no oficial.
-- Vueltas de todos los pilotos: tiempo, sectores, validez y compuesto.
+- Vueltas de todos los pilotos: tiempo, sectores, validez y compuesto. En
+  simuladores sin historial por coche (LMU nativo/LMU-Socket, rF2, AMS2,
+  ACC…) cada vuelta completada se deriva de vueltas completadas + última
+  vuelta + sectores de esa vuelta, para todos los coches.
+- Si el simulador no envía clasificación final oficial (LMU…), al terminar
+  o cerrar la sesión se guarda la última clasificación conocida (posición,
+  clase, vueltas, gap, mejor vuelta) etiquetada como no oficial.
 - Eventos con su hora de sesión (salida, safety car, penalizaciones,
   abandonos, vuelta rápida…; F1 PacketId 3 completo).
 - Tu setup y cada cambio detectado, con el veredicto del ingeniero

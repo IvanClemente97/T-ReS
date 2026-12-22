@@ -34,7 +34,15 @@ public sealed class SimulatorAdaptersTests
         Assert.Equal(80, player.VirtualEnergyPercent!.Value, 1);
         Assert.Equal(TimeSpan.FromSeconds(30), player.BestSector1Time);
         Assert.Equal(TimeSpan.FromSeconds(35), player.BestSector2Time);
-        Assert.Equal(TimeSpan.FromSeconds(25), player.BestSector3Time);
+        // Best S3 is not derivable from ISI cumulative bests; last-lap S3 is.
+        Assert.Null(player.BestSector3Time);
+        Assert.Equal(TimeSpan.FromSeconds(31), player.Sector1Time);
+        Assert.Equal(TimeSpan.FromSeconds(36), player.Sector2Time);
+        Assert.Equal(TimeSpan.FromSeconds(25), player.Sector3Time);
+        Assert.Equal("HYPERCAR", player.Driver.VehicleClass);
+        Assert.Equal(5, player.Gear);
+        Assert.Equal(0.9, player.Throttle!.Value, 3);
+        Assert.Equal(0.1, player.Brake!.Value, 3);
         var rival = Assert.Single(snapshot.Cars, c => !c.IsPlayer);
         Assert.Equal(2.5, rival.IntervalGap!.Value);
         Assert.Equal(PositionKind.World3D, rival.Position!.Kind);
@@ -195,10 +203,13 @@ public sealed class SimulatorAdaptersTests
     private static void WriteIsiTelemetry(byte[] data, int t, int id)
     {
         WriteI32(data, t, id);
-        WriteI32(data, t + 360, 5);
-        WriteF64(data, t + 432, 0.9);
-        WriteF64(data, t + 440, 0.1);
-        WriteF64(data, t + 536, 55);
+        // TelemInfoV01 pack(4) spec offsets: gear 352, throttle 388,
+        // brake 396, steering 404, fuel 524.
+        WriteI32(data, t + 352, 5);
+        WriteF64(data, t + 388, 0.9);
+        WriteF64(data, t + 396, 0.1);
+        WriteF64(data, t + 404, -0.2);
+        WriteF64(data, t + 524, 55);
         WriteAscii(data, t + 636, 18, "Medium");
         WriteF64(data, t + 680, 0.45);
         WriteF32(data, t + 792, 0.8f);

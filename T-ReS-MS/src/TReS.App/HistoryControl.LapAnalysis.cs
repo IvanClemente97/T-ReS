@@ -87,9 +87,12 @@ public partial class HistoryControl
             LapBCombo.ItemsSource = choices;
             if (choices.Length > 0)
             {
-                var fastest = _lapSegments.OrderBy(l => l.DurationSeconds).First();
+                var complete = _lapSegments.Where(l => l.IsComplete).ToArray();
+                var fastest = (complete.Length > 0 ? complete : _lapSegments)
+                    .OrderBy(l => l.DurationSeconds).First();
                 LapACombo.SelectedItem = choices.First(c => c.LapNumber == fastest.LapNumber);
-                var other = _lapSegments.Where(l => l.LapNumber != fastest.LapNumber)
+                var other = (complete.Length > 0 ? complete : _lapSegments)
+                    .Where(l => l.LapNumber != fastest.LapNumber)
                     .OrderBy(l => l.DurationSeconds).FirstOrDefault() ?? fastest;
                 LapBCombo.SelectedItem = choices.First(c => c.LapNumber == other.LapNumber);
             }
@@ -117,17 +120,22 @@ public partial class HistoryControl
         DrawLapChart();
     }
 
-    /// <summary>Same map as live telemetry: uniform-scale viewport, glow +
-    /// cyan outline from exact recorded XY, numbered-style markers for the
-    /// A/B laps at the cursor progress.</summary>
+    /// <summary>The MAPA map, reused: same TrackMapStyle background, grid,
+    /// glow + cyan closed outline, uniform scale and margin as TIMING/MAPA.
+    /// Outline = fastest complete recorded lap trajectory (exact XY), never
+    /// the whole session with pit lanes and teleports mixed in.</summary>
     private void DrawLapMap()
     {
         LapMapCanvas.Children.Clear();
+        LapMapCanvas.Background = TrackMapStyle.Background;
         var width = LapMapCanvas.ActualWidth;
         var height = LapMapCanvas.ActualHeight;
-        var outline = _traceSamples
+        var outlineLap = _lapSegments.Where(l => l.IsComplete)
+            .OrderBy(l => l.DurationSeconds).FirstOrDefault()
+            ?? _lapSegments.OrderByDescending(l => l.Coverage).FirstOrDefault();
+        var outline = (outlineLap?.Samples ?? _traceSamples)
             .Where(s => s.WorldX is not null && s.WorldZ is not null)
-            .Where((_, i) => i % 4 == 0)
+            .Where((_, i) => i % 2 == 0)
             .Select(s => new TrackCoordinate(s.WorldX!.Value, s.WorldZ!.Value))
             .ToArray();
         if (width < 80 || height < 80 || outline.Length < 2)
@@ -137,61 +145,40 @@ public partial class HistoryControl
                 : "Esta traza no trae coordenadas XY: sin mapa exacto, no se inventa.";
             return;
         }
-        if (!MapViewportTransform.TryCreate(
-                outline.Min(p => p.X), outline.Max(p => p.X),
-                outline.Min(p => p.Y), outline.Max(p => p.Y),
-                width, height, 24, out var viewport))
+        if (!TrackMapStyle.TryViewport(outline, width, height, out var viewport))
             return;
+        TrackMapStyle.AddGrid(LapMapCanvas, width, height);
+        TrackMapStyle.AddOutline(LapMapCanvas, viewport, outline, closed: true);
 
-        Point ToCanvas(TrackCoordinate point)
-        {
-            var mapped = viewport.ToViewport(point);
-            return new Point(mapped.X, mapped.Y);
-        }
-        var linePoints = new PointCollection(outline.Select(ToCanvas));
-        LapMapCanvas.Children.Add(new Polyline
-        {
-            Stroke = MapGlowBrush, StrokeThickness = 10,
-            StrokeLineJoin = PenLineJoin.Round, Points = linePoints, IsHitTestVisible = false
-        });
-        LapMapCanvas.Children.Add(new Polyline
-        {
-            Stroke = LapABrush, StrokeThickness = 4,
-            StrokeLineJoin = PenLineJoin.Round, Points = linePoints, IsHitTestVisible = false
-        });
-
-        void Marker(LapTraceSegment? lap, Brush brush, string label)
+        void Marker(LapTraceSegment? lap, Brush fill, Brush ring, double size, string label)
         {
             if (lap is null) return;
-            var sample = lap.Samples
-                .Where(s => s.WorldX is not null && s.WorldZ is not null && s.LapProgress is not null)
-                .OrderBy(s => Math.Abs(s.LapProgress!.Value - _cursorProgress))
-                .FirstOrDefault();
-            if (sample is null) return;
-            var point = ToCanvas(new TrackCoordinate(sample.WorldX!.Value, sample.WorldZ!.Value));
+            if (LapTraceAnalysis.PositionAtProgress(lap, _cursorProgress) is not { } pos) return;
+            var point = TrackMapStyle.ToCanvas(viewport, new TrackCoordinate(pos.X, pos.Z));
             var dot = new Ellipse
             {
-                Width = 20, Height = 20, Fill = brush,
-                Stroke = Brushes.White, StrokeThickness = 2, IsHitTestVisible = false
+                Width = size, Height = size, Fill = fill,
+                Stroke = ring, StrokeThickness = 2.5, IsHitTestVisible = false
             };
-            Canvas.SetLeft(dot, point.X - 10);
-            Canvas.SetTop(dot, point.Y - 10);
+            Canvas.SetLeft(dot, point.X - size / 2);
+            Canvas.SetTop(dot, point.Y - size / 2);
             LapMapCanvas.Children.Add(dot);
             var text = new TextBlock
             {
-                Text = label, Foreground = Brushes.White, FontSize = 11,
-                FontWeight = FontWeights.Bold, Width = 20, TextAlignment = TextAlignment.Center,
-                IsHitTestVisible = false
+                Text = label, Foreground = Brushes.White, FontSize = 10,
+                FontWeight = FontWeights.Bold, Width = size,
+                TextAlignment = TextAlignment.Center, IsHitTestVisible = false
             };
-            Canvas.SetLeft(text, point.X - 10);
+            Canvas.SetLeft(text, point.X - size / 2);
             Canvas.SetTop(text, point.Y - 7);
             LapMapCanvas.Children.Add(text);
         }
-        Marker(SelectedLap(LapBCombo), LapBBrush, "B");
-        Marker(SelectedLap(LapACombo), LapABrush, "A");
+        Marker(SelectedLap(LapBCombo), LapBBrush, TrackMapStyle.Leader, 20, "B");
+        Marker(SelectedLap(LapACombo), LapABrush, TrackMapStyle.Player, 24, "A");
         LapMapLabel.Text =
-            $"Trazado de tu trayectoria grabada (XY exacto) · cursor {_cursorProgress * 100:0}% de vuelta · " +
-            "mueve el ratón sobre los gráficos o reproduce el replay y los marcadores siguen la vuelta.";
+            $"Mismo mapa que MAPA/TIMING · trazado de tu vuelta completa más rápida (XY exacto) · " +
+            $"cursor {_cursorProgress * 100:0}% de vuelta · mueve el ratón sobre los gráficos " +
+            "o reproduce el replay y los marcadores siguen la vuelta.";
     }
 
     private void DrawLapChart()
