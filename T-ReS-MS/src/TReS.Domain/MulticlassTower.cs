@@ -143,6 +143,16 @@ public static class MulticlassTower
     public static string ShortLabel(string className)
     {
         var name = NormalizeClass(className) ?? "—";
-        return name.Length <= 12 ? name : name[..11].TrimEnd() + "…";
+        if (name.Length <= 12)
+            return name;
+
+        // Keep the chip within the same 12-character budget, but do not
+        // cut the next word in half when a word boundary fits: e.g.
+        // "Prototype Challenge" becomes "Prototype…", not "Prototype C…".
+        var prefix = name[..11];
+        var lastSpace = prefix.LastIndexOf(' ');
+        if (lastSpace >= 4)
+            prefix = prefix[..lastSpace];
+        return prefix.TrimEnd() + "…";
     }
 }
