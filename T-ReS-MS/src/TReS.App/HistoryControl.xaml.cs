@@ -12,6 +12,8 @@ using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using Microsoft.Win32;
+using TReS.Domain;
+using TReS.TrackData;
 
 namespace TReS.App;
 
@@ -44,11 +46,18 @@ public partial class HistoryControl : UserControl
     private double _replayDuration;
     private double _replaySpeed = 1;
     private bool _replaySeeking;
+    private IReadOnlyList<LapTraceSegment> _lapSegments = Array.Empty<LapTraceSegment>();
+    private IReadOnlyList<LapTraceSample> _traceSamples = Array.Empty<LapTraceSample>();
+    private double _cursorProgress;
+    private bool _loadingLaps;
 
     public HistoryControl()
     {
         InitializeComponent();
         PaceCanvas.SizeChanged += (_, _) => DrawPace();
+        LapMapCanvas.SizeChanged += (_, _) => DrawLapMap();
+        LapChartCanvas.SizeChanged += (_, _) => DrawLapChart();
+        LapChartCanvas.MouseMove += OnLapChartMouseMove;
         _replayTimer.Tick += (_, _) => AdvanceReplay();
     }
 
@@ -200,6 +209,7 @@ public partial class HistoryControl : UserControl
         _detail?.Dispose();
         _detail = await _client.SessionDetailAsync(session.Id);
         RenderDetail(_detail);
+        await LoadLapAnalysisAsync(session);
         await LoadCircuitStatsAsync(session);
     }
 
@@ -865,6 +875,12 @@ public partial class HistoryControl : UserControl
                     && sample[1].ValueKind == JsonValueKind.Array
                     ? sample[1].GetArrayLength() : 0;
             }
+        if (f.GetArrayLength() > 12 && f[12].ValueKind == JsonValueKind.Number)
+        {
+            _cursorProgress = Math.Clamp(f[12].GetDouble(), 0, 1);
+            DrawLapMap();
+            DrawLapChart();
+        }
         ReplayLabel.Text =
             $"Replay {_replayTime:0.0} / {_replayDuration:0.0} s · {Num(1, "0")} km/h · " +
             $"marcha {Num(5, "0")} · gas {Num(2, "0.00")} · freno {Num(3, "0.00")} · " +
@@ -894,6 +910,7 @@ public partial class HistoryControl : UserControl
         CompareLabel.Text = "Anterior en Melbourne: P15 · mejor 1:20.982";
         _circuitBestLapMs = 80982;
         _previousBestLapMs = 80982;
+        LoadDemoLapAnalysis();
     }
 
     private static HistorySessionSummary Demo(

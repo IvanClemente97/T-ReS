@@ -475,7 +475,10 @@ public sealed class HistoryRecorder
                 Round(player.LapProgress),
                 player.CurrentSector,
                 player.TyreCompound, player.TyreAgeLaps,
-                Round(player.FuelInTankKg)
+                Round(player.FuelInTankKg),
+                // Appended field (index 17): current lap number, so lap
+                // analysis does not have to infer it. Older traces lack it.
+                player.CompletedLaps is int completed ? JsonValue.Create(completed + 1) : null
             });
         }
 

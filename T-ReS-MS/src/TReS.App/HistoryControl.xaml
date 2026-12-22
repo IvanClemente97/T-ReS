@@ -41,6 +41,12 @@
         </Style>
     </UserControl.Resources>
     <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="8"/>
+            <RowDefinition Height="318"/>
+        </Grid.RowDefinitions>
+        <Grid Grid.Row="0">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="1.05*" MinWidth="260"/>
             <ColumnDefinition Width="8"/>
@@ -179,5 +185,45 @@
                 </StackPanel>
             </Border>
         </Grid>
+
+        </Grid>
+        <!-- Análisis por vueltas: mapa + pedales/marchas + comparativa -->
+        <Border Grid.Row="2" Style="{StaticResource HistPanel}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="300"/>
+                    <ColumnDefinition Width="10"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="10"/>
+                    <ColumnDefinition Width="320"/>
+                </Grid.ColumnDefinitions>
+                <DockPanel Grid.Column="0">
+                    <TextBlock DockPanel.Dock="Top" Text="🗺  MAPA DE LA CARRERA" Style="{StaticResource HistHeader}"/>
+                    <TextBlock x:Name="LapMapLabel" DockPanel.Dock="Bottom" Style="{StaticResource HistSmall}"
+                               TextWrapping="Wrap" Margin="0,6,0,0"/>
+                    <Canvas x:Name="LapMapCanvas" Margin="0,8,0,0" Background="#071426"/>
+                </DockPanel>
+                <DockPanel Grid.Column="2">
+                    <DockPanel DockPanel.Dock="Top">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <TextBlock Text="Vuelta A" Style="{StaticResource HistSmall}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <ComboBox x:Name="LapACombo" Width="92" SelectionChanged="OnLapSelectionChanged"/>
+                            <TextBlock Text="Vuelta B" Style="{StaticResource HistSmall}" VerticalAlignment="Center" Margin="12,0,6,0"/>
+                            <ComboBox x:Name="LapBCombo" Width="92" SelectionChanged="OnLapSelectionChanged"/>
+                            <Button Content="⬇ CSV comparativa" Style="{StaticResource HistButton}"
+                                    Margin="12,0,0,0" Click="OnExportComparisonClicked"/>
+                        </StackPanel>
+                        <TextBlock Text="📊  ANÁLISIS POR VUELTA" Style="{StaticResource HistHeader}"/>
+                    </DockPanel>
+                    <Canvas x:Name="LapChartCanvas" Margin="0,8,0,0" Background="#071426"/>
+                </DockPanel>
+                <DockPanel Grid.Column="4">
+                    <TextBlock DockPanel.Dock="Top" Text="⇄  COMPARATIVA Y ÓPTIMA" Style="{StaticResource HistHeader}"/>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,8,0,0">
+                        <StackPanel x:Name="LapComparePanel"/>
+                    </ScrollViewer>
+                </DockPanel>
+            </Grid>
+        </Border>
     </Grid>
 </UserControl>

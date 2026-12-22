@@ -61,6 +61,31 @@ y un token aleatorio por arranque; nada sale de tu PC.
 Si el sidecar no puede arrancar, la telemetría en vivo sigue funcionando
 y la pestaña HISTORIAL avisa «historial no disponible» con el motivo.
 
+## Análisis por vuelta
+
+Bajo la vista de sesión, HISTORIAL incluye el análisis por vuelta sobre la
+traza grabada a 20 Hz:
+
+- **Mapa de la carrera**: el mismo mapa que la telemetría en vivo (misma
+  escala uniforme y estilo halo + línea cian), con el trazado de tu
+  trayectoria grabada en XY exacto. Los marcadores A y B siguen la vuelta
+  seleccionada y comparada en el punto del cursor; el cursor se mueve con
+  el ratón sobre los gráficos o con la reproducción del replay, todo
+  sincronizado.
+- **Gráficos por progreso de vuelta** (0-100%, con marcas de sector):
+  velocidad, presión de acelerador y freno, cambios de marcha, dirección
+  y DRS cuando la fuente los grabó.
+- **Comparativa A/B**: delta por progreso, dónde se pierde más tiempo,
+  velocidad máxima, cambios de marcha, % a fondo y % frenando, mejor
+  vuelta y **óptima teórica** (suma de mejores sectores de vueltas
+  válidas), con exportación CSV de la comparativa.
+
+Las sesiones nuevas graban el número de vuelta en cada muestra. En
+sesiones antiguas sin ese dato, las vueltas se segmentan por el salto de
+progreso al cruzar meta y se etiquetan «inferida». Donde la traza no trae
+un canal (XY, pedales, marcha…), se muestra «—» o el gráfico queda vacío:
+no se inventa.
+
 ## Retención
 
 En AJUSTES → HISTORIAL DE SESIONES: guardar las últimas N sesiones o M

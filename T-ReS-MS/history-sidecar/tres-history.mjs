@@ -318,7 +318,7 @@ function sessionDetail(id) {
 
 const PLAYER_FIELDS = ['t','speedKmh','throttle','brake','steering','gear','drs',
   'gLateral','gLongitudinal','gVertical','worldX','worldZ','lapProgress','sector',
-  'compound','tyreAgeLaps','fuelKg'];
+  'compound','tyreAgeLaps','fuelKg','lapNumber'];
 const RIVAL_FIELDS = ['participantId','position','leaderGap','intervalGap','compound',
   'tyreAgeLaps','pitStops','worldX','worldZ','lapProgress'];
 function readChunks(id, kind) {
