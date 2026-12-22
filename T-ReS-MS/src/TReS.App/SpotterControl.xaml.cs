@@ -16,7 +16,7 @@ public partial class SpotterControl : UserControl
     private static readonly Brush MutedBrush = Frozen(157, 180, 204);
     private static readonly Brush AmberBrush = Frozen(245, 181, 68);
     private static readonly Brush RedBrush = Frozen(248, 113, 113);
-    private readonly EngineerVoiceService _voice = new();
+    private readonly EngineerVoiceService _voice = new(rate: 0, volume: 100);
     private readonly Dictionary<string, DateTimeOffset> _lastSpoken = new();
     private DateTimeOffset _lastAnySpeech = DateTimeOffset.MinValue;
 
