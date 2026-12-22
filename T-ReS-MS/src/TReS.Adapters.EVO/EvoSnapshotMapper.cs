@@ -37,6 +37,14 @@ public static class EvoSnapshotMapper
         ReadOnlySpan<byte> graphics,
         ReadOnlySpan<byte> staticPage,
         DateTimeOffset sourceTimestamp,
+        out SessionSnapshot? snapshot) =>
+        TryCreateSnapshot(graphics, staticPage, ReadOnlySpan<byte>.Empty, sourceTimestamp, out snapshot);
+
+    public static bool TryCreateSnapshot(
+        ReadOnlySpan<byte> graphics,
+        ReadOnlySpan<byte> staticPage,
+        ReadOnlySpan<byte> physics,
+        DateTimeOffset sourceTimestamp,
         out SessionSnapshot? snapshot)
     {
         snapshot = null;
@@ -45,6 +53,14 @@ public static class EvoSnapshotMapper
 
         var activeCars = graphics[ActiveCarsOffset];
         if (activeCars is 0 or > MaximumCars)
+            return false;
+
+        // Early Access layout gate: refuse an unknown shared-memory major
+        // version instead of interpreting shifted fields as telemetry.
+        var smVersion = ReadAscii(staticPage, 0, 15);
+        if (!string.IsNullOrWhiteSpace(smVersion) &&
+            !smVersion.StartsWith("1.", StringComparison.Ordinal) &&
+            !smVersion.StartsWith("0.", StringComparison.Ordinal))
             return false;
 
         var playerLow = ReadUInt64(graphics, PlayerIdLowOffset);
@@ -120,7 +136,16 @@ public static class EvoSnapshotMapper
                 Position = position,
                 Gap = gap,
                 IntervalGap = gap,
-                WorldPosition = position
+                WorldPosition = position,
+                SpeedKmh = isPlayer ? PhysicsSpeed(physics) : null,
+                Throttle = isPlayer ? PhysicsUnit(physics, 4) : null,
+                Brake = isPlayer ? PhysicsUnit(physics, 8) : null,
+                Gear = isPlayer ? PhysicsGear(physics) : null,
+                FuelLiters = isPlayer ? PhysicsFinite(physics, 12, 0, 1000) : null,
+                Steering = isPlayer ? PhysicsFinite(physics, 24, -10, 10) : null,
+                TyrePressuresBar = isPlayer ? PhysicsWheels(physics, 88, v => v * 0.0689476, 0.5, 5) : null,
+                TyreInnerTempsC = isPlayer ? PhysicsWheels(physics, 152, v => v, -50, 300) : null,
+                BrakeTempsC = isPlayer ? PhysicsWheels(physics, 348, v => v, -50, 1500) : null
             });
         }
 
@@ -141,7 +166,11 @@ public static class EvoSnapshotMapper
         {
             TrackId = trackId,
             SessionId = $"{eventId}:{sessionId}",
-            Phase = SessionPhase.Unknown
+            Phase = PhaseFromStatic(staticPage),
+            TrackLengthMeters = staticPage.Length >= 208 &&
+                                float.IsFinite(ReadSingle(staticPage, 204)) &&
+                                ReadSingle(staticPage, 204) is > 1 and <= 100000
+                ? ReadSingle(staticPage, 204) : null
         };
 
         var issues = TelemetrySnapshotValidator.Validate(snapshot, sourceTimestamp, TimeSpan.FromSeconds(1));
@@ -152,6 +181,51 @@ public static class EvoSnapshotMapper
         }
 
         return true;
+    }
+
+    private static SessionPhase PhaseFromStatic(ReadOnlySpan<byte> staticPage)
+    {
+        var session = ReadAscii(staticPage, 36, 33).ToLowerInvariant();
+        if (session.Contains("race") || session.Contains("carrera")) return SessionPhase.Race;
+        if (session.Contains("qual") || session.Contains("clasif")) return SessionPhase.Qualifying;
+        if (session.Contains("practice") || session.Contains("entren")) return SessionPhase.Practice;
+        if (session.Contains("hotlap")) return SessionPhase.Hotlap;
+        if (session.Contains("time") && session.Contains("attack")) return SessionPhase.TimeAttack;
+        return SessionPhase.Unknown;
+    }
+
+    private static double? PhysicsFinite(ReadOnlySpan<byte> physics, int offset, double min, double max)
+    {
+        if (physics.Length < offset + 4) return null;
+        var value = ReadSingle(physics, offset);
+        return float.IsFinite(value) && value >= min && value <= max ? value : null;
+    }
+
+    private static double? PhysicsUnit(ReadOnlySpan<byte> physics, int offset) =>
+        PhysicsFinite(physics, offset, 0, 1);
+
+    private static int? PhysicsSpeed(ReadOnlySpan<byte> physics) =>
+        PhysicsFinite(physics, 28, 0, 500) is double kmh ? (int)Math.Round(kmh) : null;
+
+    private static int? PhysicsGear(ReadOnlySpan<byte> physics)
+    {
+        if (physics.Length < 20) return null;
+        var gear = ReadInt32(physics, 16);
+        return gear is >= 0 and <= 10 ? gear - 1 : null;
+    }
+
+    private static IReadOnlyList<double>? PhysicsWheels(
+        ReadOnlySpan<byte> physics, int offset, Func<double, double> convert, double min, double max)
+    {
+        if (physics.Length < offset + 16) return null;
+        var values = new double[4];
+        for (var i = 0; i < 4; i++)
+        {
+            var value = convert(ReadSingle(physics, offset + i * 4));
+            if (!double.IsFinite(value) || value < min || value > max) return null;
+            values[i] = value;
+        }
+        return values;
     }
 
     private static TimeSpan? ToLapTime(int milliseconds) =>

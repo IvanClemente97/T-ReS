@@ -23,6 +23,7 @@ public sealed class TelemetryAppSettings
     public int F1Port { get; init; } = 20777;
     public string? Ac1SnapshotPath { get; init; }
     public string? EvoServerLogPath { get; init; }
+    public int CspPort { get; init; } = 20778;
     public string? PreferredSimulator { get; init; }
 
     /// <summary>Engineer mode on the TIMING tab. Off by default: Ivan opts in.</summary>
@@ -73,6 +74,7 @@ public sealed class TelemetryAppSettings
         var lmuPort = ValidPort(LmuPort, 5000, "lmuPort", warnings);
         var accPort = ValidPort(AccPort, 9000, "accPort", warnings);
         var f1Port = ValidPort(F1Port, 20777, "f1Port", warnings);
+        var cspPort = ValidPort(CspPort, 20778, "cspPort", warnings);
         var accHost = string.IsNullOrWhiteSpace(AccHost) ? "127.0.0.1" : AccHost.Trim();
         if (string.IsNullOrWhiteSpace(AccHost))
             warnings.Add("accHost vacío; se usa 127.0.0.1.");
@@ -87,7 +89,7 @@ public sealed class TelemetryAppSettings
         var evoLogPath = NormalizeOptionalPath(EvoServerLogPath, "evoServerLogPath", warnings);
         var preferred = PreferredSimulator?.Trim().ToLowerInvariant();
         if (!string.IsNullOrWhiteSpace(preferred) &&
-            preferred is not ("lmu" or "acc" or "f1" or "assetto_corsa_2014" or "assetto_corsa_evo"))
+            preferred is not ("lmu" or "acc" or "f1" or "assetto_corsa_2014" or "assetto_corsa_evo" or "rf2" or "ams2"))
         {
             warnings.Add($"preferredSimulator '{preferred}' no reconocido; se ignora.");
             preferred = null;
@@ -106,6 +108,7 @@ public sealed class TelemetryAppSettings
             F1Port = f1Port,
             Ac1SnapshotPath = ac1Path,
             EvoServerLogPath = evoLogPath,
+            CspPort = cspPort,
             PreferredSimulator = preferred,
             EngineerEnabled = EngineerEnabled,
             EngineerVoiceEnabled = EngineerVoiceEnabled,

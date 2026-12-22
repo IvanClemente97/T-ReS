@@ -17,6 +17,7 @@ using TReS.Adapters.AC1;
 using TReS.Adapters.EVO;
 using TReS.Adapters.F1;
 using TReS.Adapters.LMU;
+using TReS.Adapters.Simulators;
 using TReS.Domain;
 using TReS.Diagnostics;
 using TReS.Telemetry;
@@ -210,8 +211,8 @@ public partial class MainWindow : Window
             // Integrated synthetic mode (EPIC-5): registered but idle until
             // started from Ajustes; its snapshots are marked IsSynthetic.
             syntheticAdapter,
-            new LmuUdpTelemetryAdapter(settings.LmuPort),
-            new AccUdpTelemetryAdapter(
+            new LmuTelemetryAdapter(settings.LmuPort),
+            new AccTelemetryAdapter(
                 settings.AccHost,
                 settings.AccPort,
                 settings.AccDisplayName,
@@ -219,11 +220,11 @@ public partial class MainWindow : Window
                 settings.AccCommandPassword,
                 settings.AccRealtimeIntervalMilliseconds),
             new F1UdpTelemetryAdapter(settings.F1Port),
-            new EvoSharedMemoryTelemetryAdapter(serverLogPath: settings.EvoServerLogPath)
+            new Ac1TelemetryAdapter(settings.Ac1SnapshotPath, settings.CspPort),
+            new EvoSharedMemoryTelemetryAdapter(serverLogPath: settings.EvoServerLogPath),
+            new Rf2TelemetryAdapter(),
+            new Ams2TelemetryAdapter()
         };
-
-        if (!string.IsNullOrWhiteSpace(settings.Ac1SnapshotPath))
-            adapters.Add(new Ac1JsonTelemetryAdapter(settings.Ac1SnapshotPath));
 
         return adapters;
     }
@@ -703,8 +704,10 @@ public partial class MainWindow : Window
         "f1" => "F1",
         "lmu" => "LMU",
         "acc" => "ACC",
-        "ac1" => "AC1",
-        "evo" => "EVO",
+        "assetto_corsa_2014" => "AC1",
+        "assetto_corsa_evo" => "EVO",
+        "rf2" => "rF2",
+        "ams2" => "AMS2",
         _ => simulatorId.ToUpperInvariant()
     };
 
@@ -1182,9 +1185,11 @@ public partial class MainWindow : Window
         "lmu" => 0,
         "acc" => 1,
         "f1" => 2,
-        "ac1" => 3,
-        "evo" => 4,
-        _ => 5
+        "assetto_corsa_2014" => 3,
+        "assetto_corsa_evo" => 4,
+        "rf2" => 5,
+        "ams2" => 6,
+        _ => 7
     };
 
     private static DateTimeOffset? LatestOf(params DateTimeOffset?[] values)
@@ -1223,7 +1228,7 @@ public partial class MainWindow : Window
             $"Configuración: {TelemetryAppSettings.SettingsPath}"
         };
         if (string.IsNullOrWhiteSpace(settings.Ac1SnapshotPath))
-            hints.Add("AC1: configura ac1SnapshotPath para activar el puente JSON");
+            hints.Add("AC1: memoria nativa; rivales con app Lua CSP o puente JSON opcional");
         if (string.IsNullOrWhiteSpace(settings.EvoServerLogPath))
             hints.Add("EVO: log dedicado opcional");
         hints.Add($"Pistas: {_trackDirectory} ({_trackCatalog.Count} cargadas)");

@@ -30,6 +30,10 @@ public static class SpotterAdvisor
                 laps < 2 ? $"Combustible bajo: {F(laps)} vueltas. Boxes ya."
                 : laps < 5 ? $"Combustible: {F(laps)} vueltas, planifica parada."
                 : $"Combustible OK: {F(laps)} vueltas.", laps < 2 ? 3 : laps < 5 ? 2 : 0));
+        else if (player.FuelLiters is double liters && double.IsFinite(liters))
+            advice.Add(new("combustible", $"Combustible en depósito: {F(liters)} L (vueltas restantes —).", liters < 5 ? 2 : 0));
+        else if (player.VirtualEnergyPercent is double energy && double.IsFinite(energy))
+            advice.Add(new("combustible", $"Energía virtual: {F(energy)} % (combustible —).", energy < 10 ? 2 : 0));
         else if (player.FuelInTankKg is double kg && double.IsFinite(kg))
             advice.Add(new("combustible", $"Combustible en depósito: {F(kg)} kg (vueltas restantes —).", kg < 5 ? 2 : 0));
         else

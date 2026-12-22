@@ -109,14 +109,14 @@ epics:
     priority: P3
     milestone: M4-Cobertura
     labels: [type:epic, area:adapters]
-    ya_existia: "Adaptadores LMU, ACC, F1, AC1 y EVO; matriz en docs/audit-and-compatibility-matrix.md."
+    ya_existia: "LMU nativo+heredado, ACC Broadcasting+memoria, F1, AC1 memoria+CSP, EVO, rF2 plugin, AMS2 memoria; matriz en docs/simulators-research.md. iRacing standby (Ivan no puede probarlo)."
     issues:
       - {id: E1.1, title: "Revisar y versionar contrato de adaptador", type: design, agent: design}
       - {id: E1.2, title: "Matriz de datos por simulador", type: docs, agent: design}
-      - {id: E1.3, title: "Adaptador iRacing", type: feature, agent: design}
-      - {id: E1.4, title: "Adaptador rFactor 2", type: feature, agent: design}
-      - {id: E1.5, title: "Adaptador Automobilista 2", type: feature, agent: design}
-      - {id: E1.6, title: "Adaptador Assetto Corsa con CSP", type: feature, agent: design}
-      - {id: E1.7, title: "Integrar nuevos adaptadores en coordinador y dashboard", type: feature, agent: design}
+      - {id: E1.3, title: "Adaptador iRacing", type: feature, agent: design, estado: "standby documentado, no bloquea; Ivan no puede probarlo por ahora"}
+      - {id: E1.4, estado: "hecho en codigo interno 0.2.1, pendiente validacion fisica Ivan", title: "Adaptador rFactor 2", type: feature, agent: design}
+      - {id: E1.5, estado: "hecho en codigo interno 0.2.1, pendiente validacion fisica Ivan", title: "Adaptador Automobilista 2", type: feature, agent: design}
+      - {id: E1.6, estado: "hecho en codigo interno 0.2.1, pendiente validacion fisica Ivan", title: "Adaptador Assetto Corsa con CSP", type: feature, agent: design}
+      - {id: E1.7, estado: "hecho en codigo interno 0.2.1, pendiente validacion fisica Ivan", title: "Integrar nuevos adaptadores en coordinador y dashboard", type: feature, agent: design}
       - {id: E1.8, title: "Pruebas sintéticas por adaptador nuevo", type: test, agent: test}
       - {id: E1.9, title: "Ficha de auditoría por simulador nuevo", type: docs, agent: verification}

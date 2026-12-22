@@ -139,6 +139,18 @@ public sealed record CarTelemetry(
 
     /// <summary>Tyre wear percent in FL, FR, RL, RR order (F1 Car Damage), when reported.</summary>
     public IReadOnlyList<double>? TyreWearPercent { get; init; }
+
+    /// <summary>Fuel in tank in litres when the simulator reports volume (LMU/rF2/AMS2/AC), never converted to kg.</summary>
+    public double? FuelLiters { get; init; }
+
+    /// <summary>Fuel/battery fraction percent when reported as a fraction (ISI scoring mFuelFraction).</summary>
+    public double? FuelFractionPercent { get; init; }
+
+    /// <summary>LMU virtual energy percent, when reported. Not fuel and never presented as fuel.</summary>
+    public double? VirtualEnergyPercent { get; init; }
+
+    /// <summary>True when the simulator reports the car in pit lane/garage.</summary>
+    public bool? InPits { get; init; }
 }
 
 /// <summary>
