@@ -614,6 +614,9 @@ public partial class MainWindow : Window
         // Multiclass (LMU/AMS2/rF2/ACC): group by the real vehicle class
         // each adapter reports, chip + legend; monoclass stays as before.
         var categorised = MulticlassTower.Categorise(snapshot.Cars);
+        // One distinct colour per class in this session (legend order):
+        // Hyper red, LMP2 blue, GTE/LMGT3 green, never two alike.
+        var classColors = MulticlassTower.AssignClassColors(categorised.Classes);
         var sorted = categorised.Entries.Select(entry => entry.Car).ToArray();
 
         while (_towerRows.Count < sorted.Length)
@@ -648,7 +651,7 @@ public partial class MainWindow : Window
                 ? "—"
                 : MulticlassTower.ShortLabel(entry.ClassName) +
                   (entry.ClassPosition is int classPos ? $" P{classPos}" : string.Empty);
-            row.ClassBrush = ClassChipBrush(entry.ClassName);
+            row.ClassBrush = ClassChipBrush(entry.ClassName, classColors);
             row.IsFirstOfClass = entry.IsFirstOfClass;
             row.ShowCutLine = cut is int cutPosition &&
                               car.OverallPosition == cutPosition + 1;
@@ -2258,21 +2261,20 @@ public partial class MainWindow : Window
         return null;
     }
 
-    private static readonly Brush[] ClassChipPalette =
+    /// <summary>
+    /// Chip colour from the per-session assignment: canonical colour
+    /// per known class, distinct fallback per unknown class, so two
+    /// classes on screen never share a colour (the old name hash put
+    /// Hyper and GTE on the same green in LMU).
+    /// </summary>
+    private static Brush ClassChipBrush(
+        string? className,
+        IReadOnlyDictionary<string, MulticlassTower.ClassColor> classColors)
     {
-        FrozenBrush(45, 212, 255), FrozenBrush(245, 181, 68), FrozenBrush(74, 222, 128),
-        FrozenBrush(248, 113, 113), FrozenBrush(192, 132, 252), FrozenBrush(251, 146, 60)
-    };
-
-    /// <summary>Stable chip colour per real class name (same class, same colour).</summary>
-    private static Brush ClassChipBrush(string? className)
-    {
-        if (string.IsNullOrWhiteSpace(className))
-            return GreyBrush;
-        var hash = 0;
-        foreach (var ch in className.ToUpperInvariant())
-            hash = hash * 31 + ch;
-        return ClassChipPalette[Math.Abs(hash) % ClassChipPalette.Length];
+        if (className is not null &&
+            classColors.TryGetValue(className, out var color))
+            return FrozenBrush(color.R, color.G, color.B);
+        return GreyBrush;
     }
 
     /// <summary>Team colour bar in the tower; grey when the source gives none.</summary>

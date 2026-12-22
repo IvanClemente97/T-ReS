@@ -148,4 +148,83 @@ public sealed class MulticlassTowerTests
         Assert.Equal("Prototype…",
             MulticlassTower.ShortLabel("Prototype Challenge"));
     }
+
+    [Fact]
+    public void Lmu_hyper_lmp2_and_gte_never_share_a_colour()
+    {
+        // Ivan's LMU capture 2026-12-22: Hyper and GTE were both green.
+        var colors = MulticlassTower.AssignClassColors(
+            new[] { "Hyper", "LMP2", "GTE" });
+
+        Assert.Equal("#F87171", colors["Hyper"].Hex);   // red
+        Assert.Equal("#60A5FA", colors["LMP2"].Hex);    // blue
+        Assert.Equal("#4ADE80", colors["GTE"].Hex);     // green
+        Assert.Equal(3, colors.Values.Distinct().Count());
+    }
+
+    [Fact]
+    public void Known_classes_each_have_their_own_canonical_colour()
+    {
+        var classes = new[]
+            { "Hypercar", "LMP2", "LMP3", "LMGT3", "GT3", "GT4" };
+        var colors = MulticlassTower.AssignClassColors(classes);
+
+        Assert.Equal(classes.Length, colors.Values.Distinct().Count());
+        Assert.Equal("#C084FC", colors["LMP3"].Hex);    // purple
+        Assert.Equal("#4ADE80", colors["LMGT3"].Hex);   // green, not GT3
+        Assert.Equal("#FB923C", colors["GT3"].Hex);     // orange
+        Assert.Equal("#FACC15", colors["GT4"].Hex);     // amber
+        // Aliases resolve to the same canonical colour.
+        Assert.Equal(colors["Hypercar"],
+            MulticlassTower.KnownClassColor("Hyper"));
+        Assert.Equal(colors["LMGT3"],
+            MulticlassTower.KnownClassColor("GTE"));
+        Assert.Equal(colors["GT3"],
+            MulticlassTower.KnownClassColor("GT 3"));
+    }
+
+    [Fact]
+    public void Unknown_classes_get_distinct_colours_without_colliding()
+    {
+        var classes = new[]
+        {
+            "Hyper", "Prototype Challenge", "Touring", "Cup",
+            "GTE", "Silhouette", "Group C", "F1 Modern"
+        };
+        var colors = MulticlassTower.AssignClassColors(classes);
+
+        Assert.Equal(classes.Length, colors.Count);
+        Assert.Equal(classes.Length, colors.Values.Distinct().Count());
+        // Known classes keep their canonical colour in the mix.
+        Assert.Equal("#F87171", colors["Hyper"].Hex);
+        Assert.Equal("#4ADE80", colors["GTE"].Hex);
+        // Stable: same legend order, same assignment.
+        var again = MulticlassTower.AssignClassColors(classes);
+        Assert.All(classes, name =>
+            Assert.Equal(colors[name], again[name]));
+    }
+
+    [Fact]
+    public void Second_alias_of_a_coloured_class_still_differs()
+    {
+        // LMGT3 and GTE are the same canonical green; shown together as
+        // two distinct classes they must not share it.
+        var colors = MulticlassTower.AssignClassColors(
+            new[] { "LMGT3", "GTE", "Hyper", "Hypercar" });
+
+        Assert.Equal(4, colors.Values.Distinct().Count());
+        Assert.Equal("#4ADE80", colors["LMGT3"].Hex);
+        Assert.Equal("#F87171", colors["Hyper"].Hex);
+    }
+
+    [Fact]
+    public void Many_unknown_classes_still_get_one_colour_each()
+    {
+        var classes = Enumerable.Range(1, 20)
+            .Select(i => $"Class {i}")
+            .ToArray();
+        var colors = MulticlassTower.AssignClassColors(classes);
+
+        Assert.Equal(classes.Length, colors.Values.Distinct().Count());
+    }
 }
