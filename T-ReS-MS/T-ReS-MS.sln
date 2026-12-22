@@ -76,7 +76,9 @@ Global
   {8EFC36A1-7B7B-4A39-A6A9-5A9F01000011}.Debug|Any CPU.Build.0 = Debug|Any CPU
   {8EFC36A1-7B7B-4A39-A6A9-5A9F01000011}.Release|Any CPU.ActiveCfg = Release|Any CPU
   {8EFC36A1-7B7B-4A39-A6A9-5A9F01000011}.Release|Any CPU.Build.0 = Release|Any CPU
+  {8EFC36A1-7B7B-4A39-A6A9-5A9F01000012}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+  {8EFC36A1-7B7B-4A39-A6A9-5A9F01000012}.Debug|Any CPU.Build.0 = Debug|Any CPU
+  {8EFC36A1-7B7B-4A39-A6A9-5A9F01000012}.Release|Any CPU.ActiveCfg = Release|Any CPU
+  {8EFC36A1-7B7B-4A39-A6A9-5A9F01000012}.Release|Any CPU.Build.0 = Release|Any CPU
  EndGlobalSection
-EndProject("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TReS.Adapters.Simulators", "src\TReS.Adapters.Simulators\TReS.Adapters.Simulators.csproj", "{8EFC36A1-7B7B-4A39-A6A9-5A9F01000012}"
-EndProject
-Global
+EndGlobal
