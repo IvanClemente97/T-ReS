@@ -316,6 +316,57 @@ function sessionDetail(id) {
   return { session, participants, laps, events, setupChanges, notes, finalClassification, meta, chunkStats };
 }
 
+const PLAYER_FIELDS = ['t','speedKmh','throttle','brake','steering','gear','drs',
+  'gLateral','gLongitudinal','gVertical','worldX','worldZ','lapProgress','sector',
+  'compound','tyreAgeLaps','fuelKg'];
+const RIVAL_FIELDS = ['participantId','position','leaderGap','intervalGap','compound',
+  'tyreAgeLaps','pitStops','worldX','worldZ','lapProgress'];
+function readChunks(id, kind) {
+  const rows = db.prepare(`
+    SELECT seq, t_start AS tStart, hz, samples, payload FROM trace_chunks
+    WHERE session_id = ? AND kind = ? ORDER BY seq`).all(id, kind);
+  const chunks = []; let corrupt = 0;
+  for (const r of rows) {
+    try {
+      const samples = JSON.parse(gunzipSync(r.payload).toString('utf8'));
+      if (!Array.isArray(samples)) throw new Error('samples not array');
+      chunks.push({ seq: r.seq, tStart: r.tStart, hz: r.hz, samples,
+        sha256: createHash('sha256').update(r.payload).digest('hex') });
+    } catch { corrupt += 1; }
+  }
+  return { chunks, corrupt };
+}
+function sessionExport(id) {
+  const detail = sessionDetail(id); if (!detail) return null;
+  const player = readChunks(id, 'player'); const rivals = readChunks(id, 'rivals');
+  return { schema: 'tres-session-export', schemaVersion: 1, softwareVersion: '0.2.0',
+    exportedAt: nowIso(), ...detail,
+    traces: { playerFields: PLAYER_FIELDS, rivalFields: RIVAL_FIELDS,
+      player: player.chunks, rivals: rivals.chunks },
+    integrity: { corruptChunks: player.corrupt + rivals.corrupt,
+      playerChunks: player.chunks.length, rivalChunks: rivals.chunks.length } };
+}
+function sessionReplay(id, from, to) {
+  const detail = sessionDetail(id); if (!detail) return null;
+  const lo = Number.isFinite(from) ? Math.max(0, from) : 0;
+  const hi = Number.isFinite(to) && to > lo ? to : Infinity;
+  const player = readChunks(id, 'player'); const rivals = readChunks(id, 'rivals');
+  const pSamples = player.chunks.flatMap(c => c.samples)
+    .filter(a => Array.isArray(a) && a[0] >= lo && a[0] <= hi)
+    .sort((a,b) => a[0]-b[0]);
+  const rSamples = rivals.chunks.flatMap(c => c.samples)
+    .filter(a => Array.isArray(a) && a[0] >= lo && a[0] <= hi)
+    .sort((a,b) => a[0]-b[0]);
+  const duration = Math.max(detail.session.durationSeconds || 0,
+    pSamples.length ? pSamples[pSamples.length-1][0] : 0,
+    rSamples.length ? rSamples[rSamples.length-1][0] : 0);
+  return { schema: 'tres-session-replay', schemaVersion: 1, softwareVersion: '0.2.0',
+    session: detail.session, participants: detail.participants, events: detail.events,
+    playerFields: PLAYER_FIELDS, rivalFields: RIVAL_FIELDS,
+    playerSamples: pSamples, rivalSamples: rSamples, durationSeconds: duration,
+    from: lo, to: hi === Infinity ? duration : hi,
+    integrity: { corruptChunks: player.corrupt + rivals.corrupt } };
+}
 function circuitStats(simulator, track, sessionType, excludeId) {
   const best = db.prepare(`
     SELECT MIN(l.sector1_ms) AS s1, MIN(l.sector2_ms) AS s2, MIN(l.sector3_ms) AS s3,
@@ -565,6 +616,7 @@ const server = createServer((req, res) => {
   if (token && req.headers['x-tres-token'] !== token)
     return json(res, 401, { error: 'unauthorized' });
   const url = new URL(req.url, 'http://127.0.0.1');
+  if (url.pathname.startsWith('/api/v1/')) url.pathname = url.pathname.slice(7);
   const readBody = () => new Promise((resolve, reject) => {
     const parts = [];
     let size = 0;
@@ -592,6 +644,17 @@ const server = createServer((req, res) => {
       if (req.method === 'GET' && detailMatch) {
         const detail = sessionDetail(decodeURIComponent(detailMatch[1]));
         return detail ? json(res, 200, detail) : json(res, 404, { error: 'not found' });
+      }
+      const exportMatch = url.pathname.match(/^\/sessions\/([^/]+)\/export\.json$/);
+      if (req.method === 'GET' && exportMatch) {
+        const data = sessionExport(decodeURIComponent(exportMatch[1]));
+        return data ? json(res, 200, data) : json(res, 404, { error: 'not found' });
+      }
+      const replayMatch = url.pathname.match(/^\/sessions\/([^/]+)\/replay$/);
+      if (req.method === 'GET' && replayMatch) {
+        const data = sessionReplay(decodeURIComponent(replayMatch[1]),
+          Number(url.searchParams.get('from')), Number(url.searchParams.get('to')));
+        return data ? json(res, 200, data) : json(res, 404, { error: 'not found' });
       }
       const chunkMatch = url.pathname.match(/^\/sessions\/([^/]+)\/chunks$/);
       if (req.method === 'GET' && chunkMatch) {

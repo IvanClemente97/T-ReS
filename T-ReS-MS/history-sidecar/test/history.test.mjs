@@ -257,3 +257,32 @@ test('setups: delete removes and next best takes over', async () => {
   assert.equal(best.body.setup.id, 'setup-2', 'slower setup becomes best after delete');
   assert.equal((await call('POST', '/setups/delete', { id: 'setup-1c' })).status, 404);
 });
+
+// Synthetic round-trip: export + replay + versioned API aliases (Fase 1).
+test('export json, replay window and /api/v1 aliases', async () => {
+  const player = Array.from({length: 41}, (_,i)=>[i*0.5, 200+i, 0.8, 0, 0.1, 6, 0,
+    0,0,0, i*10, i*5, i/40, 1, 'Blando', 3, 40]);
+  const rivals = [[0, [['f1-car:6',1,0,null,'Blando',3,0,0,0,0]]],
+    [10, [['f1-car:6',1,0,null,'Blando',3,0,200,100,0.5]]],
+    [20, [['f1-car:6',2,1.2,1.2,'Blando',3,0,400,200,1]]]];
+  await call('POST','/ingest',{session:{id:'replay1',simulator:'f1',track:'Spa',
+    sessionType:'Carrera',startedAt:'2026-12-22T10:00:00Z',durationSeconds:20},
+    participants:[{id:'f1-car:6',name:'HADJAR',isPlayer:true}],
+    chunks:[{kind:'player',seq:0,tStart:0,hz:20,samples:player},
+            {kind:'rivals',seq:0,tStart:0,hz:2,samples:rivals}]});
+  const exp = await call('GET','/api/v1/sessions/replay1/export.json');
+  assert.equal(exp.status,200); assert.equal(exp.body.schema,'tres-session-export');
+  assert.equal(exp.body.softwareVersion,'0.2.0');
+  assert.equal(exp.body.traces.player[0].samples.length,41);
+  assert.match(exp.body.traces.player[0].sha256,/^[0-9a-f]{64}$/);
+  assert.equal(exp.body.integrity.corruptChunks,0);
+  const rep = await call('GET','/api/v1/sessions/replay1/replay?from=5&to=10');
+  assert.equal(rep.body.schema,'tres-session-replay');
+  assert.equal(rep.body.playerSamples[0][0],5);
+  assert.equal(rep.body.playerSamples.at(-1)[0],10);
+  assert.equal(rep.body.rivalSamples.length,1);
+  assert.equal((await call('GET','/sessions/nope/export.json')).status,404);
+  const many = await Promise.all(Array.from({length:12},
+    ()=>call('GET','/api/v1/sessions')));
+  assert.ok(many.every(r=>r.status===200));
+});

@@ -37,8 +37,11 @@ HISTORIAL muestra las sesiones guardadas con resultado, mejor vuelta y
 tamaño; clasificación final, tu ritmo por vuelta con paradas y
 compuestos, eventos, tu carrera en cifras, setup y cambios, y
 comparación con la sesión anterior del mismo circuito y con tu mejor
-vuelta histórica, incluidos tus mejores sectores del circuito. El botón
-«Exportar CSV» descarga las vueltas de la sesión seleccionada.
+vuelta histórica, incluidos tus mejores sectores del circuito. Los botones «CSV» y «JSON» exportan la sesión seleccionada (vueltas en
+CSV; sesión completa con trazas en JSON, esquema `tres-session-export`
+v1). El botón «▶ Replay» reproduce la traza grabada dentro de la
+pestaña (play/pausa, búsqueda y velocidad 0,5×-8×) sin tocar la
+telemetría en vivo ni grabar nada.
 
 ## Dónde vive: Node.js + SQLite, solo local
 
@@ -72,5 +75,6 @@ favorita nunca se borran automáticamente.
 - El veredicto de un cambio de setup compara tu mejor sector antes y
   después; es una señal, no una prueba: tráfico y evolución de pista
   también mueven los sectores.
-- Todavía no hay replay (fase 2): la traza ya se graba para poder
-  reproducir estas sesiones cuando llegue.
+- El replay reproduce la traza diezmada grabada (jugador 20 Hz, rivales
+  2 Hz): es la sesión tal como se grabó, no una reconstrucción del juego
+  ni se inyecta en el pipeline en vivo.

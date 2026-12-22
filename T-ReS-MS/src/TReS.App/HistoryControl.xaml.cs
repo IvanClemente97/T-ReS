@@ -10,6 +10,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 using Microsoft.Win32;
 
 namespace TReS.App;
@@ -37,11 +38,18 @@ public partial class HistoryControl : UserControl
     private HistorySessionSummary? _selected;
     private JsonDocument? _detail;
     private bool _demoMode;
+    private JsonDocument? _replay;
+    private readonly DispatcherTimer _replayTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
+    private double _replayTime;
+    private double _replayDuration;
+    private double _replaySpeed = 1;
+    private bool _replaySeeking;
 
     public HistoryControl()
     {
         InitializeComponent();
         PaceCanvas.SizeChanged += (_, _) => DrawPace();
+        _replayTimer.Tick += (_, _) => AdvanceReplay();
     }
 
     private static Brush Frozen(byte r, byte g, byte b)
@@ -178,6 +186,7 @@ public partial class HistoryControl : UserControl
 
     private async Task SelectAsync(HistorySessionSummary session)
     {
+        StopReplay(clear: true);
         _selected = session;
         RenderSessionList();
         if (_demoMode)
@@ -702,6 +711,164 @@ public partial class HistoryControl : UserControl
 
         File.WriteAllText(dialog.FileName, builder.ToString(), Encoding.UTF8);
         HistoryStatusLabel.Text = $"CSV exportado: {dialog.FileName}";
+    }
+
+    private async void OnExportJsonClicked(object sender, RoutedEventArgs e)
+    {
+        if (_selected is null || _client is null || _demoMode)
+            return;
+        var json = await _client.ExportSessionJsonAsync(_selected.Id);
+        if (json is null)
+        {
+            HistoryStatusLabel.Text = $"Exportación JSON no disponible: {_client.UnavailableReason}";
+            return;
+        }
+        var dialog = new SaveFileDialog
+        {
+            FileName = $"tres-sesion-{_selected.Track}-{_selected.StartedAt:yyyyMMdd-HHmm}.json",
+            Filter = "JSON (*.json)|*.json"
+        };
+        if (dialog.ShowDialog() != true)
+            return;
+        File.WriteAllText(dialog.FileName, json, Encoding.UTF8);
+        HistoryStatusLabel.Text = $"JSON exportado: {dialog.FileName}";
+    }
+
+    private async void OnReplayClicked(object sender, RoutedEventArgs e)
+    {
+        if (_selected is null || _client is null || _demoMode)
+            return;
+        StopReplay(clear: true);
+        _replay = await _client.SessionReplayAsync(_selected.Id);
+        if (_replay is null)
+        {
+            ReplayLabel.Text = $"Replay no disponible: {_client.UnavailableReason}";
+            return;
+        }
+        var root = _replay.RootElement;
+        _replayDuration = root.TryGetProperty("durationSeconds", out var d)
+            && d.ValueKind == JsonValueKind.Number ? d.GetDouble() : 0;
+        var samples = root.TryGetProperty("playerSamples", out var ps)
+            && ps.ValueKind == JsonValueKind.Array ? ps.GetArrayLength() : 0;
+        if (_replayDuration <= 0 || samples == 0)
+        {
+            ReplayLabel.Text = "Replay: esta sesión no tiene traza grabada que reproducir.";
+            return;
+        }
+        ReplaySlider.Maximum = _replayDuration;
+        ReplaySlider.Value = 0;
+        ReplaySlider.IsEnabled = true;
+        ReplayPlayButton.IsEnabled = true;
+        ReplaySpeedButton.IsEnabled = true;
+        _replayTime = 0;
+        RenderReplayFrame();
+        _replayTimer.Start();
+        ReplayPlayButton.Content = "⏸";
+    }
+
+    private void OnReplayPlayPauseClicked(object sender, RoutedEventArgs e)
+    {
+        if (_replay is null)
+            return;
+        if (_replayTimer.IsEnabled)
+        {
+            _replayTimer.Stop();
+            ReplayPlayButton.Content = "▶";
+        }
+        else
+        {
+            if (_replayTime >= _replayDuration)
+                _replayTime = 0;
+            _replayTimer.Start();
+            ReplayPlayButton.Content = "⏸";
+        }
+    }
+
+    private void OnReplaySpeedClicked(object sender, RoutedEventArgs e)
+    {
+        _replaySpeed = _replaySpeed >= 8 ? 0.5 : _replaySpeed * 2;
+        ReplaySpeedButton.Content = $"{_replaySpeed:0.0}×";
+    }
+
+    private void OnReplaySeekChanged(object sender,
+        RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_replay is null || _replaySeeking)
+            return;
+        _replayTime = e.NewValue;
+        RenderReplayFrame();
+    }
+
+    private void AdvanceReplay()
+    {
+        _replayTime += 0.1 * _replaySpeed;
+        if (_replayTime >= _replayDuration)
+        {
+            _replayTime = _replayDuration;
+            _replayTimer.Stop();
+            ReplayPlayButton.Content = "▶";
+        }
+        _replaySeeking = true;
+        ReplaySlider.Value = _replayTime;
+        _replaySeeking = false;
+        RenderReplayFrame();
+    }
+
+    private void StopReplay(bool clear)
+    {
+        _replayTimer.Stop();
+        ReplayPlayButton.Content = "▶";
+        if (!clear)
+            return;
+        _replay?.Dispose();
+        _replay = null;
+        _replayTime = 0;
+        _replayDuration = 0;
+        ReplaySlider.Value = 0;
+        ReplaySlider.IsEnabled = false;
+        ReplayPlayButton.IsEnabled = false;
+        ReplaySpeedButton.IsEnabled = false;
+        ReplayLabel.Text = "Replay: elige una sesión y pulsa ▶ Replay.";
+    }
+
+    // Player sample fields (tres-session-replay v1): t, speedKmh, throttle,
+    // brake, steering, gear, drs, gLat, gLon, gVert, worldX, worldZ,
+    // lapProgress, sector, compound, tyreAgeLaps, fuelKg. Recorded data
+    // only: replay never feeds the live pipeline nor the recorder.
+    private void RenderReplayFrame()
+    {
+        if (_replay is null)
+            return;
+        var root = _replay.RootElement;
+        JsonElement? frame = null;
+        foreach (var sample in root.GetProperty("playerSamples").EnumerateArray())
+        {
+            if (sample[0].GetDouble() > _replayTime)
+                break;
+            frame = sample;
+        }
+        if (frame is not JsonElement f)
+        {
+            ReplayLabel.Text = $"Replay {_replayTime:0.0} / {_replayDuration:0.0} s · sin muestra aún";
+            return;
+        }
+        string Num(int i, string fmt) => f.GetArrayLength() > i
+            && f[i].ValueKind == JsonValueKind.Number
+            ? f[i].GetDouble().ToString(fmt, CultureInfo.InvariantCulture) : "—";
+        var rivals = 0;
+        if (root.TryGetProperty("rivalSamples", out var rs))
+            foreach (var sample in rs.EnumerateArray())
+            {
+                if (sample[0].GetDouble() > _replayTime)
+                    break;
+                rivals = sample.GetArrayLength() > 1
+                    && sample[1].ValueKind == JsonValueKind.Array
+                    ? sample[1].GetArrayLength() : 0;
+            }
+        ReplayLabel.Text =
+            $"Replay {_replayTime:0.0} / {_replayDuration:0.0} s · {Num(1, "0")} km/h · " +
+            $"marcha {Num(5, "0")} · gas {Num(2, "0.00")} · freno {Num(3, "0.00")} · " +
+            $"sector {Num(13, "0")} · progreso {Num(12, "0.000")} · {rivals} coches en traza";
     }
 
     /// <summary>Screenshot mode: example sessions, clearly demo data.</summary>

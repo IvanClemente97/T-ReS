@@ -214,6 +214,23 @@ public sealed class HistoryClient : IDisposable
         await SendAsync(HttpMethod.Get, $"/sessions/{Uri.EscapeDataString(id)}", null, cancellationToken)
             .ConfigureAwait(false);
 
+    /// <summary>Full session export (schema tres-session-export v1) as raw JSON text.</summary>
+    public async Task<string?> ExportSessionJsonAsync(
+        string id, CancellationToken cancellationToken = default)
+    {
+        using var result = await SendAsync(HttpMethod.Get,
+            $"/api/v1/sessions/{Uri.EscapeDataString(id)}/export.json", null, cancellationToken)
+            .ConfigureAwait(false);
+        return result?.RootElement.GetRawText();
+    }
+
+    /// <summary>Recorded trace for replay (schema tres-session-replay v1).</summary>
+    public async Task<JsonDocument?> SessionReplayAsync(
+        string id, CancellationToken cancellationToken = default) =>
+        await SendAsync(HttpMethod.Get,
+            $"/api/v1/sessions/{Uri.EscapeDataString(id)}/replay", null, cancellationToken)
+            .ConfigureAwait(false);
+
     public async Task<JsonDocument?> CircuitStatsAsync(
         string simulator, string track, string sessionType, string excludeId,
         CancellationToken cancellationToken = default) =>

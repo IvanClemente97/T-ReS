@@ -46,12 +46,12 @@ epics:
       - {id: E2.1, title: "Especificar formato de grabación y versionado", type: design, agent: design, estado: "hecho en PR #5 (SQLite versionado)"}
       - {id: E2.2, title: "Metadatos de sesión", type: design, agent: design, estado: "hecho en PR #5"}
       - {id: E2.3, title: "Grabador asíncrono sin bloquear UI (mapa 60 Hz)", type: feature, agent: design, estado: "hecho en PR #5"}
-      - {id: E2.4, title: "Reproductor que inyecta snapshots al pipeline", type: feature, agent: design}
-      - {id: E2.5, title: "Controles de reproducción en la UI", type: feature, agent: design}
+      - {id: E2.4, title: "Reproductor de sesiones grabadas", type: feature, agent: design, estado: "hecho interno 0.2.1: replay en HISTORIAL desde traza grabada, sin inyectar en vivo"}
+      - {id: E2.5, title: "Controles de reproducción en la UI", type: feature, agent: design, estado: "hecho interno 0.2.1: play/pausa, búsqueda, velocidad"}
       - {id: E2.6, title: "Gestión de almacenamiento y límites", type: feature, agent: design, estado: "hecho en PR #5 (retención/favoritas)"}
-      - {id: E2.7, title: "Pruebas round-trip", type: test, agent: test}
+      - {id: E2.7, title: "Pruebas round-trip", type: test, agent: test, estado: "hecho interno 0.2.1: ingesta-export-replay sintético en sidecar"}
       - {id: E2.8, title: "Rendimiento: no degradar mapa 60 Hz", type: test, agent: test}
-      - {id: E2.9, title: "Integridad de sesiones grabadas", type: verification, agent: verification}
+      - {id: E2.9, title: "Integridad de sesiones grabadas", type: verification, agent: verification, estado: "hecho interno 0.2.1: SHA-256 por bloque, corruptos contados/omitidos"}
   - id: EPIC-7
     title: "Exportación de datos y API en tiempo real"
     priority: P1
@@ -59,13 +59,13 @@ epics:
     labels: [type:epic, area:api]
     ya_existia: "Export CSV de vueltas en HISTORIAL (PR #5). Faltan JSON completo y API local."
     issues:
-      - {id: E7.1, title: "Esquema de mensajes y endpoints", type: design, agent: design}
-      - {id: E7.2, title: "Exportadores CSV y JSON de sesiones", type: feature, agent: design}
-      - {id: E7.3, title: "Servidor local HTTP/WebSocket de telemetría", type: feature, agent: design}
-      - {id: E7.4, title: "Loopback y puerto configurable", type: feature, agent: design}
-      - {id: E7.5, title: "Pruebas de contrato", type: test, agent: test}
-      - {id: E7.6, title: "Pruebas de carga con clientes concurrentes", type: test, agent: test}
-      - {id: E7.7, title: "Revisión de seguridad local", type: verification, agent: verification}
+      - {id: E7.1, title: "Esquema de mensajes y endpoints", type: design, agent: design, estado: "hecho interno 0.2.1: docs/replay-export-api.md, esquemas v1"}
+      - {id: E7.2, title: "Exportadores CSV y JSON de sesiones", type: feature, agent: design, estado: "hecho interno 0.2.1: CSV existente + JSON completo con trazas"}
+      - {id: E7.3, title: "Servidor local HTTP/WebSocket de telemetría", type: feature, agent: design, estado: "HTTP local v1 hecho interno 0.2.1; WebSocket no, sin necesidad demostrada"}
+      - {id: E7.4, title: "Loopback y puerto configurable", type: feature, agent: design, estado: "loopback+token+puerto efímero existentes; puerto fijo no, por seguridad"}
+      - {id: E7.5, title: "Pruebas de contrato", type: test, agent: test, estado: "hecho interno 0.2.1: contrato export/replay/api en history.test.mjs"}
+      - {id: E7.6, title: "Pruebas de carga con clientes concurrentes", type: test, agent: test, estado: "parcial interno 0.2.1: 12 lecturas concurrentes en test sintético"}
+      - {id: E7.7, title: "Revisión de seguridad local", type: verification, agent: verification, estado: "hecho interno 0.2.1: solo 127.0.0.1, token por arranque, 401 sin token"}
   - id: EPIC-4
     title: "Dashboard personalizable"
     priority: P2
