@@ -116,15 +116,17 @@ La lógica vive en `RetainedSessionTracker` (TReS.Telemetry) con tests en
 reset, sesión nueva que resetea, cerrar carrera que limpia y suprime, y
 regla sin UID.
 
-## Torre multiclass
+## Rediseño barra lateral (maqueta aprobada 2026-12-22)
 
-Cuando el simulador reporta más de una clase real (AMS2, LMU, ACC,
-AC/CSP, rF2; en F1 la fórmula), la torre compartida de TIMING,
-TELEMETRÍA y ESTRATEGIA muestra la columna **Clase** con un chip de
-color por piloto (`Clase · P<posición en clase>`), agrupa las filas
-por clase (clases ordenadas por su líder en la general) conservando la
-posición general en la columna Pos, y añade la leyenda de clases al
-pie. En monoclase o sin dato de clase (EVO hoy, AC1 sin CSP) la
-columna no aparece y ninguna clase se inventa: el chip sería «—».
-La posición en clase viene del simulador cuando la expone (ACC) y, si
-no, se cuenta desde el orden general dentro de la clase.
+Ivan aprobó la maqueta con barra lateral y ordenó aplicarla tal cual.
+La navegación pasa a la izquierda (logo T-Rex, T-ReS MS, TIMING, MAPA,
+TELEMETRÍA, ESTRATEGIA, HISTORIAL, SETUP, SPOTTER, SESIÓN y AJUSTES),
+con cabecera LIVE/simulador/circuito/sesión/vuelta/reloj, torre
+multiclass, el mismo mapa en vivo, TU COCHE en tarjetas y adaptadores
+en tarjetas abajo. Paleta del logo: negro azulado, cian, rojo racing,
+blanco y verde LIVE. En ventana estrecha (<1280 px) la barra se
+colapsa a iconos para no recortar los paneles. Sin datos inventados de
+la maqueta: sin piloto/licencia, sin alertas falsas y sin logos de
+simuladores; lo que no da la telemetría se muestra como «—».
+Comparación visual: `--screenshot gui.png [--tab timing|mapa|telemetria|estrategia|historial|setup|spotter|sesion|ajustes] [--size 1366x768]`
+(datos de ejemplo marcados) y captura real de Ivan en su ventana.
