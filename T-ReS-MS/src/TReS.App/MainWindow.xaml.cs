@@ -477,6 +477,20 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnLmuCheckClicked(object sender, RoutedEventArgs e)
+    {
+        var diagnosis = _adapters.OfType<LmuUdpTelemetryAdapter>().FirstOrDefault()?.Diagnosis
+            ?? "LMU: adaptador no creado.";
+        LmuCheckLabel.Text = diagnosis + "\n" + LmuPluginCheck.Run();
+    }
+
+    private void OnLmuCopyConfigClicked(object sender, RoutedEventArgs e)
+    {
+        Clipboard.SetText(LmuPluginCheck.RecommendedSnippet);
+        LmuCheckLabel.Text = "Configuración copiada: pégala en UserData\\player\\CustomPluginVariables.JSON " +
+                             "dentro de las llaves principales y reinicia LMU. T-ReS no modifica el juego.";
+    }
+
     private void OnSyntheticStartClicked(object sender, RoutedEventArgs e)
     {
         var scenario = Enum.TryParse<SyntheticScenario>(

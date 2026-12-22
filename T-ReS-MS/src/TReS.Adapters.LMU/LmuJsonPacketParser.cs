@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using TReS.Domain;
@@ -29,7 +30,16 @@ public sealed record LmuScoringVehicle(
     double? LapDistanceMeters,
     double? WorldX,
     double? WorldY,
-    double? WorldZ);
+    double? WorldZ,
+    bool IsPlayer = false,
+    double? TimeBehindNextSeconds = null,
+    int? PitStops = null,
+    bool? InPits = null,
+    int? CurrentSector = null,
+    double? BestSector1Seconds = null,
+    double? BestSector2Seconds = null,
+    double? LastSector1Seconds = null,
+    double? LastSector2Seconds = null);
 
 public sealed record LmuScoringChunk(
     int ScoringSequence,
@@ -56,7 +66,7 @@ public static class LmuJsonPacketParser
             // TryGetProperty throws on non-object roots; a datagram like "[]" must be
             // rejected as a bad packet, not kill the adapter receive loop.
             return document.RootElement.ValueKind == JsonValueKind.Object &&
-                TryGetString(document.RootElement, "Type", out packetType);
+                TryGetStringAny(document.RootElement, out packetType, "Type", "type", "PacketType");
         }
         catch (JsonException)
         {
@@ -71,15 +81,18 @@ public static class LmuJsonPacketParser
         {
             using var document = JsonDocument.Parse(utf8Json);
             var root = document.RootElement;
-            if (!HasType(root, "ScoringInfoV01") ||
-                !TryGetString(root, "mTrackName", out var trackName) ||
-                !TryGetInt32(root, "mNumVehicles", out var vehicleCount) ||
-                !TryGetDouble(root, "mLapDist", out var trackLength) ||
-                !TryGetDouble(root, "mCurrentET", out var currentElapsed) ||
-                !TryGetDouble(root, "mEndET", out var endElapsed) ||
-                !TryGetInt32(root, "mSession", out var sessionType) ||
-                !TryGetInt32(root, "mGamePhase", out var gamePhase))
+            if (!HasType(root, "ScoringInfoV01"))
                 return false;
+            // Tolerant: plugin versions omit/rename optional fields; only a
+            // vehicle count is essential to know when a grid is complete.
+            TryGetStringAny(root, out var trackName, "mTrackName", "trackName", "TrackName");
+            if (!TryGetInt32Any(root, out var vehicleCount, "mNumVehicles", "numVehicles", "NumVehicles"))
+                return false;
+            TryGetDoubleAny(root, out var trackLength, "mLapDist", "lapDist", "TrackLength");
+            TryGetDoubleAny(root, out var currentElapsed, "mCurrentET", "currentET");
+            TryGetDoubleAny(root, out var endElapsed, "mEndET", "endET");
+            TryGetInt32Any(root, out var sessionType, "mSession", "session");
+            TryGetInt32Any(root, out var gamePhase, "mGamePhase", "gamePhase");
 
             if (vehicleCount < 0 || !double.IsFinite(trackLength) || trackLength < 0 ||
                 !double.IsFinite(currentElapsed) || !double.IsFinite(endElapsed))
@@ -102,19 +115,19 @@ public static class LmuJsonPacketParser
         {
             using var document = JsonDocument.Parse(utf8Json);
             var root = document.RootElement;
-            if (!HasType(root, "ScoringVehicles") ||
-                !TryGetInt32(root, "mScoringSeq", out var sequence) ||
-                !TryGetInt32(root, "mChunk", out var chunkIndex) ||
-                !root.TryGetProperty("mVehicles", out var vehiclesElement) ||
-                vehiclesElement.ValueKind != JsonValueKind.Array)
+            if (!HasType(root, "ScoringVehicles"))
+                return false;
+            TryGetInt32Any(root, out var sequence, "mScoringSeq", "scoringSeq", "seq");
+            TryGetInt32Any(root, out var chunkIndex, "mChunk", "chunk", "chunkIndex");
+            if (!TryGetArrayAny(root, out var vehiclesElement, "mVehicles", "vehicles", "Vehicles"))
                 return false;
 
             var vehicles = new List<LmuScoringVehicle>();
             foreach (var item in vehiclesElement.EnumerateArray())
             {
-                if (!TryParseVehicle(item, out var vehicle))
-                    return false;
-                vehicles.Add(vehicle!);
+                // One malformed vehicle must not reject the whole chunk.
+                if (TryParseVehicle(item, out var vehicle) && vehicle is not null)
+                    vehicles.Add(vehicle);
             }
 
             chunk = new LmuScoringChunk(sequence, chunkIndex, vehicles);
@@ -130,18 +143,28 @@ public static class LmuJsonPacketParser
     {
         vehicle = null;
         if (item.ValueKind != JsonValueKind.Object ||
-            !TryGetInt32(item, "mID", out var id) ||
-            !TryGetString(item, "mDriverName", out var driverName) ||
-            !TryGetString(item, "mVehicleName", out var vehicleName) ||
-            !TryGetString(item, "mVehicleClass", out var vehicleClass) ||
-            !TryGetInt32(item, "mPlace", out var place) ||
-            !TryGetInt32(item, "mTotalLaps", out var totalLaps))
+            !TryGetInt32Any(item, out var id, "mID", "id", "Id"))
             return false;
+        TryGetStringAny(item, out var driverName, "mDriverName", "driverName", "DriverName");
+        TryGetStringAny(item, out var vehicleName, "mVehicleName", "vehicleName", "VehicleName");
+        TryGetStringAny(item, out var vehicleClass, "mVehicleClass", "vehicleClass", "VehicleClass");
+        TryGetInt32Any(item, out var place, "mPlace", "place", "Place");
+        TryGetInt32Any(item, out var totalLaps, "mTotalLaps", "totalLaps", "TotalLaps");
 
-        var position = item.TryGetProperty("mPos", out var pos) && pos.ValueKind == JsonValueKind.Object;
-        var x = position && TryGetDouble(pos, "x", out var px) ? px : (double?)null;
-        var y = position && TryGetDouble(pos, "y", out var py) ? py : (double?)null;
-        var z = position && TryGetDouble(pos, "z", out var pz) ? pz : (double?)null;
+        double? x = null, y = null, z = null;
+        if (item.TryGetProperty("mPos", out var pos) || item.TryGetProperty("pos", out pos))
+        {
+            if (pos.ValueKind == JsonValueKind.Object)
+            {
+                if (TryGetDoubleAny(pos, out var px, "x", "X")) x = px;
+                if (TryGetDoubleAny(pos, out var py, "y", "Y")) y = py;
+                if (TryGetDoubleAny(pos, out var pz, "z", "Z")) z = pz;
+            }
+            else if (pos.ValueKind == JsonValueKind.Array && pos.GetArrayLength() >= 3)
+            {
+                x = NumberOrNull(pos[0]); y = NumberOrNull(pos[1]); z = NumberOrNull(pos[2]);
+            }
+        }
 
         vehicle = new LmuScoringVehicle(
             id, driverName, vehicleName, vehicleClass, place, totalLaps,
@@ -150,14 +173,24 @@ public static class LmuJsonPacketParser
             GetOptionalDouble(item, "mTimeBehindLeader"),
             GetOptionalInt32(item, "mLapsBehindLeader"),
             GetOptionalDouble(item, "mLapDist"),
-            x, y, z);
+            x, y, z,
+            IsPlayer: GetOptionalBool(item, "mIsPlayer") ?? GetOptionalBool(item, "isPlayer") ?? false,
+            TimeBehindNextSeconds: GetOptionalDouble(item, "mTimeBehindNext"),
+            PitStops: GetOptionalInt32(item, "mNumPitstops") ?? GetOptionalInt32(item, "mNumPitStops"),
+            InPits: GetOptionalBool(item, "mInPits"),
+            CurrentSector: GetOptionalInt32(item, "mSector") is int sector && sector is >= 0 and <= 2
+                ? sector + 1 : null,
+            BestSector1Seconds: GetOptionalDouble(item, "mBestSector1"),
+            BestSector2Seconds: GetOptionalDouble(item, "mBestSector2"),
+            LastSector1Seconds: GetOptionalDouble(item, "mLastSector1"),
+            LastSector2Seconds: GetOptionalDouble(item, "mLastSector2"));
         return true;
     }
 
     private static bool HasType(JsonElement root, string expected) =>
         root.ValueKind == JsonValueKind.Object &&
-        TryGetString(root, "Type", out var actual) &&
-        string.Equals(actual, expected, StringComparison.Ordinal);
+        TryGetStringAny(root, out var actual, "Type", "type", "PacketType") &&
+        string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase);
 
     private static bool TryGetString(JsonElement element, string name, out string value)
     {
@@ -171,16 +204,57 @@ public static class LmuJsonPacketParser
     private static bool TryGetInt32(JsonElement element, string name, out int value)
     {
         value = 0;
-        return element.TryGetProperty(name, out var property) &&
-               property.ValueKind == JsonValueKind.Number &&
-               property.TryGetInt32(out value);
+        if (!element.TryGetProperty(name, out var property))
+            return false;
+        if (property.ValueKind == JsonValueKind.Number)
+        {
+            if (property.TryGetInt32(out value))
+                return true;
+            if (property.TryGetDouble(out var d) && double.IsFinite(d))
+            { value = (int)Math.Round(d); return true; }
+            return false;
+        }
+        return property.ValueKind == JsonValueKind.String &&
+               int.TryParse(property.GetString(), NumberStyles.Integer,
+                   CultureInfo.InvariantCulture, out value);
+    }
+
+    private static bool TryGetStringAny(JsonElement e, out string v, params string[] names)
+    { foreach (var n in names) if (TryGetString(e, n, out v)) return true; v = string.Empty; return false; }
+    private static bool TryGetInt32Any(JsonElement e, out int v, params string[] names)
+    { foreach (var n in names) if (TryGetInt32(e, n, out v)) return true; v = 0; return false; }
+    private static bool TryGetDoubleAny(JsonElement e, out double v, params string[] names)
+    { foreach (var n in names) if (TryGetDouble(e, n, out v)) return true; v = 0; return false; }
+    private static bool TryGetArrayAny(JsonElement e, out JsonElement v, params string[] names)
+    {
+        foreach (var n in names)
+            if (e.TryGetProperty(n, out v) && v.ValueKind == JsonValueKind.Array) return true;
+        v = default; return false;
+    }
+    private static double? NumberOrNull(JsonElement e) =>
+        e.ValueKind == JsonValueKind.Number && e.TryGetDouble(out var d) && double.IsFinite(d) ? d : null;
+    private static bool? GetOptionalBool(JsonElement e, string name)
+    {
+        if (!e.TryGetProperty(name, out var p)) return null;
+        return p.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            JsonValueKind.Number => p.TryGetDouble(out var d) ? d != 0 : null,
+            JsonValueKind.String => bool.TryParse(p.GetString(), out var b) ? b : null,
+            _ => null
+        };
     }
 
     private static bool TryGetDouble(JsonElement element, string name, out double value)
     {
         value = 0;
-        return element.TryGetProperty(name, out var property) &&
-               property.ValueKind == JsonValueKind.Number &&
+        if (!element.TryGetProperty(name, out var property))
+            return false;
+        if (property.ValueKind == JsonValueKind.String)
+            return double.TryParse(property.GetString(), NumberStyles.Float,
+                       CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
+        return property.ValueKind == JsonValueKind.Number &&
                property.TryGetDouble(out value) &&
                double.IsFinite(value);
     }
@@ -261,7 +335,7 @@ public static class LmuSnapshotMapper
         ArgumentNullException.ThrowIfNull(assembly);
         snapshot = null;
 
-        if (!assembly.IsComplete || assembly.Vehicles.Count != session.VehicleCount)
+        if (!assembly.IsComplete || assembly.Vehicles.Count < session.VehicleCount)
             return false;
 
         var cars = assembly.Vehicles.Select(vehicle =>
@@ -316,6 +390,16 @@ public static class LmuSnapshotMapper
                 null)
             {
                 ParticipantId = $"lmu-entry:{vehicle.Id}",
+                IsPlayer = vehicle.IsPlayer,
+                IntervalGap = vehicle.TimeBehindNextSeconds is double next &&
+                              double.IsFinite(next) && next >= 0
+                    ? new GapMeasurement(next, GapKind.TimeToCarAhead, GapUnit.Seconds) : null,
+                PitStops = vehicle.PitStops,
+                CurrentSector = vehicle.CurrentSector,
+                BestSector1Time = ToLapTime(vehicle.BestSector1Seconds),
+                BestSector2Time = ToLapTime(vehicle.BestSector2Seconds),
+                Sector1Time = ToLapTime(vehicle.LastSector1Seconds),
+                Sector2Time = ToLapTime(vehicle.LastSector2Seconds),
                 Position = position,
                 Gap = gap,
                 LeaderGap = gap,
@@ -330,7 +414,22 @@ public static class LmuSnapshotMapper
             GapDerivation.DeriveIntervals(cars))
         {
             TrackId = string.IsNullOrWhiteSpace(session.TrackName) ? null : session.TrackName.Trim(),
-            Phase = SessionPhase.Unknown
+            // rFactor2/LMU mSession: 0 test, 1 practice, 2 qualifying,
+            // 3 warmup, 4 race (values beyond stay Unknown, never guessed).
+            Phase = session.Session switch
+            {
+                0 or 1 => SessionPhase.Practice,
+                2 => SessionPhase.Qualifying,
+                3 => SessionPhase.Warmup,
+                4 => SessionPhase.Race,
+                _ => SessionPhase.Unknown
+            },
+            SessionTimeRemaining = session.EndElapsedSeconds > session.CurrentElapsedSeconds
+                ? TimeSpan.FromSeconds(session.EndElapsedSeconds - session.CurrentElapsedSeconds)
+                : null,
+            SessionElapsed = session.CurrentElapsedSeconds > 0
+                ? TimeSpan.FromSeconds(session.CurrentElapsedSeconds) : null,
+            TrackLengthMeters = session.TrackLengthMeters > 0 ? session.TrackLengthMeters : null
         };
         return true;
     }

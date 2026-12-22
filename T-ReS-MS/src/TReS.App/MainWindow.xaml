@@ -1081,6 +1081,17 @@
                             <Button Content="Probar voz" Style="{StaticResource SmallButton}"
                                     Click="OnEngineerVoiceTestClicked"/>
                         </WrapPanel>
+                        <TextBlock Text="LE MANS ULTIMATE (LMU-SOCKET)" Style="{StaticResource SectionHeader}" Margin="0,18,0,0"/>
+                        <TextBlock Text="LMU no envía telemetría por sí mismo: necesita el plugin LMU-Socket 0.2.2 (DLL en Plugins) con scoring=1. T-ReS escucha UDP 5000. La comprobación es de solo lectura: no toca el juego."
+                                   Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,7,0,0" TextWrapping="Wrap"/>
+                        <WrapPanel Margin="0,10,0,0">
+                            <Button Content="Comprobar LMU" Style="{StaticResource SmallButton}" Margin="0,0,10,4"
+                                    Click="OnLmuCheckClicked"/>
+                            <Button Content="Copiar configuración recomendada" Style="{StaticResource SmallButton}" Margin="0,0,10,4"
+                                    Click="OnLmuCopyConfigClicked"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="LmuCheckLabel" Text="Sin comprobar todavía."
+                                   Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap"/>
                         <TextBlock Text="PRUEBAS SINTÉTICAS (SIN SIMULADOR)" Style="{StaticResource SectionHeader}" Margin="0,18,0,0"/>
                         <TextBlock Text="Genera una sesión falsa dentro de la aplicación para probar torre, mapa, ingeniero y retenida sin abrir el juego. Se marca siempre como MODO SINTÉTICO, no se mezcla con una sesión real, no aprende trazados y no se graba en el historial como sesión real. Escenarios de fallo: desconexión, datos corruptos y datos obsoletos."
                                    Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,7,0,0" TextWrapping="Wrap"/>

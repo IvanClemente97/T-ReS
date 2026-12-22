@@ -25,6 +25,10 @@ public sealed class LmuUdpTelemetryAdapter : ITelemetryAdapter
     private LmuSessionInfo? _session;
     private int _packetsReceived;
     private int _packetsRejected;
+    private int _scoringInfoPackets;
+    private int _scoringVehiclePackets;
+    private int _telemetryPackets;
+    private int _otherPackets;
     private string? _lastError;
     private long _lastPacketAtTicks;
 
@@ -50,6 +54,26 @@ public sealed class LmuUdpTelemetryAdapter : ITelemetryAdapter
     public long PacketsRejected => Volatile.Read(ref _packetsRejected);
     public string? LastError => Volatile.Read(ref _lastError);
     public DateTimeOffset? LastPacketAt => ReadTimestamp(ref _lastPacketAtTicks);
+
+    /// <summary>Human diagnosis for the AJUSTES LMU assistant: distinguishes
+    /// "plugin sends nothing" from "scoring disabled" from "incomplete grid".</summary>
+    public string Diagnosis
+    {
+        get
+        {
+            if (State == AdapterConnectionState.Faulted)
+                return $"LMU: puerto {_port} no disponible ({LastError}). Otro programa puede estar usando UDP {_port}.";
+            if (PacketsReceived == 0)
+                return $"LMU: sin datagramas en UDP {_port}. Plugin LMU-Socket ausente, deshabilitado o LMU cerrado; usa «Comprobar LMU» en AJUSTES.";
+            if (_scoringInfoPackets == 0 && _telemetryPackets > 0)
+                return "LMU: llega telemetría pero no scoring: pon scoring=1 en CustomPluginVariables.JSON y reinicia LMU.";
+            if (_scoringInfoPackets == 0)
+                return $"LMU: llegan paquetes no reconocidos ({_otherPackets}); revisa versión del plugin (0.2.2) y debug=1.";
+            if (_session is null)
+                return "LMU: scoring recibido pero no válido; activa debug=1 y revisa UserData/Log/LeMansUltimatePluginLog.txt.";
+            return $"LMU: scoring OK ({_session.VehicleCount} coches, {_scoringVehiclePackets} paquetes de parrilla, {PacketsRejected} rechazados).";
+        }
+    }
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
@@ -144,10 +168,20 @@ public sealed class LmuUdpTelemetryAdapter : ITelemetryAdapter
         if (!LmuJsonPacketParser.TryGetPacketType(payload, out var packetType))
         {
             Interlocked.Increment(ref _packetsRejected);
+            Interlocked.Increment(ref _otherPackets);
+            Volatile.Write(ref _lastError, "datagrama LMU sin Type JSON válido");
             return;
         }
+        if (packetType.Equals("ScoringInfoV01", StringComparison.OrdinalIgnoreCase))
+            Interlocked.Increment(ref _scoringInfoPackets);
+        else if (packetType.Equals("ScoringVehicles", StringComparison.OrdinalIgnoreCase))
+            Interlocked.Increment(ref _scoringVehiclePackets);
+        else if (packetType.Contains("Telem", StringComparison.OrdinalIgnoreCase))
+            Interlocked.Increment(ref _telemetryPackets);
+        else
+            Interlocked.Increment(ref _otherPackets);
 
-        if (packetType == "ScoringInfoV01")
+        if (packetType.Equals("ScoringInfoV01", StringComparison.OrdinalIgnoreCase))
         {
             if (!LmuJsonPacketParser.TryParseSessionInfo(payload, out var session) || session is null)
             {
@@ -169,7 +203,7 @@ public sealed class LmuUdpTelemetryAdapter : ITelemetryAdapter
             return;
         }
 
-        if (packetType != "ScoringVehicles")
+        if (!packetType.Equals("ScoringVehicles", StringComparison.OrdinalIgnoreCase))
             return; // TelemInfoV01 and System datagrams are intentionally ignored by the standings adapter.
 
         if (_session is null ||
