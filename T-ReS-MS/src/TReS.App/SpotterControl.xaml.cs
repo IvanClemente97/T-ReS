@@ -1,0 +1,75 @@
+using System;
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using TReS.Domain;
+using TReS.Telemetry;
+
+namespace TReS.App;
+
+/// <summary>Separate SPOTTER space: dynamic engineer voice/text, own
+/// switches, event-only speech with cooldown (no spam, never retained).</summary>
+public partial class SpotterControl : UserControl
+{
+    private static readonly Brush TextBrush = Frozen(230, 240, 250);
+    private static readonly Brush MutedBrush = Frozen(157, 180, 204);
+    private static readonly Brush AmberBrush = Frozen(245, 181, 68);
+    private static readonly Brush RedBrush = Frozen(248, 113, 113);
+    private readonly EngineerVoiceService _voice = new();
+    private readonly Dictionary<string, DateTimeOffset> _lastSpoken = new();
+    private DateTimeOffset _lastAnySpeech = DateTimeOffset.MinValue;
+
+    public SpotterControl()
+    {
+        InitializeComponent();
+        SpotterToggle.Checked += (_, _) => SpotterStatus.Text = "Spotter activo.";
+        SpotterToggle.Unchecked += (_, _) =>
+        {
+            AdvicePanel.Children.Clear();
+            SpotterStatus.Text = "Spotter apagado.";
+        };
+    }
+
+    private static Brush Frozen(byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
+
+    public void Observe(SessionSnapshot? snapshot, bool retained, DateTimeOffset now)
+    {
+        if (SpotterToggle.IsChecked != true)
+            return;
+        var advice = SpotterAdvisor.Advise(retained ? null : snapshot);
+        AdvicePanel.Children.Clear();
+        foreach (var item in advice)
+            AdvicePanel.Children.Add(new TextBlock
+            {
+                Text = (item.Priority >= 3 ? "🔴 " : item.Priority == 2 ? "🟠 " : "• ") + item.Text,
+                Foreground = item.Priority >= 3 ? RedBrush
+                    : item.Priority == 2 ? AmberBrush : TextBrush,
+                FontSize = 15, Margin = new Thickness(0, 0, 0, 8), TextWrapping = TextWrapping.Wrap
+            });
+        SpotterStatus.Text = retained
+            ? "Datos retenidos: el spotter no habla sobre telemetría pausada."
+            : "Datos reales del snapshot; «—» cuando el simulador no da el dato.";
+        if (retained || SpotterVoiceToggle.IsChecked != true)
+            return;
+        foreach (var item in advice)
+        {
+            if (item.Priority < 2)
+                continue;
+            if (now - _lastAnySpeech < TimeSpan.FromSeconds(8))
+                break;
+            if (_lastSpoken.TryGetValue(item.Kind, out var last) &&
+                now - last < TimeSpan.FromSeconds(30))
+                continue;
+            _voice.Speak(item.Text);
+            _lastSpoken[item.Kind] = now;
+            _lastAnySpeech = now;
+            break; // one event at a time
+        }
+    }
+}

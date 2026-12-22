@@ -320,6 +320,7 @@
                 <Button x:Name="TabTelemetry" Content="TELEMETRÍA" Tag="telemetria" Style="{StaticResource TabButton}" Click="OnTabClicked"/>
                 <Button x:Name="TabStrategy" Content="ESTRATEGIA" Tag="estrategia" Style="{StaticResource TabButton}" Click="OnTabClicked"/>
                 <Button x:Name="TabHistory" Content="HISTORIAL" Tag="historial" Style="{StaticResource TabButton}" Click="OnTabClicked"/>
+                <Button x:Name="TabSpotter" Content="SPOTTER" Tag="spotter" Style="{StaticResource TabButton}" Click="OnTabClicked"/>
                 <Button x:Name="TabSetup" Content="SETUP" Tag="setup" Style="{StaticResource TabButton}" Click="OnTabClicked"/>
                 <Button x:Name="TabSession" Content="SESIÓN" Tag="sesion" Style="{StaticResource TabButton}" Click="OnTabClicked"/>
                 <Button x:Name="TabSettings" Content="AJUSTES" Tag="ajustes" Style="{StaticResource TabButton}" Click="OnTabClicked"/>
@@ -849,6 +850,7 @@
 
             <!-- ── HISTORIAL: sesiones guardadas (Node.js + SQLite local) ── -->
             <local:HistoryControl x:Name="HistoryPanel" Visibility="Collapsed"/>
+            <local:SpotterControl x:Name="SpotterPanel" Visibility="Collapsed"/>
 
 
             <!-- ── SETUP: setup actual | ingeniero (recomendación,

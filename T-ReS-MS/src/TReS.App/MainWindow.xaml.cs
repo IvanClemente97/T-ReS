@@ -390,6 +390,7 @@ public partial class MainWindow : Window
             RenderEmptyMap(
                 $"La aplicación está escuchando. Esperando datos válidos del simulador.\n{ListeningText()}");
             UpdateEngineer(null, retained: false, now);
+            SpotterPanel.Observe(null, retained: false, now);
             return;
         }
 
@@ -440,6 +441,7 @@ public partial class MainWindow : Window
 
         // Engineer text/voice at most 4 Hz, independent of the 60 Hz map.
         UpdateEngineer(active, view.State == SessionRetentionState.Retained, now);
+        SpotterPanel.Observe(active, view.State == SessionRetentionState.Retained, now);
     }
 
     private static string FormatRetainedAge(TimeSpan age) =>
@@ -795,6 +797,7 @@ public partial class MainWindow : Window
         StrategyPanel.Visibility = tab == "estrategia" ? Visibility.Visible : Visibility.Collapsed;
         HistoryPanel.Visibility = tab == "historial" ? Visibility.Visible : Visibility.Collapsed;
         SetupPanel.Visibility = tab == "setup" ? Visibility.Visible : Visibility.Collapsed;
+        SpotterPanel.Visibility = tab == "spotter" ? Visibility.Visible : Visibility.Collapsed;
         if (tab == "setup")
             RefreshSetupLibraryLabel();
         if (tab == "historial" && refresh && _demoSnapshot is null)
@@ -823,7 +826,7 @@ public partial class MainWindow : Window
                  {
                      (TabTiming, "timing"), (TabMap, "mapa"), (TabTelemetry, "telemetria"),
                      (TabStrategy, "estrategia"), (TabHistory, "historial"),
-                     (TabSetup, "setup"),
+                     (TabSetup, "setup"), (TabSpotter, "spotter"),
                      (TabSession, "sesion"), (TabSettings, "ajustes")
                  })
         {
