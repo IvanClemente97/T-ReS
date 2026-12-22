@@ -30,6 +30,11 @@
   <ItemGroup>
     <None Include="Assets\logo.png.b64" />
     <None Include="Assets\app.ico.b64" />
+    <!-- El logo se referencia desde XAML (Icon y barra lateral) como
+         recurso pack://; sin este Resource el PNG no entra en el
+         ensamblado y la app no abre (XamlParseException al cargar
+         MainWindow). Se genera desde el .b64 antes de MarkupCompile. -->
+    <Resource Include="Assets\logo.png" />
   </ItemGroup>
   <UsingTask TaskName="DecodeBase64File" TaskFactory="RoslynCodeTaskFactory"
              AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
@@ -47,7 +52,7 @@
       ]]></Code>
     </Task>
   </UsingTask>
-  <Target Name="GenerateLogoAssets" BeforeTargets="BeforeBuild;BeforePublish"
+  <Target Name="GenerateLogoAssets" BeforeTargets="MarkupCompile;BeforeBuild;BeforePublish"
           Inputs="Assets\logo.png.b64;Assets\app.ico.b64"
           Outputs="Assets\logo.png;Assets\app.ico">
     <DecodeBase64File Source="Assets\logo.png.b64" Destination="Assets\logo.png" />
