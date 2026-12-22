@@ -199,7 +199,9 @@ public static class IsiSnapshotMapper
                 worldX, worldY, worldZ,
                 null)
             {
-                ParticipantId = $"{simulatorId}-car:{id}:{i}",
+                // Same identity as LMU-Socket (lmu-entry:{id}) so switching
+                // source mid-session does not duplicate participants.
+                ParticipantId = simulatorId == "lmu" ? $"lmu-entry:{id}" : $"{simulatorId}-car:{id}:{i}",
                 IsPlayer = isPlayer,
                 Position = position,
                 WorldPosition = position,
@@ -207,7 +209,7 @@ public static class IsiSnapshotMapper
                 LeaderGap = leaderGap,
                 IntervalGap = intervalGap,
                 LapProgress = Bin.Finite(lapDist, 1, 100000) is double trackLength &&
-                              Bin.Finite(lapDistance, 0, trackLength) is double dist
+                              Bin.Finite(lapDistance, 0, trackLength * 1.02) is double dist
                     ? Math.Clamp(dist / trackLength, 0, 1)
                     : null,
                 CurrentSector = sectorRaw switch { 0 => 3, 1 => 1, 2 => 2, _ => null },

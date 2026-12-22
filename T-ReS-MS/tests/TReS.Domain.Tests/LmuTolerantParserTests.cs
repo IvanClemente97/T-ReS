@@ -18,7 +18,7 @@ public sealed class LmuTolerantParserTests
     {
         Assert.True(LmuJsonPacketParser.TryParseSessionInfo(Json(
             "{\"type\":\"scoringinfov01\",\"mTrackName\":\"Spa\",\"mNumVehicles\":\"2\"," +
-            "\"mLapDist\":7004,\"mCurrentET\":100,\"mEndET\":3700,\"mSession\":4,\"mGamePhase\":5}"),
+            "\"mLapDist\":7004,\"mCurrentET\":100,\"mEndET\":3700,\"mSession\":10,\"mGamePhase\":5}"),
             out var session));
         Assert.True(LmuJsonPacketParser.TryParseScoringChunk(Json(
             "{\"Type\":\"ScoringVehicles\",\"mScoringSeq\":7,\"mChunk\":0,\"mVehicles\":[" +
@@ -36,7 +36,7 @@ public sealed class LmuTolerantParserTests
         Assert.Equal(SessionPhase.Race, snapshot!.Phase);
         Assert.Equal(TimeSpan.FromSeconds(3600), snapshot.SessionTimeRemaining);
         var player = Assert.Single(snapshot.Cars, c => c.IsPlayer);
-        Assert.Equal(2, player.CurrentSector);
+        Assert.Equal(1, player.CurrentSector); // ISI mSector 1 = sector 1
         Assert.Equal(1, player.PitStops);
         Assert.Equal(1.5, player.IntervalGap!.Value);
         Assert.Equal(0.5, player.LapProgress!.Value, 3);

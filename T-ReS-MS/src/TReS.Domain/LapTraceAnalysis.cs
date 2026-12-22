@@ -105,6 +105,20 @@ public static class LapTraceAnalysis
     /// never reaches that progress — no invented times.</summary>
     public static double? ElapsedAtProgress(LapTraceSegment segment, double progress)
     {
+        // Outside the recorded progress range there is no honest time:
+        // a partial lap must not report ~0 s before its first sample.
+        var progresses = segment.Samples.Where(s => s.LapProgress is not null)
+            .Select(s => s.LapProgress!.Value).ToArray();
+        if (progresses.Length == 0 || progress < progresses.Min() - 0.001)
+            return null;
+        if (progress > progresses.Max() + 0.001)
+        {
+            // At the line the recorded progress jumps 0.999 -> 0.001, so a
+            // complete lap legitimately ends just short of 1.0: use its
+            // duration as the 100% time instead of reporting null.
+            return progress >= 0.999 && segment.IsComplete
+                ? segment.DurationSeconds : null;
+        }
         LapTraceSample? previous = null;
         foreach (var sample in segment.Samples)
         {

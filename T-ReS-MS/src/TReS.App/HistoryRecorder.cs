@@ -529,7 +529,8 @@ public sealed class HistoryRecorder
             {
                 Round((now - _startedAt).TotalSeconds),
                 player.SpeedKmh, Round(player.Throttle), Round(player.Brake),
-                Round(player.Steering), player.Gear, player.DrsActive == true ? 1 : 0,
+                Round(player.Steering), player.Gear,
+                player.DrsActive is bool drs ? (drs ? 1 : 0) : null,
                 Round(player.GForceLateral), Round(player.GForceLongitudinal), Round(player.GForceVertical),
                 Round(player.WorldPosition?.X ?? player.WorldX),
                 Round(player.WorldPosition?.Z ?? player.WorldZ),

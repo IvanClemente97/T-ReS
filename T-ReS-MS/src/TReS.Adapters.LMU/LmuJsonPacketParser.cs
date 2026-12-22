@@ -459,8 +459,10 @@ public static class LmuSnapshotMapper
                 double.IsFinite(lapDistance) && lapDistance >= 0)
             {
                 var progress = lapDistance / session.TrackLengthMeters;
-                if (double.IsFinite(progress) && progress is >= 0 and <= 1)
-                    lapProgress = progress;
+                // Tolerate lapDist a hair past the line instead of dropping
+                // progress (and the map/segment) at the start/finish.
+                if (double.IsFinite(progress) && progress is >= 0 and <= 1.02)
+                    lapProgress = Math.Clamp(progress, 0, 1);
             }
 
             if (position is null && lapProgress is double validProgress)
@@ -480,7 +482,8 @@ public static class LmuSnapshotMapper
 
             return new CarTelemetry(
                 new DriverIdentity(stableDriverId, driverId, vehicle.VehicleName,
-                    null, null, vehicle.VehicleClass),
+                    null, null, string.IsNullOrWhiteSpace(vehicle.VehicleClass)
+                        ? null : vehicle.VehicleClass.Trim()),
                 vehicle.Place > 0 ? vehicle.Place : null,
                 null,
                 vehicle.TotalLaps >= 0 ? vehicle.TotalLaps : null,
@@ -545,14 +548,14 @@ public static class LmuSnapshotMapper
             GapDerivation.DeriveIntervals(cars))
         {
             TrackId = string.IsNullOrWhiteSpace(session.TrackName) ? null : session.TrackName.Trim(),
-            // rFactor2/LMU mSession: 0 test, 1 practice, 2 qualifying,
-            // 3 warmup, 4 race (values beyond stay Unknown, never guessed).
-            Phase = session.Session switch
+            // ISI mSession, same scale as native LMU_Data: 0-4 practice,
+            // 5-8 qualifying, 9 warmup, 10-13 race; mGamePhase 8 = finished.
+            Phase = session.GamePhase == 8 ? SessionPhase.Finished : session.Session switch
             {
-                0 or 1 => SessionPhase.Practice,
-                2 => SessionPhase.Qualifying,
-                3 => SessionPhase.Warmup,
-                4 => SessionPhase.Race,
+                >= 10 and <= 13 => SessionPhase.Race,
+                >= 5 and <= 8 => SessionPhase.Qualifying,
+                9 => SessionPhase.Warmup,
+                >= 0 and <= 4 => SessionPhase.Practice,
                 _ => SessionPhase.Unknown
             },
             SessionTimeRemaining = session.EndElapsedSeconds > session.CurrentElapsedSeconds

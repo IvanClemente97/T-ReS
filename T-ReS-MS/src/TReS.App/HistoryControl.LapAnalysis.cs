@@ -263,16 +263,33 @@ public partial class HistoryControl
             X1 = X(_cursorProgress), X2 = X(_cursorProgress), Y1 = 6, Y2 = height - 8,
             Stroke = TextBrush, StrokeThickness = 1, Opacity = 0.8, IsHitTestVisible = false
         });
-        for (var sector = 1; sector <= 2; sector++)
+        // Sector boundaries from the recorded sector transitions of lap A
+        // (real Fuji limits), never assumed thirds of the lap.
+        var sectorMarks = new List<(int Sector, double Progress)>();
+        if (a is not null)
         {
-            var x = X(sector / 3.0);
+            int? previousSector = null;
+            foreach (var sample in a.Samples)
+            {
+                if (sample.Sector is int current && sample.LapProgress is double at)
+                {
+                    if (previousSector is int before && current != before &&
+                        current is 2 or 3)
+                        sectorMarks.Add((current, at));
+                    previousSector = current;
+                }
+            }
+        }
+        foreach (var (sector, markProgress) in sectorMarks)
+        {
+            var x = X(markProgress);
             LapChartCanvas.Children.Add(new Line
             {
                 X1 = x, X2 = x, Y1 = 6, Y2 = height - 8,
                 Stroke = HistBorderBrush, StrokeThickness = 0.8,
                 StrokeDashArray = new DoubleCollection { 4, 3 }, IsHitTestVisible = false
             });
-            var label = new TextBlock { Text = $"S{sector + 1}", Foreground = MutedBrush, FontSize = 10 };
+            var label = new TextBlock { Text = $"S{sector}", Foreground = MutedBrush, FontSize = 10 };
             Canvas.SetLeft(label, x + 3);
             Canvas.SetTop(label, 8);
             LapChartCanvas.Children.Add(label);
