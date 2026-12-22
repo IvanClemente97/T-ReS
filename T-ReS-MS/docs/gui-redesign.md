@@ -115,3 +115,16 @@ La lógica vive en `RetainedSessionTracker` (TReS.Telemetry) con tests en
 `RetainedSessionTrackerTests`: silencio que retiene, reanudación sin
 reset, sesión nueva que resetea, cerrar carrera que limpia y suprime, y
 regla sin UID.
+
+## Torre multiclass
+
+Cuando el simulador reporta más de una clase real (AMS2, LMU, ACC,
+AC/CSP, rF2; en F1 la fórmula), la torre compartida de TIMING,
+TELEMETRÍA y ESTRATEGIA muestra la columna **Clase** con un chip de
+color por piloto (`Clase · P<posición en clase>`), agrupa las filas
+por clase (clases ordenadas por su líder en la general) conservando la
+posición general en la columna Pos, y añade la leyenda de clases al
+pie. En monoclase o sin dato de clase (EVO hoy, AC1 sin CSP) la
+columna no aparece y ninguna clase se inventa: el chip sería «—».
+La posición en clase viene del simulador cuando la expone (ACC) y, si
+no, se cuenta desde el orden general dentro de la clase.

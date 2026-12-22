@@ -578,6 +578,8 @@ public partial class MainWindow : Window
             tower.EmptyText = "Esperando telemetría…";
             tower.EmptyVisible = true;
             tower.SetUpdatedState("ESPERANDO", live: false);
+            tower.ShowClassColumn = false;
+            tower.ClassLegend = string.Empty;
         }
 
         StrategyPlayerLabel.Text = "Sin telemetría todavía.";
@@ -602,10 +604,11 @@ public partial class MainWindow : Window
 
         var layout = EngineerLayoutSelector.Select(snapshot.Phase);
         var report = EngineerSectorAnalyzer.Analyze(snapshot);
-        var sorted = snapshot.Cars
-            .OrderBy(car => car.OverallPosition.HasValue ? 0 : 1)
-            .ThenBy(car => car.OverallPosition ?? int.MaxValue)
-            .ToArray();
+        // Multiclass: grouped by real reported class (AMS2/LMU/ACC/AC-CSP/
+        // rF2/F1 formula), overall position kept per row. Monoclass or no
+        // class data: plain overall order and no class column.
+        var categorised = MulticlassTower.Categorise(snapshot.Cars);
+        var sorted = categorised.Entries.Select(entry => entry.Car).ToArray();
 
         while (_towerRows.Count < sorted.Length)
             _towerRows.Add(new EngineerRowViewModel());
@@ -626,7 +629,15 @@ public partial class MainWindow : Window
         for (var index = 0; index < sorted.Length; index++)
         {
             var car = sorted[index];
+            var entry = categorised.Entries[index];
             var row = _towerRows[index];
+            row.ClassLabel = entry.ClassName is null
+                ? "—"
+                : entry.ClassPosition is int classPos
+                    ? $"{MulticlassTower.ShortLabel(entry.ClassName)} · P{classPos}"
+                    : MulticlassTower.ShortLabel(entry.ClassName);
+            row.ClassBrush = ClassBrush(entry.ClassName, categorised.Classes);
+            row.IsFirstOfClass = entry.IsFirstOfClass;
             row.Position = car.OverallPosition?.ToString(CultureInfo.InvariantCulture) ?? "—";
             row.RaceNumber = car.RaceNumber?.ToString(CultureInfo.InvariantCulture) ?? "—";
             row.DriverCode = DriverCode(car.Driver.DisplayName);
@@ -682,6 +693,10 @@ public partial class MainWindow : Window
             tower.Note = note;
             tower.EmptyVisible = sorted.Length == 0;
             tower.SetUpdatedState(retained ? "RETENIDO" : "ACTUALIZADO", live: !retained);
+            tower.ShowClassColumn = categorised.IsMulticlass;
+            tower.ClassLegend = categorised.IsMulticlass
+                ? "Clases: " + string.Join(" · ", categorised.Classes)
+                : string.Empty;
         }
 
         var player = snapshot.Cars.FirstOrDefault(car => car.IsPlayer);
@@ -2217,6 +2232,47 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Team colour bar in the tower; grey when the source gives none.</summary>
+    // Stable class chip colours: known endurance/GT classes keep their
+    // usual colour, any other real class gets a palette colour by its
+    // legend order so chips and legend always match within a session.
+    private static readonly Brush[] ClassPalette =
+    {
+        FrozenBrush(248, 113, 113), // red
+        FrozenBrush(96, 165, 250),  // blue
+        FrozenBrush(74, 222, 128),  // green
+        FrozenBrush(245, 181, 68),  // amber
+        FrozenBrush(192, 132, 252), // purple
+        FrozenBrush(45, 212, 255),  // cyan
+        FrozenBrush(251, 146, 60),  // orange
+        FrozenBrush(244, 114, 182)  // pink
+    };
+
+    private static Brush ClassBrush(string? className, IReadOnlyList<string> classes)
+    {
+        if (className is null)
+            return GreyBrush;
+        var lower = className.ToLowerInvariant();
+        if (lower.Contains("hypercar") || lower.Contains("lmh") || lower.Contains("lmdh"))
+            return ClassPalette[0];
+        if (lower.Contains("lmp2"))
+            return ClassPalette[1];
+        if (lower.Contains("lmgt3") || lower.Contains("gte"))
+            return ClassPalette[2];
+        if (lower.Contains("gt3"))
+            return ClassPalette[6];
+        if (lower.Contains("gt4"))
+            return ClassPalette[3];
+        if (lower.Contains("lmp3"))
+            return ClassPalette[4];
+        for (var i = 0; i < classes.Count; i++)
+        {
+            if (string.Equals(classes[i], className, StringComparison.OrdinalIgnoreCase))
+                return ClassPalette[i % ClassPalette.Length];
+        }
+
+        return GreyBrush;
+    }
+
     private Brush GetTeamBarBrush(CarTelemetry car) => TryGetTeamBrush(car) ?? GreyBrush;
 
     private Brush GetCarBrush(CarTelemetry car) =>
