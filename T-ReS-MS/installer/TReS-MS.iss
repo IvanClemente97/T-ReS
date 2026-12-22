@@ -86,6 +86,11 @@ WizardStyle=modern
 
 UninstallDisplayIcon={app}\{#MyAppExeName}
 
+; Logo T-Rex elegido por Ivan: icono del instalador. El .ico se genera al
+; compilar/publicar la app (Assets\app.ico.b64 -> app.ico), así que hay que
+; publicar antes de ejecutar ISCC, como ya hace el workflow de CI.
+SetupIconFile=..\src\TReS.App\Assets\app.ico
+
 [InstallDelete]
 
 ; Clean upgrade: remove everything the previous version left in the program
@@ -105,9 +110,9 @@ Source: "..\publish\win-x64\*"; DestDir: "{app}"; Excludes: "*.pdb"; Flags: igno
 
 [Icons]
 
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\{#MyAppExeName}"
 
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Tasks]
 

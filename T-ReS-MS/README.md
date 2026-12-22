@@ -35,3 +35,7 @@ Configuración local: [guía de configuración](docs/application-configuration.m
 
 
 Mapas de circuito: [catálogo y calibración](docs/track-map-calibration.md) y [plantilla JSON](track-definition.template.json). No se incluyen trazados reales.
+
+## Logo
+
+El logo T-Rex elegido por Ivan vive en `src/TReS.App/Assets/` como `logo.png.b64` (cabecera de la app e icono de ventana) y `app.ico.b64` (ICO multi-tamaño 16-256 del ejecutable y del instalador Inno Setup). Como el conector de GitHub solo sube texto, los binarios se materializan desde el base64 antes de compilar/publicar; por eso hay que publicar la app antes de ejecutar ISCC para crear el instalador.

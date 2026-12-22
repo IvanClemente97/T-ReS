@@ -6,6 +6,8 @@
     <AssemblyName>TReS-MS</AssemblyName>
     <RootNamespace>TReS.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Logo T-Rex elegido por Ivan (2026-12-22): icono del ejecutable. -->
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
@@ -21,6 +23,36 @@
     <ProjectReference Include="../TReS.Adapters.EVO/TReS.Adapters.EVO.csproj" />
     <ProjectReference Include="../TReS.Adapters.Simulators/TReS.Adapters.Simulators.csproj" />
   </ItemGroup>
+  <!-- Logo assets: el conector de GitHub solo sube texto, así que el PNG
+       de cabecera y el ICO multi-tamaño (16-256) viajan como base64 y se
+       materializan antes de compilar/publicar. Los binarios generados
+       están en .gitignore; la fuente versionada es el .b64. -->
+  <ItemGroup>
+    <None Include="Assets\logo.png.b64" />
+    <None Include="Assets\app.ico.b64" />
+  </ItemGroup>
+  <UsingTask TaskName="DecodeBase64File" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Source ParameterType="System.String" Required="true" />
+      <Destination ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.IO" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var text = File.ReadAllText(Source);
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(Destination)));
+        File.WriteAllBytes(Destination, Convert.FromBase64String(text));
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="GenerateLogoAssets" BeforeTargets="BeforeBuild;BeforePublish"
+          Inputs="Assets\logo.png.b64;Assets\app.ico.b64"
+          Outputs="Assets\logo.png;Assets\app.ico">
+    <DecodeBase64File Source="Assets\logo.png.b64" Destination="Assets\logo.png" />
+    <DecodeBase64File Source="Assets\app.ico.b64" Destination="Assets\app.ico" />
+  </Target>
   <!-- History sidecar script ships next to the exe under history/. -->
   <ItemGroup>
     <Content Include="../../history-sidecar/tres-history.mjs">
