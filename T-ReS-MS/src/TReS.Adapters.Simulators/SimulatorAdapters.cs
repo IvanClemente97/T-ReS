@@ -471,10 +471,9 @@ public sealed class Ac1TelemetryAdapter : SharedMemoryAdapterBase
                     Interlocked.Increment(ref _cspRejected);
             }
         }
-        catch (Exception)
-        {
-            // Stopped or socket closed: CSP is optional, memory path continues.
-        }
+        catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
+        catch (SocketException) { }
     }
 
     public override async ValueTask<SessionSnapshot?> ReadLatestAsync(CancellationToken cancellationToken)
@@ -518,7 +517,8 @@ public sealed class Ac1TelemetryAdapter : SharedMemoryAdapterBase
         if (_receiveTask is not null)
         {
             try { await _receiveTask.WaitAsync(cancellationToken).ConfigureAwait(false); }
-            catch (Exception) { }
+            catch (OperationCanceledException) { }
+            catch (TimeoutException) { }
             _receiveTask = null;
         }
         lifetime?.Dispose();
