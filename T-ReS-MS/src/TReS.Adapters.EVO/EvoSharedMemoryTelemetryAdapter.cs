@@ -80,7 +80,8 @@ public sealed class EvoSharedMemoryTelemetryAdapter : ITelemetryAdapter
                     _lastPhysicsPacketId = physicsPacketId;
                     _lastPhysicsChange = now;
                 }
-                var physicsStale = now - _lastPhysicsChange > TimeSpan.FromSeconds(2);
+                var physicsStale = _physicsView is not null &&
+                    now - _lastPhysicsChange > TimeSpan.FromSeconds(2);
                 var graphics = new byte[GraphicsMapSize];
                 var staticPage = new byte[StaticMapSize];
                 var graphicsBytes = _graphicsView.ReadArray(0, graphics, 0, graphics.Length);
@@ -165,7 +166,7 @@ public sealed class EvoSharedMemoryTelemetryAdapter : ITelemetryAdapter
 
     private bool TryOpenMaps()
     {
-        if (_graphicsView is not null && _staticView is not null && _physicsView is not null)
+        if (_graphicsView is not null && _staticView is not null)
             return true;
 
         if (!OperatingSystem.IsWindows())
@@ -177,10 +178,23 @@ public sealed class EvoSharedMemoryTelemetryAdapter : ITelemetryAdapter
 
         try
         {
-            _physicsMap = MemoryMappedFile.OpenExisting(PhysicsMapName, MemoryMappedFileRights.Read);
             _graphicsMap = MemoryMappedFile.OpenExisting(GraphicsMapName, MemoryMappedFileRights.Read);
             _staticMap = MemoryMappedFile.OpenExisting(StaticMapName, MemoryMappedFileRights.Read);
-            _physicsView = _physicsMap.CreateViewAccessor(0, PhysicsMapSize, MemoryMappedFileAccess.Read);
+            // Physics page enriches the player car; graphics+static alone
+            // still yield a valid grid, so a missing physics page (older
+            // build, page not created yet) must not block the adapter.
+            try
+            {
+                _physicsMap = MemoryMappedFile.OpenExisting(PhysicsMapName, MemoryMappedFileRights.Read);
+                _physicsView = _physicsMap.CreateViewAccessor(0, PhysicsMapSize, MemoryMappedFileAccess.Read);
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                _physicsView?.Dispose();
+                _physicsMap?.Dispose();
+                _physicsView = null;
+                _physicsMap = null;
+            }
             _graphicsView = _graphicsMap.CreateViewAccessor(0, GraphicsMapSize, MemoryMappedFileAccess.Read);
             _staticView = _staticMap.CreateViewAccessor(0, StaticMapSize, MemoryMappedFileAccess.Read);
             _lastError = null;

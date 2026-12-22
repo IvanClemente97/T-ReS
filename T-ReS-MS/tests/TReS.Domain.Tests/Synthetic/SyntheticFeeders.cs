@@ -1120,23 +1120,29 @@ public sealed class Ac1Feeder : SyntheticFeeder
 }
 
 /// <summary>
-/// AC EVO named shared memory: creates the two pages the adapter opens
+/// AC EVO named shared memory: creates the three pages the adapter opens
 /// read-only and mutates them at 10 Hz. Windows only.
 /// </summary>
 [SupportedOSPlatform("windows")]
 public sealed class EvoFeeder : SyntheticFeeder
 {
+    private readonly MemoryMappedFile _physicsMap;
     private readonly MemoryMappedFile _graphicsMap;
     private readonly MemoryMappedFile _staticMap;
+    private readonly MemoryMappedViewAccessor _physicsWriter;
     private readonly MemoryMappedViewAccessor _graphicsWriter;
     private readonly MemoryMappedViewAccessor _staticWriter;
+    private readonly byte[] _physics = new byte[1024];
     private readonly byte[] _graphics = new byte[8192];
     private readonly byte[] _staticPage = new byte[2048];
+    private int _physicsPacketId;
 
     public EvoFeeder()
     {
+        _physicsMap = MemoryMappedFile.CreateOrOpen(@"Local\acevo_pmf_physics", 1024);
         _graphicsMap = MemoryMappedFile.CreateOrOpen(@"Local\acevo_pmf_graphics", 8192);
         _staticMap = MemoryMappedFile.CreateOrOpen(@"Local\acevo_pmf_static", 2048);
+        _physicsWriter = _physicsMap.CreateViewAccessor(0, 1024, MemoryMappedFileAccess.ReadWrite);
         _graphicsWriter = _graphicsMap.CreateViewAccessor(0, 8192, MemoryMappedFileAccess.ReadWrite);
         _staticWriter = _staticMap.CreateViewAccessor(0, 2048, MemoryMappedFileAccess.ReadWrite);
         WriteStatic();
@@ -1218,7 +1224,25 @@ public sealed class EvoFeeder : SyntheticFeeder
         WriteSingle(3844, 1.25f);
         _graphics[3852] = activeCars;
         _graphicsWriter.WriteArray(0, _graphics, 0, _graphics.Length);
+        WritePhysics();
     }
+
+    private void WritePhysics()
+    {
+        Array.Clear(_physics);
+        BinaryPrimitives.WriteInt32LittleEndian(_physics.AsSpan(0, 4), ++_physicsPacketId);
+        // Kunos-family physics layout: gas, brake, fuel, gear, speedKmh.
+        WritePhysicsSingle(4, 0.8f);
+        WritePhysicsSingle(8, 0f);
+        WritePhysicsSingle(12, 40f);
+        BinaryPrimitives.WriteInt32LittleEndian(_physics.AsSpan(16, 4), 5); // memory gear: 2 = 1st
+        WritePhysicsSingle(28, 180f);
+        _physicsWriter.WriteArray(0, _physics, 0, _physics.Length);
+    }
+
+    private void WritePhysicsSingle(int offset, float value) =>
+        BinaryPrimitives.WriteInt32LittleEndian(
+            _physics.AsSpan(offset, 4), BitConverter.SingleToInt32Bits(value));
 
     private void WriteSingle(int offset, float value) =>
         BinaryPrimitives.WriteInt32LittleEndian(
@@ -1226,8 +1250,10 @@ public sealed class EvoFeeder : SyntheticFeeder
 
     public override void Dispose()
     {
+        _physicsWriter.Dispose();
         _graphicsWriter.Dispose();
         _staticWriter.Dispose();
+        _physicsMap.Dispose();
         _graphicsMap.Dispose();
         _staticMap.Dispose();
     }
