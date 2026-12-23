@@ -36,13 +36,17 @@ public static class TrackMapStyle
 
     public static bool TryViewport(
         IReadOnlyList<TrackCoordinate> points, double width, double height,
-        out MapViewportTransform viewport)
+        out MapViewportTransform viewport, double margin = Margin)
     {
         viewport = default;
+        // Same uniform scale everywhere; only the margin shrinks on the
+        // small engineer mini-map so the circuit is not squeezed by a
+        // margin sized for the full MAPA panel.
+        var effectiveMargin = Math.Min(margin, Math.Min(width, height) * 0.06);
         return points.Count >= 2 && MapViewportTransform.TryCreate(
             points.Min(p => p.X), points.Max(p => p.X),
             points.Min(p => p.Y), points.Max(p => p.Y),
-            width, height, Margin, out viewport);
+            width, height, effectiveMargin, out viewport);
     }
 
     public static Point ToCanvas(MapViewportTransform viewport, TrackCoordinate point)

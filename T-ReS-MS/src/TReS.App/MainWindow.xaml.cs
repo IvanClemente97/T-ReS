@@ -1672,6 +1672,28 @@ public partial class MainWindow : Window
                 coordinate = default;
             }
 
+            // Paused/menu telemetry can report every car at the world
+            // origin, far outside the circuit: drawing that exact XY
+            // stacks all markers in a canvas corner (Ivan, Catalunya
+            // retained). Fall back to lap-progress projection for those
+            // cars, counted and labelled approximate below.
+            if (success && exact &&
+                !TrackMapProjection.IsPlausibleOnTrack(track.Centerline, coordinate))
+            {
+                var progress = car.LapProgress ??
+                    (position?.Kind == PositionKind.TrackProgress ? position.Progress : null);
+                if (progress is double lapProgress &&
+                    TrackMapProjection.TryProjectProgress(track, lapProgress, out var projectedCoordinate))
+                {
+                    coordinate = projectedCoordinate;
+                    exact = false;
+                }
+                else
+                {
+                    success = false;
+                }
+            }
+
             if (success)
             {
                 projected.Add(new MapPoint(car, index, coordinate.X, coordinate.Y));
@@ -2047,6 +2069,8 @@ public partial class MainWindow : Window
             {
                 return false;
             }
+            if (!TrackMapProjection.IsPlausibleOnTrack(track.Centerline, coordinate))
+                return false; // full render: progress fallback, labelled
             var mapped = viewport.ToViewport(coordinate);
             _markerBuffer.Add(new CanvasMarker(car, index, mapped.X, mapped.Y));
         }
@@ -2438,8 +2462,19 @@ public partial class MainWindow : Window
                 visual.EllipseTransform.Y = y - size / 2;
                 visual.LabelTransform.X = x - size / 2;
                 visual.LabelTransform.Y = y - 7;
-                visual.NameTransform.X = x + size / 2 + 4;
-                visual.NameTransform.Y = y - 8;
+                // Keep the name/class label inside the canvas: flip to
+                // the left near the right edge and clamp vertically, so
+                // the player label is never clipped in a corner.
+                var labelWidth = Math.Max(40, (visual.NameText?.Length ?? 0) * 7 + 8);
+                var canvasWidth = MarkerCanvas.ActualWidth;
+                var canvasHeight = MarkerCanvas.ActualHeight;
+                var nameX = x + size / 2 + 4;
+                if (canvasWidth > 0 && nameX + labelWidth > canvasWidth)
+                    nameX = Math.Max(0, x - size / 2 - 4 - labelWidth);
+                visual.NameTransform.X = nameX;
+                visual.NameTransform.Y = canvasHeight > 0
+                    ? Math.Clamp(y - 8, 0, Math.Max(0, canvasHeight - 16))
+                    : y - 8;
             }
         }
     }
