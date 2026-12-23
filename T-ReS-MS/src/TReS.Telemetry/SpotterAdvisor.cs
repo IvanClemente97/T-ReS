@@ -48,7 +48,7 @@ public static class SpotterAdvisor
             var ahead = ordered[idx - 1];
             var gap = player.IntervalGap?.Value;
             advice.Add(new("delante", gap is double g && double.IsFinite(g)
-                ? $"Delante: {ahead.Driver.DisplayName} a {F(g)} s."
+                ? $"Delante: {ahead.Driver.DisplayName} a {F2(g)} s."
                 : $"Delante: {ahead.Driver.DisplayName} (gap —).", gap is < 1.0 ? 2 : 0));
         }
         if (idx >= 0 && idx < ordered.Count - 1)
@@ -58,7 +58,7 @@ public static class SpotterAdvisor
             if (gap is null && behind.LeaderGap is not null && player.LeaderGap is not null)
                 gap = behind.LeaderGap.Value - player.LeaderGap.Value;
             advice.Add(new("detras", gap is double g && double.IsFinite(g) && g >= 0
-                ? $"Detrás: {behind.Driver.DisplayName} a {F(g)} s{(g < 1.0 ? ", defiende" : "")}."
+                ? $"Detrás: {behind.Driver.DisplayName} a {F2(g)} s{(g < 1.0 ? ", defiende" : "")}."
                 : $"Detrás: {behind.Driver.DisplayName} (gap —).", gap is < 1.0 ? 3 : 0));
         }
         if (player.WorldX is double px && player.WorldZ is double pz)
@@ -143,7 +143,7 @@ public static class SpotterAdvisor
                 trafficGap is double tg && double.IsFinite(tg) && tg < 2.0)
             {
                 advice.Add(new("trafico",
-                    $"Tráfico {aheadClass} delante a {F(tg)} s: {aheadCar.Driver.DisplayName}.",
+                    $"Tráfico {aheadClass} delante a {F2(tg)} s: {aheadCar.Driver.DisplayName}.",
                     tg < 1.0 ? 2 : 1));
             }
         }
@@ -163,7 +163,10 @@ public static class SpotterAdvisor
         return advice.OrderByDescending(a => a.Priority).ToList();
     }
 
-    private static string F(double v) => v.ToString("0.0", CultureInfo.InvariantCulture);
+    private static string F(double v) =>
+        v.ToString("0.0", CultureInfo.InvariantCulture).Replace('.', ',');
+    private static string F2(double v) =>
+        v.ToString("0.00", CultureInfo.InvariantCulture).Replace('.', ',');
 }
 
 /// <summary>
@@ -188,6 +191,8 @@ public sealed class SpotterProximityTracker
     private (double X, double Z)? _lastPlayerPoint;
     private (double X, double Z)? _heading;
     private readonly HashSet<string> _alongside = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (DateTimeOffset At, double Longitudinal)> _lastLongitudinal =
+        new(StringComparer.Ordinal);
 
     public IReadOnlyList<SpotterAdvice> Observe(SessionSnapshot? snapshot)
     {
@@ -232,6 +237,22 @@ public sealed class SpotterProximityTracker
                 ? $" ({cls}{(car.ClassPosition is int cp ? $" P{cp}" : string.Empty)})"
                 : string.Empty;
 
+            var movement = string.Empty;
+            if (_lastLongitudinal.TryGetValue(id, out var previousLongitudinal))
+            {
+                var elapsed = (snapshot.SourceTimestamp - previousLongitudinal.At).TotalSeconds;
+                if (elapsed >= 0.4 && elapsed <= 5)
+                {
+                    var rate = (longitudinal - previousLongitudinal.Longitudinal) / elapsed;
+                    movement = rate > 0.8 ? " Te está pasando."
+                        : rate < -0.8 ? " Lo estás dejando atrás."
+                        : " Aguanta a tu altura.";
+                }
+            }
+            if (!_lastLongitudinal.TryGetValue(id, out var stored) ||
+                (snapshot.SourceTimestamp - stored.At).TotalSeconds >= 0.4)
+                _lastLongitudinal[id] = (snapshot.SourceTimestamp, longitudinal);
+
             if (Math.Abs(longitudinal) <= AlongsideLongitudinalMeters &&
                 Math.Abs(lateral) >= AlongsideLateralMinMeters &&
                 Math.Abs(lateral) <= AlongsideLateralMaxMeters)
@@ -241,12 +262,13 @@ public sealed class SpotterProximityTracker
                 advice.Add(new(
                     $"paralelo-{side}-{id}",
                     $"¡Coche en paralelo a tu {side}! {car.Driver.DisplayName}{classText}, " +
-                    $"a {Math.Abs(lateral):0} m de lado" +
+                    $"a {Math.Abs(lateral).ToString("0.0", CultureInfo.InvariantCulture).Replace('.', ',')} m de lado" +
                     (Math.Abs(longitudinal) < 2.0
                         ? ", a tu altura."
                         : longitudinal > 0
-                            ? $", {longitudinal:0} m por delante."
-                            : $", {-longitudinal:0} m por detrás."),
+                            ? $", {longitudinal.ToString("0.0", CultureInfo.InvariantCulture).Replace('.', ',')} m por delante."
+                            : $", {(-longitudinal).ToString("0.0", CultureInfo.InvariantCulture).Replace('.', ',')} m por detrás.") +
+                    movement,
                     3));
             }
             else if (longitudinal < -2.0 && longitudinal >= -CloseBehindMeters &&
@@ -255,7 +277,7 @@ public sealed class SpotterProximityTracker
                 advice.Add(new(
                     $"pegado-detras-{id}",
                     $"Coche pegado detrás, ligeramente a tu {side}: " +
-                    $"{car.Driver.DisplayName}{classText} a {distance:0} m.",
+                    $"{car.Driver.DisplayName}{classText} a {distance.ToString("0.0", CultureInfo.InvariantCulture).Replace('.', ',')} m.",
                     2));
             }
             else if (longitudinal > 2.0 && longitudinal <= CloseBehindMeters &&
@@ -264,7 +286,7 @@ public sealed class SpotterProximityTracker
                 advice.Add(new(
                     $"pegado-delante-{id}",
                     $"Coche justo delante, ligeramente a tu {side}: " +
-                    $"{car.Driver.DisplayName}{classText} a {distance:0} m.",
+                    $"{car.Driver.DisplayName}{classText} a {distance.ToString("0.0", CultureInfo.InvariantCulture).Replace('.', ',')} m.",
                     1));
             }
         }

@@ -22,6 +22,7 @@ public partial class SpotterControl : UserControl
     private DateTimeOffset _lastAnySpeech = DateTimeOffset.MinValue;
     private DateTimeOffset _lastObserveUtc = DateTimeOffset.MinValue;
     private readonly SpotterProximityTracker _proximity = new();
+    private readonly SpotterTrendTracker _trends = new();
 
     public SpotterControl()
     {
@@ -52,6 +53,7 @@ public partial class SpotterControl : UserControl
         _lastObserveUtc = now;
         var advice = SpotterAdvisor.Advise(retained ? null : snapshot)
             .Concat(_proximity.Observe(retained ? null : snapshot))
+            .Concat(_trends.Observe(retained ? null : snapshot))
             .OrderByDescending(item => item.Priority)
             .ToList();
         if (!uiVisible)
@@ -97,7 +99,11 @@ public partial class SpotterControl : UserControl
                                item.Kind.StartsWith("libre-", StringComparison.Ordinal) ||
                                item.Kind.StartsWith("pegado-", StringComparison.Ordinal)
                 ? TimeSpan.FromSeconds(6)
-                : TimeSpan.FromSeconds(30);
+                : item.Kind.StartsWith("tendencia-", StringComparison.Ordinal)
+                    ? TimeSpan.FromSeconds(25)
+                    : item.Kind is "sector-zona" or "combustible-tendencia" or "desgaste" or "ritmo"
+                        ? TimeSpan.FromSeconds(45)
+                        : TimeSpan.FromSeconds(30);
             if (_lastSpoken.TryGetValue(item.Kind, out var last) &&
                 now - last < kindCooldown)
                 continue;
