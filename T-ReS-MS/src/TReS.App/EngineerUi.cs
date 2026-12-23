@@ -198,6 +198,12 @@ public partial class MainWindow
         if (_currentTab == "timing")
             MainPanelsGrid.Visibility = showEngineer ? Visibility.Collapsed : Visibility.Visible;
         SetupPanel.Visibility = _currentTab == "setup" ? Visibility.Visible : Visibility.Collapsed;
+        // Toggling the engineer swaps the TIMING layout: force the main
+        // map to repaint at its new size even with retained data, whose
+        // frozen timestamp would otherwise look "unchanged".
+        _forceStaticRebuild = true;
+        _fastMapIdentityKey = null;
+        _lastRenderedSnapshotKey = null;
     }
 
     private void UpdateEngineer(SessionSnapshot? snapshot, bool retained, DateTimeOffset now)
@@ -1080,13 +1086,34 @@ public partial class MainWindow
 
     private IReadOnlyList<TReS.TrackData.TrackCoordinate>? _miniMapPoints;
     private string? _miniMapKey;
+    private TReS.TrackData.TrackDefinition? _miniMapDefinition;
 
     private IReadOnlyList<TReS.TrackData.TrackCoordinate>? OutlinePoints(SessionSnapshot snapshot)
     {
         var key = $"{snapshot.SimulatorId}|{snapshot.TrackId}|{snapshot.TrackName}|{snapshot.TrackLayout}";
-        if (key == _miniMapKey && _miniMapPoints is not null)
+        // Never cache the outline by circuit key alone: when learning
+        // closes a lap the catalog reloads with a new definition for the
+        // same circuit, and a key-only cache kept drawing the old,
+        // deformed outline in the mini-map while MAPA showed the new
+        // one (Ivan, Catalunya). Resolve the definition every draw
+        // (4 Hz) and cache only while it is the same object.
+        if (_screenshotPath is null &&
+            _trackCatalog.TryGet(snapshot.SimulatorId, snapshot.TrackId,
+                snapshot.TrackName, snapshot.TrackLayout, out var current) &&
+            current is not null && current.Centerline.Count >= 20)
+        {
+            if (key == _miniMapKey && ReferenceEquals(current, _miniMapDefinition) &&
+                _miniMapPoints is not null)
+                return _miniMapPoints;
+            _miniMapKey = key;
+            _miniMapDefinition = current;
+            _miniMapPoints = current.Centerline;
+            return _miniMapPoints;
+        }
+        if (key == _miniMapKey && _miniMapPoints is not null && _screenshotPath is not null)
             return _miniMapPoints;
         _miniMapKey = key;
+        _miniMapDefinition = null;
         if (_screenshotPath is not null)
         {
             // Demo outline for screenshot review only; never persisted.
@@ -1101,12 +1128,7 @@ public partial class MainWindow
             return _miniMapPoints;
         }
 
-        _miniMapPoints = _trackCatalog.TryGet(
-                snapshot.SimulatorId, snapshot.TrackId, snapshot.TrackName,
-                snapshot.TrackLayout, out var definition) &&
-            definition is not null && definition.Centerline.Count >= 20
-            ? definition.Centerline
-            : null;
+        _miniMapPoints = null;
         return _miniMapPoints;
     }
 
@@ -1170,7 +1192,7 @@ public partial class MainWindow
         // cyan closed outline, uniform scale. Sector strength stays in the
         // legend/cards, not as a different green/yellow circuit shape.
         EngineerMiniMap.Background = TrackMapStyle.Background;
-        if (!TrackMapStyle.TryViewport(points, width, height, out var viewport))
+        if (!TrackMapStyle.TryViewport(points, width, height, out var viewport, margin: 14))
             return;
         TrackMapStyle.AddGrid(EngineerMiniMap, width, height);
         TrackMapStyle.AddOutline(EngineerMiniMap, viewport, points, closed: true);
@@ -1181,13 +1203,27 @@ public partial class MainWindow
             // projection by lap progress (never by point index).
             TrackCoordinate? coordinate = null;
             var world = car.WorldPosition ?? car.Position;
-            if (world is { Kind: PositionKind.World3D, X: double wx, Z: double wz })
-                coordinate = new TrackCoordinate(wx, wz);
-            else if (car.LapProgress is double progress &&
-                     _trackCatalog.TryGet(snapshot.SimulatorId, snapshot.TrackId,
-                         snapshot.TrackName, snapshot.TrackLayout, out var definition) &&
-                     definition is not null &&
-                     TrackMapProjection.TryProjectProgress(definition, progress, out var projectedPoint))
+            var definition = _miniMapDefinition;
+            // Same placement as MAPA: calibration transform when the
+            // definition has one, raw XY only for learned outlines, and
+            // lap-progress fallback when the XY is implausible on this
+            // circuit (paused/menu origin stack) instead of clipping
+            // every marker outside the mini-map.
+            if (world is { Kind: PositionKind.World3D, X: double wx, Y: double wy, Z: double wz } &&
+                definition?.Calibration is not null &&
+                TrackMapTransform.TryCreate(definition.Calibration, out var transform) &&
+                transform is not null &&
+                transform.TryProject(wx, wy, wz, out var calibrated))
+                coordinate = calibrated;
+            else if (world is { Kind: PositionKind.World3D, X: double rx, Z: double rz } &&
+                     definition is { IsLearnedOutline: true })
+                coordinate = new TrackCoordinate(rx, rz);
+            if (coordinate is TrackCoordinate exact &&
+                !TrackMapProjection.IsPlausibleOnTrack(points, exact))
+                coordinate = null;
+            if (coordinate is null && car.LapProgress is double progress &&
+                definition is not null &&
+                TrackMapProjection.TryProjectProgress(definition, progress, out var projectedPoint))
                 coordinate = projectedPoint;
             if (coordinate is not TrackCoordinate at)
                 continue;
@@ -1211,8 +1247,8 @@ public partial class MainWindow
                 Foreground = MarkerLabelBrush, FontSize = 10, FontWeight = FontWeights.Bold,
                 Width = size, TextAlignment = TextAlignment.Center, IsHitTestVisible = false
             };
-            Canvas.SetLeft(label, point.X - size / 2);
-            Canvas.SetTop(label, point.Y - 7);
+            Canvas.SetLeft(label, Math.Clamp(point.X - size / 2, 0, Math.Max(0, width - size)));
+            Canvas.SetTop(label, Math.Clamp(point.Y - 7, 0, Math.Max(0, height - 14)));
             EngineerMiniMap.Children.Add(label);
             if (isPlayer)
             {
@@ -1221,8 +1257,12 @@ public partial class MainWindow
                     Text = car.Driver.DisplayName, Foreground = CyanBrush,
                     FontSize = 11, FontWeight = FontWeights.Bold, IsHitTestVisible = false
                 };
-                Canvas.SetLeft(name, point.X + size / 2 + 4);
-                Canvas.SetTop(name, point.Y - 8);
+                var nameWidth = Math.Max(40, name.Text.Length * 7 + 8);
+                var nameX = point.X + size / 2 + 4;
+                if (nameX + nameWidth > width)
+                    nameX = Math.Max(0, point.X - size / 2 - 4 - nameWidth);
+                Canvas.SetLeft(name, nameX);
+                Canvas.SetTop(name, Math.Clamp(point.Y - 8, 0, Math.Max(0, height - 16)));
                 EngineerMiniMap.Children.Add(name);
             }
         }
