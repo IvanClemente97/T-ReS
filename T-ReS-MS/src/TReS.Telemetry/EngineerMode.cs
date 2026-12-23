@@ -185,7 +185,6 @@ public static class EngineerSectorAnalyzer
         CarTelemetry car, int sector, EngineerSectorReport report)
     {
         ArgumentNullException.ThrowIfNull(car);
-        ArgumentNullException.ThrowIfNull(report);
         var best = sector switch
         {
             1 => car.BestSector1Time,
@@ -193,12 +192,36 @@ public static class EngineerSectorAnalyzer
             3 => car.BestSector3Time,
             _ => null
         };
-        if (best is null || sector is < 1 or > 3)
+        return ColourForValue(car, sector, best, report);
+    }
+
+    /// <summary>
+    /// Colour of the sector value actually on screen (tower last sector,
+    /// TIMING sector card), F1 pattern: purple = best of the session,
+    /// green = personal best, yellow = slower than personal best, grey
+    /// when unknown. Purple always wins over green: a personal best that
+    /// is also the session best must stay purple, never turn green.
+    /// </summary>
+    public static SectorColour ColourForValue(
+        CarTelemetry car, int sector, TimeSpan? displayed, EngineerSectorReport report)
+    {
+        ArgumentNullException.ThrowIfNull(car);
+        ArgumentNullException.ThrowIfNull(report);
+        if (displayed is null || sector is < 1 or > 3)
             return SectorColour.Unknown;
         var absolute = report.Sectors[sector - 1].AbsoluteBest;
-        if (absolute is not null && best.Value <= absolute.Value)
+        if (absolute is not null && displayed.Value <= absolute.Value + TimeSpan.FromMilliseconds(1))
             return SectorColour.Purple;
-        return car.IsPlayer ? SectorColour.Green : SectorColour.Yellow;
+        var personalBest = sector switch
+        {
+            1 => car.BestSector1Time,
+            2 => car.BestSector2Time,
+            _ => car.BestSector3Time
+        };
+        if (personalBest is not null &&
+            displayed.Value <= personalBest.Value + TimeSpan.FromMilliseconds(1))
+            return SectorColour.Green;
+        return SectorColour.Yellow;
     }
 }
 

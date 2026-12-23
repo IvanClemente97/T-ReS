@@ -215,6 +215,10 @@ public partial class MainWindow
                 retained);
         // The SETUP tab must work with the engineer off (setup sheet,
         // sectors, tyres); recommendations still need INGENIERO on.
+        // Engineer/SETUP screens only repaint when visible; trace and
+        // setup-library data above keep recording on every tab.
+        if (_currentTab is not ("timing" or "setup"))
+            return;
         if (!_engineerEnabled && _currentTab != "setup")
             return;
         if (now - _lastEngineerRefreshUtc < EngineerRefreshInterval && snapshot is not null)
@@ -372,7 +376,11 @@ public partial class MainWindow
             .Where(recommendation => recommendation.IsSetupChange)
             .ToArray();
         var alternativeDiffNumber = 0;
-        SetupDiffLabel.Text = setupRecommendations.Length == 0
+        SetupDiffLabel.Text = layout == EngineerLayout.Race
+            ? "En carrera el ingeniero no recomienda mejoras de setup: " +
+              "solo gaps, combustible, neumáticos y tráfico. Las mejoras " +
+              "de setup se dan en práctica y clasificación."
+            : setupRecommendations.Length == 0
             ? "Sin cambios recomendados: se mantiene el setup actual."
             : string.Join("\n", setupRecommendations.Select(recommendation =>
                 $"{(recommendation.IsAlternative ? $"Alt. {++alternativeDiffNumber}: " : "▶ ")}{recommendation.Title}  (confianza {recommendation.Confidence})"));
@@ -535,11 +543,21 @@ public partial class MainWindow
         {
             var sector = report.Sectors[index];
             timeLabels[index].Text = FormatSector(sector.PlayerBest);
-            var accent = sector.IsWeakest ? YellowBrush : GreenBrush;
+            // F1 sector pattern, same as the tower: purple = session
+            // best, green = personal best, yellow = slower. A purple
+            // sector must never render green just for not being weakest.
+            var sectorColour = player is null
+                ? SectorColour.Unknown
+                : EngineerSectorAnalyzer.ColourForValue(
+                    player, index + 1, sector.PlayerBest, report);
+            var accent = SectorBrush(sectorColour);
             cards[index].BorderBrush = sector.PlayerBest is null ? PanelBorderBrushFallback : accent;
-            chips[index].Background = sector.IsWeakest
-                ? new SolidColorBrush(Color.FromRgb(0x3A, 0x2E, 0x08))
-                : new SolidColorBrush(Color.FromRgb(0x12, 0x3B, 0x2A));
+            chips[index].Background = sectorColour switch
+            {
+                SectorColour.Purple => new SolidColorBrush(Color.FromRgb(0x2E, 0x1A, 0x47)),
+                SectorColour.Yellow => new SolidColorBrush(Color.FromRgb(0x3A, 0x2E, 0x08)),
+                _ => new SolidColorBrush(Color.FromRgb(0x12, 0x3B, 0x2A))
+            };
             noteLabels[index].Text = sector.PlayerBest is null
                 ? "sin datos: completa una vuelta"
                 : $"{(sector.IsWeakest ? "⚠ " : "✓ ")}{(sector.PlayerRank is int rank ? $"P{rank}" : "—")}" +

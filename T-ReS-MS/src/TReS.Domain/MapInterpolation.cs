@@ -22,6 +22,7 @@ public sealed class MapMarkerInterpolator
     private double _startSeconds;
     private double _durationSeconds;
     private double _lastIngestSeconds = double.NaN;
+    private readonly List<string> _stale = new();
 
     /// <summary>Feed the newest exact marker positions (canvas or world coords).</summary>
     public void Ingest(IReadOnlyList<Point> points, double nowSeconds, bool snap = false)
@@ -52,16 +53,17 @@ public sealed class MapMarkerInterpolator
                 _from[point.Id] = (point.X, point.Y);
             }
         }
-        // Drop identities that left the session.
-        var stale = new List<string>();
+        // Drop identities that left the session (reused buffer: no
+        // allocation per ingest at display rate).
+        _stale.Clear();
         foreach (var id in _displayed.Keys)
-            if (!_to.ContainsKey(id)) stale.Add(id);
-        foreach (var id in stale) _displayed.Remove(id);
+            if (!_to.ContainsKey(id)) _stale.Add(id);
+        foreach (var id in _stale) _displayed.Remove(id);
 
         _startSeconds = nowSeconds;
         _durationSeconds = snap || interval <= 0 || interval > 0.4
             ? 0
-            : Math.Clamp(interval, 0.016, 0.12);
+            : Math.Clamp(interval, 0.016, 0.25);
         Sample(nowSeconds);
     }
 
