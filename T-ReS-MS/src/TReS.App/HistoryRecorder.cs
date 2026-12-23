@@ -49,6 +49,7 @@ public sealed class HistoryRecorder
     private bool _finalSent;
     private bool _headerSent;
     private SessionSnapshot? _lastSnapshot;
+    private DateTimeOffset _lastProcessedUtc = DateTimeOffset.MinValue;
     private readonly Dictionary<string, int> _lastCompletedLaps = new();
     private JsonObject? _pendingPayload;
     private Task _flushTask = Task.CompletedTask;
@@ -101,6 +102,20 @@ public sealed class HistoryRecorder
                 _headerSent = false;
             }
 
+            // Observe is called every render frame (60 Hz); building the
+            // payload dictionaries that often saturated the UI thread and
+            // starved the map. 20 Hz matches the player sample rate; laps,
+            // events and the final classification land at most 50 ms later.
+            // Engineer notes and phase changes always process immediately.
+            var observedAt = DateTimeOffset.UtcNow;
+            if (engineerNotes.Count == 0 &&
+                snapshot.Phase != SessionPhase.Finished &&
+                observedAt - _lastProcessedUtc < PlayerSampleInterval)
+            {
+                _lastSnapshot = snapshot;
+                return;
+            }
+            _lastProcessedUtc = observedAt;
             _lastSnapshot = snapshot;
             var payload = PayloadLocked(snapshot);
             CollectParticipants(snapshot, payload);

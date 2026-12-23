@@ -331,7 +331,7 @@
                     <Border Background="#FF071426" BorderBrush="{StaticResource PanelBorderBrush}"
                             BorderThickness="1" CornerRadius="7" Padding="12,8" Margin="10,0,0,0"
                             VerticalAlignment="Center">
-                        <TextBlock Text="60 Hz" Style="{StaticResource Mono}" FontSize="13"
+                        <TextBlock x:Name="PerfLabel" Text="— fps" Style="{StaticResource Mono}" FontSize="13"
                                    FontWeight="Bold"/>
                     </Border>
                     <Button x:Name="CloseRaceButton" Content="Cerrar carrera" IsEnabled="False"
@@ -1073,6 +1073,9 @@
                         <TextBlock Text="QUÉ SE ESTÁ ESCUCHANDO" Style="{StaticResource SectionHeader}" Margin="0,18,0,0"/>
                         <TextBlock x:Name="ListeningLabel" Text="—" FontSize="12" LineHeight="20"
                                    Margin="0,7,0,0" TextWrapping="Wrap"/>
+                        <TextBlock Text="RENDIMIENTO DEL MAPA" Style="{StaticResource SectionHeader}" Margin="0,18,0,0"/>
+                        <TextBlock x:Name="PerfSettingsLabel" Text="Midiendo fotogramas y datos por segundo…"
+                                   Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,7,0,0" TextWrapping="Wrap"/>
                         <TextBlock Text="CAPAS DEL MAPA" Style="{StaticResource SectionHeader}" Margin="0,18,0,0"/>
                         <TextBlock Text="La imagen original y el trazado solo se pueden conmutar cuando hay una imagen calibrada para el circuito actual. El trazado aprendido y las imágenes de referencia viven en la carpeta de pistas indicada arriba."
                                    Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,7,0,0" TextWrapping="Wrap"/>

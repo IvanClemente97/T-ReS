@@ -215,6 +215,10 @@ public partial class MainWindow
                 retained);
         // The SETUP tab must work with the engineer off (setup sheet,
         // sectors, tyres); recommendations still need INGENIERO on.
+        // Engineer/SETUP screens only repaint when visible; trace and
+        // setup-library data above keep recording on every tab.
+        if (_currentTab is not ("timing" or "setup"))
+            return;
         if (!_engineerEnabled && _currentTab != "setup")
             return;
         if (now - _lastEngineerRefreshUtc < EngineerRefreshInterval && snapshot is not null)

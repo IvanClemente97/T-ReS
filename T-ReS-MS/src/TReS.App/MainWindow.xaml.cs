@@ -76,6 +76,25 @@ public partial class MainWindow : Window
     private readonly List<MarkerVisual> _markerPool = new();
     private readonly MapMarkerInterpolator _markerInterpolator = new();
     private IReadOnlyList<CanvasMarker> _targetMarkers = Array.Empty<CanvasMarker>();
+    private readonly List<MapMarkerInterpolator.Point> _pointBuffer = new();
+    private readonly List<CanvasMarker> _markerBuffer = new();
+    // Fast map path: once a usable track definition + viewport are on
+    // screen, a new snapshot only moves markers. The full RenderMap
+    // (catalog, overlay, bounds over the whole centerline, labels) runs
+    // at most once a second to revalidate, not on every snapshot.
+    private string? _fastMapIdentityKey;
+    private TrackDefinition? _fastMapDefinition;
+    private MapViewportTransform _fastMapViewport;
+    private double _fastMapWidth;
+    private double _fastMapHeight;
+    private bool _fastMapShowImage;
+    private bool _fastMapShowOutline;
+    private DateTimeOffset _fastMapValidUntilUtc = DateTimeOffset.MinValue;
+    // Visible perf diagnostics: render fps, snapshots/s, UI frame cost.
+    private int _perfFrames;
+    private int _perfSnapshots;
+    private double _perfFrameMilliseconds;
+    private DateTimeOffset _perfWindowStartUtc = DateTimeOffset.UtcNow;
     private static readonly System.Diagnostics.Stopwatch RenderClock = System.Diagnostics.Stopwatch.StartNew();
 
     private bool _isClosing;
@@ -163,6 +182,7 @@ public partial class MainWindow : Window
         {
             // A resize changes the viewport: repaint even without new telemetry.
             _forceStaticRebuild = true;
+            _fastMapIdentityKey = null;
             _lastRenderedSnapshotKey = null;
         };
         PaceCanvas.SizeChanged += (_, _) =>
@@ -274,8 +294,34 @@ public partial class MainWindow : Window
 
     private void OnRendering(object? sender, EventArgs e)
     {
-        if (!_isClosing)
-            RefreshDashboard();
+        if (_isClosing)
+            return;
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        RefreshDashboard();
+        _perfFrames++;
+        _perfFrameMilliseconds +=
+            System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        UpdatePerfDiagnostics();
+    }
+
+    private void UpdatePerfDiagnostics()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var elapsed = (now - _perfWindowStartUtc).TotalSeconds;
+        if (elapsed < 1)
+            return;
+        var fps = _perfFrames / elapsed;
+        var snapshots = _perfSnapshots / elapsed;
+        var frameMs = _perfFrames == 0 ? 0 : _perfFrameMilliseconds / _perfFrames;
+        PerfLabel.Text = $"{fps:0} fps";
+        PerfSettingsLabel.Text =
+            $"Mapa: {fps:0} fotogramas/s · datos nuevos {snapshots:0}/s · " +
+            $"coste medio de fotograma en la interfaz {frameMs:0.0} ms. " +
+            "Si los fotogramas bajan de 50 con datos a 60/s, manda captura de esta línea.";
+        _perfFrames = 0;
+        _perfSnapshots = 0;
+        _perfFrameMilliseconds = 0;
+        _perfWindowStartUtc = now;
     }
 
     private async void OnClosing(object? sender, CancelEventArgs e)
@@ -327,8 +373,10 @@ public partial class MainWindow : Window
         var fresh = _demoSnapshot
             ?? snapshots.FirstOrDefault(snapshot => snapshot.IsSynthetic)
             ?? SelectSnapshot(snapshots, _settings.PreferredSimulator);
-        SyntheticBadge.Visibility = fresh is { IsSynthetic: true } || _syntheticAdapter.IsRunning
+        var syntheticVisible = fresh is { IsSynthetic: true } || _syntheticAdapter.IsRunning
             ? Visibility.Visible : Visibility.Collapsed;
+        if (SyntheticBadge.Visibility != syntheticVisible)
+            SyntheticBadge.Visibility = syntheticVisible;
         var view = _demoSnapshot is not null
             ? new RetainedSessionView(fresh, SessionRetentionState.Live, TimeSpan.Zero, false)
             : _sessionTracker.Observe(fresh, now);
@@ -346,7 +394,8 @@ public partial class MainWindow : Window
 
             _historyRecorder.Observe(fresh, notes);
         }
-        CloseRaceButton.IsEnabled = active is not null;
+        if (CloseRaceButton.IsEnabled != (active is not null))
+            CloseRaceButton.IsEnabled = active is not null;
         if (view.SessionChanged)
         {
             // New race/session: never mix the previous one's pace or labels.
@@ -354,6 +403,7 @@ public partial class MainWindow : Window
             _lastPaceHistory = Array.Empty<TimeSpan>();
             _lastSessionIdentityKey = string.Empty;
             _forceStaticRebuild = true;
+            _fastMapIdentityKey = null;
             _setupChanges.Reset();
             _voiceEvents.Reset();
         }
@@ -392,7 +442,7 @@ public partial class MainWindow : Window
             RenderEmptyMap(
                 $"La aplicación está escuchando. Esperando datos válidos del simulador.\n{ListeningText()}");
             UpdateEngineer(null, retained: false, now);
-            SpotterPanel.Observe(null, retained: false, now);
+            SpotterPanel.Observe(null, retained: false, now, uiVisible: _currentTab == "spotter");
             return;
         }
 
@@ -402,16 +452,25 @@ public partial class MainWindow : Window
         var snapshotKey =
             $"{active.SimulatorId}|{active.SourceTimestamp.UtcTicks}|{active.TrackId}|{active.TrackLayout}" +
             $"|{MapCanvas.ActualWidth:0}x{MapCanvas.ActualHeight:0}|img:{ShowReferenceImage}|outline:{ShowOutline}";
-        if (snapshotKey != _lastRenderedSnapshotKey)
+        // Advance FIRST, every display frame, then ingest the newest
+        // snapshot. The old order (ingest on every snapshot, advance only
+        // when the snapshot had not changed) reset the interpolation
+        // segment at fraction 0 on almost every frame when data arrives
+        // at poll rate (~60 Hz LMU native): markers only moved on the
+        // beat between poll and display, the 10-15 fps Ivan saw.
+        // Only the visible tab updates its UI. Hidden panels keep the
+        // shared snapshot and catch up on entry (SetTab forces a
+        // refresh); recording/engineer trace/spotter voice continue.
+        var mapVisible = _currentTab is "timing" or "mapa" &&
+                         !(_engineerEnabled && _currentTab == "timing") &&
+                         _currentTab != "telemetria";
+        if (mapVisible)
+            AdvanceMarkerInterpolation();
+        if (mapVisible && snapshotKey != _lastRenderedSnapshotKey)
         {
             _lastRenderedSnapshotKey = snapshotKey;
+            _perfSnapshots++;
             RenderMap(active);
-        }
-        else
-        {
-            // 60 Hz display refresh: keep markers gliding between the
-            // (slower) telemetry snapshots instead of freezing then jumping.
-            AdvanceMarkerInterpolation();
         }
 
         var sessionIdentityKey =
@@ -437,19 +496,25 @@ public partial class MainWindow : Window
                 $"{SimulatorDisplayName(active.SimulatorId)} · {track} · {FormatPhase(active.Phase)} · {active.Cars.Count} pilotos";
             SessionClockLabel.Text = FormatSessionClock(active);
             PlayerLapLabel.Text = FormatPlayerLap(active);
-            SessionDetailLabel.Text = BuildSessionDetail(active, track);
+            if (_currentTab == "sesion")
+                SessionDetailLabel.Text = BuildSessionDetail(active, track);
         }
 
         if (now - _lastClassificationRefreshUtc >= ClassificationRefreshInterval)
         {
             _lastClassificationRefreshUtc = now;
-            UpdateTower(active, view.State == SessionRetentionState.Retained);
-            UpdatePlayerPanel(active);
+            // Tower only where it is on screen; TU COCHE only in
+            // TIMING/TELEMETRÍA. In HISTORIAL/SETUP/SPOTTER/SESIÓN/
+            // AJUSTES both were rebuilt at 10 Hz for nobody.
+            if (_currentTab is "timing" or "telemetria" or "estrategia")
+                UpdateTower(active, view.State == SessionRetentionState.Retained);
+            if (_currentTab is "timing" or "telemetria")
+                UpdatePlayerPanel(active);
         }
 
         // Engineer text/voice at most 4 Hz, independent of the 60 Hz map.
         UpdateEngineer(active, view.State == SessionRetentionState.Retained, now);
-        SpotterPanel.Observe(active, view.State == SessionRetentionState.Retained, now);
+        SpotterPanel.Observe(active, view.State == SessionRetentionState.Retained, now, uiVisible: _currentTab == "spotter");
     }
 
     private static string FormatRetainedAge(TimeSpan age) =>
@@ -1286,6 +1351,23 @@ public partial class MainWindow : Window
 
     private void RenderMap(SessionSnapshot snapshot)
     {
+        // Fast path: same circuit, usable definition already drawn, same
+        // canvas/layers and revalidated within the last second -> only
+        // marker positions change. Skips catalog/overlay lookups, bounds
+        // over thousands of centerline points and label building that
+        // used to run on every snapshot at poll rate.
+        if (_fastMapDefinition is not null &&
+            _fastMapIdentityKey == new TrackIdentity(
+                snapshot.SimulatorId, snapshot.TrackId, snapshot.TrackLayout, snapshot.TrackName).Key &&
+            _forceRelearnIdentityKey is null &&
+            Math.Abs(MapCanvas.ActualWidth - _fastMapWidth) < 0.5 &&
+            Math.Abs(MapCanvas.ActualHeight - _fastMapHeight) < 0.5 &&
+            ShowReferenceImage == _fastMapShowImage &&
+            ShowOutline == _fastMapShowOutline &&
+            DateTimeOffset.UtcNow < _fastMapValidUntilUtc &&
+            TryRenderMarkersFast(snapshot, _fastMapDefinition, _fastMapViewport))
+            return;
+
         // The circuit identity always comes from the live session telemetry
         // (simulator + track id/name + layout). A catalog definition, whether
         // user-calibrated or previously learned for this exact circuit, wins.
@@ -1602,10 +1684,7 @@ public partial class MainWindow : Window
         // not shrink the whole track. The canvas clips markers outside the bounds.
         // Uniform scale on both axes keeps the real proportions (MapViewportTransform).
         const double margin = 30;
-        var minX = track.Centerline.Min(point => point.X);
-        var maxX = track.Centerline.Max(point => point.X);
-        var minY = track.Centerline.Min(point => point.Y);
-        var maxY = track.Centerline.Max(point => point.Y);
+        var (minX, maxX, minY, maxY) = BoundsOf(track.Centerline);
         if (!MapViewportTransform.TryCreate(minX, maxX, minY, maxY, width, height, margin, out var viewport))
         {
             UpdateMarkers(Array.Empty<CanvasMarker>());
@@ -1626,6 +1705,24 @@ public partial class MainWindow : Window
                 AddOutline(viewport, track.Centerline, closed: true);
         }, out var effectiveViewport);
         var effective = effectiveViewport ?? viewport;
+        // Arm the fast path only for exact-XY rendering without relearn:
+        // projected/learning states keep the full path and its labels.
+        if (modeOverride is null && projectedCount == 0 && exactCount > 0)
+        {
+            _fastMapIdentityKey = identity.Key;
+            _fastMapDefinition = track;
+            _fastMapViewport = effective;
+            _fastMapWidth = width;
+            _fastMapHeight = height;
+            _fastMapShowImage = ShowReferenceImage;
+            _fastMapShowOutline = ShowOutline;
+            _fastMapValidUntilUtc = DateTimeOffset.UtcNow.AddSeconds(1);
+        }
+        else
+        {
+            _fastMapIdentityKey = null;
+            _fastMapDefinition = null;
+        }
 
         UpdateMarkers(projected.Select(marker =>
         {
@@ -1894,9 +1991,63 @@ public partial class MainWindow : Window
     }
 
     private static (double MinX, double MaxX, double MinY, double MaxY) BoundsOf(
-        IReadOnlyList<TrackCoordinate> points) =>
-        (points.Min(point => point.X), points.Max(point => point.X),
-         points.Min(point => point.Y), points.Max(point => point.Y));
+        IReadOnlyList<TrackCoordinate> points)
+    {
+        var minX = double.MaxValue; var maxX = double.MinValue;
+        var minY = double.MaxValue; var maxY = double.MinValue;
+        foreach (var point in points)
+        {
+            if (point.X < minX) minX = point.X;
+            if (point.X > maxX) maxX = point.X;
+            if (point.Y < minY) minY = point.Y;
+            if (point.Y > maxY) maxY = point.Y;
+        }
+        return (minX, maxX, minY, maxY);
+    }
+
+    /// <summary>Marker-only render for the fast path: exact XY cars into
+    /// the reused buffer, no LINQ, no labels, no scene work. Returns
+    /// false (full RenderMap) if any car cannot be placed exactly.</summary>
+    private bool TryRenderMarkersFast(
+        SessionSnapshot snapshot, TrackDefinition track, MapViewportTransform viewport)
+    {
+        TrackMapTransform? transform = null;
+        if (track.Calibration is not null &&
+            !TrackMapTransform.TryCreate(track.Calibration, out transform))
+            return false;
+        _markerBuffer.Clear();
+        for (var index = 0; index < snapshot.Cars.Count; index++)
+        {
+            var car = snapshot.Cars[index];
+            TrackCoordinate coordinate;
+            if (transform is not null && car.WorldPosition is { Kind: PositionKind.World3D } world &&
+                world.X is double wx && world.Y is double wy && world.Z is double wz)
+            {
+                if (!transform.TryProject(wx, wy, wz, out coordinate))
+                    continue;
+            }
+            else if (transform is not null && car.WorldPosition is { Kind: PositionKind.TrackLocal2D } local &&
+                     local.X is double lx && local.Y is double ly)
+            {
+                if (!transform.TryProject(lx, 0, ly, out coordinate))
+                    continue;
+            }
+            else if (GetWorldPoint(car) is { } point && track.Calibration is null)
+            {
+                coordinate = new TrackCoordinate(point.X, point.Y);
+            }
+            else
+            {
+                return false;
+            }
+            var mapped = viewport.ToViewport(coordinate);
+            _markerBuffer.Add(new CanvasMarker(car, index, mapped.X, mapped.Y));
+        }
+        if (_markerBuffer.Count == 0)
+            return false;
+        UpdateMarkers(_markerBuffer);
+        return true;
+    }
 
     /// <summary>
     /// Finds and resolves the reference image for this circuit, caching the
@@ -2117,34 +2268,34 @@ public partial class MainWindow : Window
     private void UpdateMarkers(IReadOnlyList<CanvasMarker> markers)
     {
         _targetMarkers = markers;
-        var points = markers.Select(marker => new MapMarkerInterpolator.Point(
-            marker.Car.ParticipantId ?? marker.Car.Driver.DriverId, marker.X, marker.Y)).ToArray();
+        _pointBuffer.Clear();
+        foreach (var marker in markers)
+            _pointBuffer.Add(new MapMarkerInterpolator.Point(
+                marker.Car.ParticipantId ?? marker.Car.Driver.DriverId, marker.X, marker.Y));
         // Retained/paused data must stay frozen exactly as recorded.
-        _markerInterpolator.Ingest(points, RenderClock.Elapsed.TotalSeconds,
+        // Ingest only: the caller advanced interpolation for this frame
+        // BEFORE ingesting, so the segment starts from what is on screen
+        // and the next frames glide toward this newest exact point.
+        _markerInterpolator.Ingest(_pointBuffer, RenderClock.Elapsed.TotalSeconds,
             snap: _retentionState == SessionRetentionState.Retained || _demoSnapshot is not null);
-        AdvanceMarkerInterpolation();
+        ApplyMarkers(_targetMarkers,
+            _markerInterpolator.Sample(RenderClock.Elapsed.TotalSeconds));
     }
 
-    /// <summary>Called on every display frame: markers glide at 60 Hz
-    /// between telemetry snapshots (TIMING and MAPA share this map).</summary>
+    /// <summary>Called on every display frame before ingesting new data:
+    /// markers glide at display rate between telemetry snapshots
+    /// (TIMING and MAPA share this one map).</summary>
     private void AdvanceMarkerInterpolation()
     {
         if (_targetMarkers.Count == 0)
-        {
-            ApplyMarkers(_targetMarkers);
             return;
-        }
-        var shown = _markerInterpolator.Sample(RenderClock.Elapsed.TotalSeconds);
-        ApplyMarkers(_targetMarkers.Select(marker =>
-        {
-            var id = marker.Car.ParticipantId ?? marker.Car.Driver.DriverId;
-            return shown.TryGetValue(id, out var point)
-                ? marker with { X = point.X, Y = point.Y }
-                : marker;
-        }).ToArray());
+        ApplyMarkers(_targetMarkers,
+            _markerInterpolator.Sample(RenderClock.Elapsed.TotalSeconds));
     }
 
-    private void ApplyMarkers(IReadOnlyList<CanvasMarker> markers)
+    private void ApplyMarkers(
+        IReadOnlyList<CanvasMarker> markers,
+        IReadOnlyDictionary<string, (double X, double Y)> shown)
     {
         while (_markerPool.Count < markers.Count)
         {
@@ -2166,19 +2317,19 @@ public partial class MainWindow : Window
                     visual.Label.Visibility = Visibility.Collapsed;
                     visual.NameLabel.Visibility = Visibility.Collapsed;
                 }
-
                 continue;
             }
 
             var marker = markers[index];
+            var id = marker.Car.ParticipantId ?? marker.Car.Driver.DriverId;
+            var x = shown.TryGetValue(id, out var point) ? point.X : marker.X;
+            var y = shown.TryGetValue(id, out point) ? point.Y : marker.Y;
             if (visual.Ellipse.Visibility != Visibility.Visible)
             {
                 visual.Ellipse.Visibility = Visibility.Visible;
                 visual.Label.Visibility = Visibility.Visible;
             }
 
-            // Numbered circles; player largest with a cyan ring and name,
-            // leader with a gold ring (matches the legend).
             var isLeader = marker.Car.OverallPosition == 1;
             var size = marker.Car.IsPlayer ? 24d : isLeader ? 20d : 18d;
             if (visual.Size != size)
@@ -2187,6 +2338,7 @@ public partial class MainWindow : Window
                 visual.Ellipse.Width = size;
                 visual.Ellipse.Height = size;
                 visual.Label.Width = size;
+                visual.LastX = double.NaN; // force reposition at new size
             }
 
             var fill = GetCarBrush(marker.Car);
@@ -2204,22 +2356,22 @@ public partial class MainWindow : Window
                 visual.Ellipse.StrokeThickness = marker.Car.IsPlayer || isLeader ? 2.5 : 1.5;
             }
 
-            var toolTip = $"{marker.Car.Driver.DisplayName} · {marker.Car.Driver.CarModel ?? "Coche no identificado"}";
-            if (visual.ToolTipText != toolTip)
+            // Strings only when the underlying fields change: building
+            // tooltip/label text for 37 cars every frame was pure churn.
+            if (visual.DriverName != marker.Car.Driver.DisplayName ||
+                visual.CarModel != marker.Car.Driver.CarModel)
             {
-                visual.ToolTipText = toolTip;
-                visual.Ellipse.ToolTip = toolTip;
+                visual.DriverName = marker.Car.Driver.DisplayName;
+                visual.CarModel = marker.Car.Driver.CarModel;
+                visual.Ellipse.ToolTip =
+                    $"{visual.DriverName} · {visual.CarModel ?? "Coche no identificado"}";
             }
-
-            var labelText = marker.Car.OverallPosition?.ToString(CultureInfo.InvariantCulture)
-                ?? marker.Car.RaceNumber?.ToString(CultureInfo.InvariantCulture)
-                ?? (marker.Index + 1).ToString(CultureInfo.InvariantCulture);
-            if (visual.LabelText != labelText)
+            var labelValue = marker.Car.OverallPosition ?? marker.Car.RaceNumber ?? marker.Index + 1;
+            if (visual.LabelValue != labelValue)
             {
-                visual.LabelText = labelText;
-                visual.Label.Text = labelText;
+                visual.LabelValue = labelValue;
+                visual.Label.Text = labelValue.ToString(CultureInfo.InvariantCulture);
             }
-
             var nameText = marker.Car.IsPlayer ? marker.Car.Driver.DisplayName : null;
             if (visual.NameText != nameText)
             {
@@ -2228,12 +2380,19 @@ public partial class MainWindow : Window
                 visual.NameLabel.Visibility = nameText is null ? Visibility.Collapsed : Visibility.Visible;
             }
 
-            Canvas.SetLeft(visual.Ellipse, marker.X - size / 2);
-            Canvas.SetTop(visual.Ellipse, marker.Y - size / 2);
-            Canvas.SetLeft(visual.Label, marker.X - size / 2);
-            Canvas.SetTop(visual.Label, marker.Y - 7);
-            Canvas.SetLeft(visual.NameLabel, marker.X + size / 2 + 4);
-            Canvas.SetTop(visual.NameLabel, marker.Y - 8);
+            // RenderTransform, not Canvas.Left/Top: moving markers must
+            // not invalidate layout of the whole canvas every frame.
+            if (Math.Abs(x - visual.LastX) > 0.05 || Math.Abs(y - visual.LastY) > 0.05)
+            {
+                visual.LastX = x;
+                visual.LastY = y;
+                visual.EllipseTransform.X = x - size / 2;
+                visual.EllipseTransform.Y = y - size / 2;
+                visual.LabelTransform.X = x - size / 2;
+                visual.LabelTransform.Y = y - 7;
+                visual.NameTransform.X = x + size / 2 + 4;
+                visual.NameTransform.Y = y - 8;
+            }
         }
     }
 
@@ -2267,13 +2426,20 @@ public partial class MainWindow : Window
     /// classes on screen never share a colour (the old name hash put
     /// Hyper and GTE on the same green in LMU).
     /// </summary>
+    private static readonly Dictionary<int, Brush> ClassBrushCache = new();
+
     private static Brush ClassChipBrush(
         string? className,
         IReadOnlyDictionary<string, MulticlassTower.ClassColor> classColors)
     {
         if (className is not null &&
             classColors.TryGetValue(className, out var color))
-            return FrozenBrush(color.R, color.G, color.B);
+        {
+            var key = (color.R << 16) | (color.G << 8) | color.B;
+            if (!ClassBrushCache.TryGetValue(key, out var brush))
+                ClassBrushCache[key] = brush = FrozenBrush(color.R, color.G, color.B);
+            return brush;
+        }
         return GreyBrush;
     }
 
@@ -2352,6 +2518,7 @@ public partial class MainWindow : Window
     private void OnMapLayerToggled(object sender, RoutedEventArgs e)
     {
         _forceStaticRebuild = true;
+        _fastMapIdentityKey = null;
         _lastRenderedSnapshotKey = null;
     }
 
@@ -2404,6 +2571,9 @@ public partial class MainWindow : Window
                 IsHitTestVisible = false,
                 Visibility = Visibility.Collapsed
             };
+            Ellipse.RenderTransform = EllipseTransform;
+            Label.RenderTransform = LabelTransform;
+            NameLabel.RenderTransform = NameTransform;
             Panel.SetZIndex(Ellipse, 1);
             Panel.SetZIndex(Label, 2);
             Panel.SetZIndex(NameLabel, 2);
@@ -2412,8 +2582,15 @@ public partial class MainWindow : Window
         public Ellipse Ellipse { get; }
         public TextBlock Label { get; }
         public TextBlock NameLabel { get; }
-        public string? LabelText { get; set; }
+        public TranslateTransform EllipseTransform { get; } = new();
+        public TranslateTransform LabelTransform { get; } = new();
+        public TranslateTransform NameTransform { get; } = new();
+        public string? DriverName { get; set; }
+        public string? CarModel { get; set; }
+        public int LabelValue { get; set; } = int.MinValue;
         public string? NameText { get; set; }
+        public double LastX { get; set; } = double.NaN;
+        public double LastY { get; set; } = double.NaN;
         public Brush? Fill { get; set; }
         public Brush? Stroke { get; set; }
         public string? ToolTipText { get; set; }

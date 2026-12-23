@@ -19,6 +19,7 @@ public partial class SpotterControl : UserControl
     private readonly EngineerVoiceService _voice = new(rate: 0, volume: 100);
     private readonly Dictionary<string, DateTimeOffset> _lastSpoken = new();
     private DateTimeOffset _lastAnySpeech = DateTimeOffset.MinValue;
+    private DateTimeOffset _lastObserveUtc = DateTimeOffset.MinValue;
 
     public SpotterControl()
     {
@@ -38,11 +39,23 @@ public partial class SpotterControl : UserControl
         return brush;
     }
 
-    public void Observe(SessionSnapshot? snapshot, bool retained, DateTimeOffset now)
+    public void Observe(SessionSnapshot? snapshot, bool retained, DateTimeOffset now, bool uiVisible = true)
     {
         if (SpotterToggle.IsChecked != true)
             return;
+        // Observe runs every render frame; rebuilding the advice panel at
+        // 60 Hz starved the map. 4 Hz is plenty for text and voice events.
+        if (now - _lastObserveUtc < TimeSpan.FromMilliseconds(250))
+            return;
+        _lastObserveUtc = now;
         var advice = SpotterAdvisor.Advise(retained ? null : snapshot);
+        if (!uiVisible)
+        {
+            // Voice still works from TIMING; only the hidden panel
+            // rebuild is skipped.
+            SpeakAdvice(advice, retained, now);
+            return;
+        }
         AdvicePanel.Children.Clear();
         foreach (var item in advice)
             AdvicePanel.Children.Add(new TextBlock
@@ -55,6 +68,13 @@ public partial class SpotterControl : UserControl
         SpotterStatus.Text = retained
             ? "Datos retenidos: el spotter no habla sobre telemetría pausada."
             : "Datos reales del snapshot; «—» cuando el simulador no da el dato.";
+        SpeakAdvice(advice, retained, now);
+    }
+
+    private void SpeakAdvice(
+        System.Collections.Generic.IReadOnlyList<SpotterAdvice> advice,
+        bool retained, DateTimeOffset now)
+    {
         if (retained || SpotterVoiceToggle.IsChecked != true)
             return;
         foreach (var item in advice)
