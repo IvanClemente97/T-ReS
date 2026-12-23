@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -20,6 +21,7 @@ public partial class SpotterControl : UserControl
     private readonly Dictionary<string, DateTimeOffset> _lastSpoken = new();
     private DateTimeOffset _lastAnySpeech = DateTimeOffset.MinValue;
     private DateTimeOffset _lastObserveUtc = DateTimeOffset.MinValue;
+    private readonly SpotterProximityTracker _proximity = new();
 
     public SpotterControl()
     {
@@ -48,7 +50,10 @@ public partial class SpotterControl : UserControl
         if (now - _lastObserveUtc < TimeSpan.FromMilliseconds(250))
             return;
         _lastObserveUtc = now;
-        var advice = SpotterAdvisor.Advise(retained ? null : snapshot);
+        var advice = SpotterAdvisor.Advise(retained ? null : snapshot)
+            .Concat(_proximity.Observe(retained ? null : snapshot))
+            .OrderByDescending(item => item.Priority)
+            .ToList();
         if (!uiVisible)
         {
             // Voice still works from TIMING; only the hidden panel
@@ -81,10 +86,20 @@ public partial class SpotterControl : UserControl
         {
             if (item.Priority < 2)
                 continue;
-            if (now - _lastAnySpeech < TimeSpan.FromSeconds(8))
-                break;
+            // Side-by-side is urgent: it may speak 3 s after the last
+            // phrase; everything else keeps the 8 s anti-spam gap.
+            var anyGap = item.Priority >= 3
+                ? TimeSpan.FromSeconds(3)
+                : TimeSpan.FromSeconds(8);
+            if (now - _lastAnySpeech < anyGap)
+                continue;
+            var kindCooldown = item.Kind.StartsWith("paralelo-", StringComparison.Ordinal) ||
+                               item.Kind.StartsWith("libre-", StringComparison.Ordinal) ||
+                               item.Kind.StartsWith("pegado-", StringComparison.Ordinal)
+                ? TimeSpan.FromSeconds(6)
+                : TimeSpan.FromSeconds(30);
             if (_lastSpoken.TryGetValue(item.Kind, out var last) &&
-                now - last < TimeSpan.FromSeconds(30))
+                now - last < kindCooldown)
                 continue;
             _voice.Speak(item.Text);
             _lastSpoken[item.Kind] = now;

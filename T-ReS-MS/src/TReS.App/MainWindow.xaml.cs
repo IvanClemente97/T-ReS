@@ -76,6 +76,10 @@ public partial class MainWindow : Window
     private readonly List<MarkerVisual> _markerPool = new();
     private readonly MapMarkerInterpolator _markerInterpolator = new();
     private IReadOnlyList<CanvasMarker> _targetMarkers = Array.Empty<CanvasMarker>();
+    // Per-car class chip for the map (fill colour + "Hyper P2" label),
+    // rebuilt per snapshot in UpdateMarkers, read per frame in
+    // ApplyMarkers without allocations.
+    private readonly Dictionary<string, (Brush Fill, string Label)> _markerClassInfo = new();
     private readonly List<MapMarkerInterpolator.Point> _pointBuffer = new();
     private readonly List<CanvasMarker> _markerBuffer = new();
     // Fast map path: once a usable track definition + viewport are on
@@ -738,9 +742,12 @@ public partial class MainWindow : Window
             row.Sector1 = FormatSector(car.Sector1Time ?? car.BestSector1Time);
             row.Sector2 = FormatSector(car.Sector2Time ?? car.BestSector2Time);
             row.Sector3 = FormatSector(car.Sector3Time ?? car.BestSector3Time);
-            row.Sector1Brush = SectorBrush(EngineerSectorAnalyzer.ColourFor(car, 1, report));
-            row.Sector2Brush = SectorBrush(EngineerSectorAnalyzer.ColourFor(car, 2, report));
-            row.Sector3Brush = SectorBrush(EngineerSectorAnalyzer.ColourFor(car, 3, report));
+            row.Sector1Brush = SectorBrush(EngineerSectorAnalyzer.ColourForValue(
+                car, 1, car.Sector1Time ?? car.BestSector1Time, report));
+            row.Sector2Brush = SectorBrush(EngineerSectorAnalyzer.ColourForValue(
+                car, 2, car.Sector2Time ?? car.BestSector2Time, report));
+            row.Sector3Brush = SectorBrush(EngineerSectorAnalyzer.ColourForValue(
+                car, 3, car.Sector3Time ?? car.BestSector3Time, report));
             // Strategy-only columns (hidden outside ESTRATEGIA).
             row.TyreCompound = string.IsNullOrWhiteSpace(car.TyreCompound) ? "—" : car.TyreCompound;
             row.TyreAge = car.TyreAgeLaps is int age
@@ -2268,6 +2275,7 @@ public partial class MainWindow : Window
     private void UpdateMarkers(IReadOnlyList<CanvasMarker> markers)
     {
         _targetMarkers = markers;
+        UpdateMarkerClassInfo(markers);
         _pointBuffer.Clear();
         foreach (var marker in markers)
             _pointBuffer.Add(new MapMarkerInterpolator.Point(
@@ -2280,6 +2288,34 @@ public partial class MainWindow : Window
             snap: _retentionState == SessionRetentionState.Retained || _demoSnapshot is not null);
         ApplyMarkers(_targetMarkers,
             _markerInterpolator.Sample(RenderClock.Elapsed.TotalSeconds));
+    }
+
+    /// <summary>
+    /// Map markers coloured by vehicle class with the class position as
+    /// label ("Hyper P2"), same per-session colour assignment as the
+    /// tower chips, so a class never changes colour between tower and
+    /// map and two classes never share one. Monoclass/no-class sessions
+    /// keep the team/player colours and no class label.
+    /// </summary>
+    private void UpdateMarkerClassInfo(IReadOnlyList<CanvasMarker> markers)
+    {
+        _markerClassInfo.Clear();
+        if (markers.Count == 0)
+            return;
+        var categorised = MulticlassTower.Categorise(
+            markers.Select(marker => marker.Car).ToArray());
+        if (!categorised.IsMulticlass)
+            return;
+        var classColors = MulticlassTower.AssignClassColors(categorised.Classes);
+        foreach (var entry in categorised.Entries)
+        {
+            if (entry.ClassName is null)
+                continue;
+            var id = entry.Car.ParticipantId ?? entry.Car.Driver.DriverId;
+            var label = MulticlassTower.ShortLabel(entry.ClassName) +
+                (entry.ClassPosition is int classPos ? $" P{classPos}" : string.Empty);
+            _markerClassInfo[id] = (ClassChipBrush(entry.ClassName, classColors), label);
+        }
     }
 
     /// <summary>Called on every display frame before ingesting new data:
@@ -2341,7 +2377,10 @@ public partial class MainWindow : Window
                 visual.LastX = double.NaN; // force reposition at new size
             }
 
-            var fill = GetCarBrush(marker.Car);
+            var classInfo = _markerClassInfo.TryGetValue(id, out var info)
+                ? info
+                : ((Brush Fill, string Label)?)null;
+            var fill = classInfo?.Fill ?? GetCarBrush(marker.Car);
             if (!ReferenceEquals(visual.Fill, fill))
             {
                 visual.Fill = fill;
@@ -2364,7 +2403,8 @@ public partial class MainWindow : Window
                 visual.DriverName = marker.Car.Driver.DisplayName;
                 visual.CarModel = marker.Car.Driver.CarModel;
                 visual.Ellipse.ToolTip =
-                    $"{visual.DriverName} · {visual.CarModel ?? "Coche no identificado"}";
+                    $"{visual.DriverName} · {visual.CarModel ?? "Coche no identificado"}" +
+                    (classInfo is { } tip ? $" · {tip.Label}" : string.Empty);
             }
             var labelValue = marker.Car.OverallPosition ?? marker.Car.RaceNumber ?? marker.Index + 1;
             if (visual.LabelValue != labelValue)
@@ -2372,11 +2412,19 @@ public partial class MainWindow : Window
                 visual.LabelValue = labelValue;
                 visual.Label.Text = labelValue.ToString(CultureInfo.InvariantCulture);
             }
-            var nameText = marker.Car.IsPlayer ? marker.Car.Driver.DisplayName : null;
+            // Multiclass: every marker carries its class + class
+            // position; the player keeps his name in front of it.
+            var nameText = classInfo is { } ci
+                ? marker.Car.IsPlayer
+                    ? $"{marker.Car.Driver.DisplayName} · {ci.Label}"
+                    : ci.Label
+                : marker.Car.IsPlayer ? marker.Car.Driver.DisplayName : null;
             if (visual.NameText != nameText)
             {
                 visual.NameText = nameText;
                 visual.NameLabel.Text = nameText ?? string.Empty;
+                visual.NameLabel.Foreground =
+                    marker.Car.IsPlayer ? CyanBrush : MarkerLabelBrush;
                 visual.NameLabel.Visibility = nameText is null ? Visibility.Collapsed : Visibility.Visible;
             }
 

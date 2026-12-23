@@ -48,4 +48,74 @@ public sealed class SpotterAdvisorTests
         Assert.Contains(advice, a => a.Kind == "combustible" && a.Text.Contains("—"));
         Assert.Contains(advice, a => a.Kind == "mejora" && a.Text.Contains("—"));
     }
+
+    private static CarTelemetry CarAt(string name, int pos, double x, double z,
+        bool player = false, string? vehicleClass = null) =>
+        new(new DriverIdentity(name, name, null, null, null, vehicleClass),
+            pos, null, 5, TimeSpan.FromSeconds(82), TimeSpan.FromSeconds(81),
+            null, x, null, z, null)
+        { IsPlayer = player, ParticipantId = name };
+
+    private static SessionSnapshot Snapshot(params CarTelemetry[] cars) =>
+        new("lmu", "Fuji", null, DateTimeOffset.UtcNow, cars)
+        { Phase = SessionPhase.Race };
+
+    [Fact]
+    public void ParallelCarRightThenLeftThenClear()
+    {
+        var tracker = new SpotterProximityTracker();
+        // Player drives towards -Z (north): right hand is +X.
+        tracker.Observe(Snapshot(CarAt("IVAN", 2, 0, 0, player: true)));
+        var right = tracker.Observe(Snapshot(
+            CarAt("IVAN", 2, 0, -20, player: true),
+            CarAt("RIVAL", 1, 3, -21, vehicleClass: "Hyper")));
+        Assert.Contains(right, a => a.Kind.StartsWith("paralelo-derecha") &&
+                                    a.Text.Contains("paralelo a tu derecha") &&
+                                    a.Priority == 3);
+        // Rival drops back: side clears exactly once.
+        var clear = tracker.Observe(Snapshot(
+            CarAt("IVAN", 2, 0, -40, player: true),
+            CarAt("RIVAL", 1, 3, -21, vehicleClass: "Hyper")));
+        Assert.Contains(clear, a => a.Kind == "libre-derecha");
+        var left = tracker.Observe(Snapshot(
+            CarAt("IVAN", 2, 0, -60, player: true),
+            CarAt("RIVAL", 1, -3, -61, vehicleClass: "Hyper")));
+        Assert.Contains(left, a => a.Kind.StartsWith("paralelo-izquierda") &&
+                                   a.Text.Contains("paralelo a tu izquierda"));
+    }
+
+    [Fact]
+    public void NoHeadingOrNoCoordinatesMeansNoInventedSide()
+    {
+        var tracker = new SpotterProximityTracker();
+        // First observation only: no movement yet, no side invented.
+        var first = tracker.Observe(Snapshot(
+            CarAt("IVAN", 2, 0, 0, player: true),
+            CarAt("RIVAL", 1, 3, -1)));
+        Assert.DoesNotContain(first, a => a.Kind.StartsWith("paralelo"));
+        var noCoords = tracker.Observe(Snapshot(Car("IVAN", 1, player: true)));
+        Assert.Empty(noCoords);
+    }
+
+    [Fact]
+    public void TrackActionAdviceCoversFlagLapsTyresAndPosition()
+    {
+        var player = CarAt("IVAN", 7, 0, 0, player: true, vehicleClass: "GTE") with
+        {
+            ClassPosition = 3,
+            TyreCompound = "Medio",
+            TyreAgeLaps = 12,
+            CompletedLaps = 20
+        };
+        var snapshot = Snapshot(player) with
+        {
+            FlagLabel = "Bandera amarilla",
+            TotalLaps = 30
+        };
+        var advice = SpotterAdvisor.Advise(snapshot);
+        Assert.Contains(advice, a => a.Kind == "bandera" && a.Priority == 3);
+        Assert.Contains(advice, a => a.Kind == "sesion" && a.Text.Contains("10 vueltas"));
+        Assert.Contains(advice, a => a.Kind == "neumaticos" && a.Text.Contains("Medio"));
+        Assert.Contains(advice, a => a.Kind == "posicion" && a.Text.Contains("GTE P3"));
+    }
 }

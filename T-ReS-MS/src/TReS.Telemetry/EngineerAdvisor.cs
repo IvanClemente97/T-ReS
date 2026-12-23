@@ -228,15 +228,21 @@ public static class EngineerAdvisor
         if (layout == EngineerLayout.Race)
             AdviseRace(snapshot, player, other, urgent);
 
-        var setupCandidates = SetupCandidates(
-            snapshot, report, player, signals, profile, symptom, layout);
-        var rankedSetup = RankSetupCandidates(setupCandidates);
+        // Setup improvements are only advised in practice/qualifying.
+        // In a race (or an unknown/neutral session) the engineer talks
+        // about gaps, fuel, tyres and traffic, never about setup changes
+        // Ivan cannot apply until the garage anyway.
+        var rankedSetup = layout is EngineerLayout.Qualifying or EngineerLayout.Practice
+            ? RankSetupCandidates(SetupCandidates(
+                snapshot, report, player, signals, profile, symptom, layout))
+            : Array.Empty<EngineerRecommendation>();
 
         var recommendations = new List<EngineerRecommendation>();
         recommendations.AddRange(urgent);
         recommendations.AddRange(rankedSetup);
         recommendations.AddRange(other);
-        AdviseSetupChangeEffect(snapshot, player, setupChanges, signals, recommendations);
+        if (layout is EngineerLayout.Qualifying or EngineerLayout.Practice)
+            AdviseSetupChangeEffect(snapshot, player, setupChanges, signals, recommendations);
 
         if (recommendations.Count == 0)
         {
