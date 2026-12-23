@@ -16,15 +16,15 @@
          cambio visual aquí se ve en las tres pestañas. -->
     <UserControl.Resources>
         <LinearGradientBrush x:Key="TowerPanelBrush" StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#FF12263F" Offset="0"/>
-            <GradientStop Color="#FF0B1A2E" Offset="1"/>
+            <GradientStop Color="#FF060F1C" Offset="0"/>
+            <GradientStop Color="#FF050D18" Offset="1"/>
         </LinearGradientBrush>
-        <SolidColorBrush x:Key="TowerBorderBrush" Color="#FF24567D"/>
-        <SolidColorBrush x:Key="TowerSeparatorBrush" Color="#FF173653"/>
+        <SolidColorBrush x:Key="TowerBorderBrush" Color="#FF164E6E"/>
+        <SolidColorBrush x:Key="TowerSeparatorBrush" Color="#FF0E2C44"/>
         <SolidColorBrush x:Key="TowerMutedBrush" Color="#FF9DB4CC"/>
         <SolidColorBrush x:Key="TowerCyanBrush" Color="#FF2DD4FF"/>
-        <SolidColorBrush x:Key="TowerRowAltBrush" Color="#FF0E2238"/>
-        <SolidColorBrush x:Key="TowerPlayerRowBrush" Color="#FF0E3A56"/>
+        <SolidColorBrush x:Key="TowerRowAltBrush" Color="#FF050D18"/>
+        <SolidColorBrush x:Key="TowerPlayerRowBrush" Color="#FF0B3552"/>
         <Style x:Key="TowerHeader" TargetType="TextBlock">
             <Setter Property="Foreground" Value="#FFA9C6E2"/>
             <Setter Property="FontSize" Value="10"/>
@@ -48,8 +48,7 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             <DockPanel>
-                <TextBlock x:Name="TitleLabel" Text="▤  TOWER · TIMING"
-                           FontSize="14" FontWeight="Bold"/>
+                <TextBlock x:Name="TitleLabel" Text="▤  TOWER · TIMING" FontSize="14" FontWeight="Bold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                 <Border DockPanel.Dock="Right" Background="#FF0A2A3F"
                         BorderBrush="{StaticResource TowerBorderBrush}" BorderThickness="1"
                         CornerRadius="4" Padding="8,3" HorizontalAlignment="Right">
@@ -62,14 +61,15 @@
             </DockPanel>
             <Grid x:Name="HeaderGrid" Grid.Row="1" Margin="0,10,0,4">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="34"/>
-                    <ColumnDefinition Width="38"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="86"/>
-                    <ColumnDefinition Width="72"/>
-                    <ColumnDefinition Width="68"/>
-                    <ColumnDefinition Width="68"/>
-                    <ColumnDefinition Width="68"/>
+                    <ColumnDefinition Width="{Binding PosColumnWidth, RelativeSource={RelativeSource AncestorType={x:Type local:TowerControl}}}"/>
+                    <ColumnDefinition Width="{Binding NumberColumnWidth, RelativeSource={RelativeSource AncestorType={x:Type local:TowerControl}}}"/>
+                    <ColumnDefinition x:Name="HeaderClassColumn" Width="0"/>
+                    <ColumnDefinition Width="*" MinWidth="72"/>
+                    <ColumnDefinition Width="{Binding MainColumnWidth, RelativeSource={RelativeSource AncestorType={x:Type local:TowerControl}}}"/>
+                    <ColumnDefinition Width="{Binding SecondaryColumnWidth, RelativeSource={RelativeSource AncestorType={x:Type local:TowerControl}}}"/>
+                    <ColumnDefinition Width="{Binding SectorColumnWidth, RelativeSource={RelativeSource AncestorType={x:Type local:TowerControl}}}"/>
+                    <ColumnDefinition Width="{Binding SectorColumnWidth, RelativeSource={RelativeSource AncestorType={x:Type local:TowerControl}}}"/>
+                    <ColumnDefinition Width="{Binding SectorColumnWidth, RelativeSource={RelativeSource AncestorType={x:Type local:TowerControl}}}"/>
                     <ColumnDefinition x:Name="HeaderTyreColumn" Width="0"/>
                     <ColumnDefinition x:Name="HeaderAgeColumn" Width="0"/>
                     <ColumnDefinition x:Name="HeaderPitsColumn" Width="0"/>
@@ -77,16 +77,17 @@
                 </Grid.ColumnDefinitions>
                 <TextBlock Text="Pos" Style="{StaticResource TowerHeader}"/>
                 <TextBlock Grid.Column="1" Text="Nº" Style="{StaticResource TowerHeader}"/>
-                <TextBlock Grid.Column="2" Text="Piloto" Style="{StaticResource TowerHeader}"/>
-                <TextBlock x:Name="MainHeaderLabel" Grid.Column="3" Text="Gap líder" Style="{StaticResource TowerHeader}"/>
-                <TextBlock x:Name="SecondaryHeaderLabel" Grid.Column="4" Text="Intervalo" Style="{StaticResource TowerHeader}"/>
-                <TextBlock Grid.Column="5" Text="S1" Style="{StaticResource TowerHeader}"/>
-                <TextBlock Grid.Column="6" Text="S2" Style="{StaticResource TowerHeader}"/>
-                <TextBlock Grid.Column="7" Text="S3" Style="{StaticResource TowerHeader}"/>
-                <TextBlock Grid.Column="8" Text="Neumático" Style="{StaticResource TowerHeader}"/>
-                <TextBlock Grid.Column="9" Text="Edad" Style="{StaticResource TowerHeader}"/>
-                <TextBlock Grid.Column="10" Text="Paradas" Style="{StaticResource TowerHeader}"/>
-                <TextBlock Grid.Column="11" Text="Última" Style="{StaticResource TowerHeader}"/>
+                <TextBlock Grid.Column="2" Text="Clase" Style="{StaticResource TowerHeader}"/>
+                <TextBlock Grid.Column="3" Text="Piloto" Style="{StaticResource TowerHeader}"/>
+                <TextBlock x:Name="MainHeaderLabel" Grid.Column="4" Text="Gap líder" Style="{StaticResource TowerHeader}"/>
+                <TextBlock x:Name="SecondaryHeaderLabel" Grid.Column="5" Text="Intervalo" Style="{StaticResource TowerHeader}"/>
+                <TextBlock Grid.Column="6" Text="S1" Style="{StaticResource TowerHeader}"/>
+                <TextBlock Grid.Column="7" Text="S2" Style="{StaticResource TowerHeader}"/>
+                <TextBlock Grid.Column="8" Text="S3" Style="{StaticResource TowerHeader}"/>
+                <TextBlock Grid.Column="9" Text="Neumático" Style="{StaticResource TowerHeader}"/>
+                <TextBlock Grid.Column="10" Text="Edad" Style="{StaticResource TowerHeader}"/>
+                <TextBlock Grid.Column="11" Text="Paradas" Style="{StaticResource TowerHeader}"/>
+                <TextBlock Grid.Column="12" Text="Última" Style="{StaticResource TowerHeader}"/>
             </Grid>
             <Grid Grid.Row="2">
                 <ItemsControl x:Name="RowsItems" AlternationCount="2">
@@ -129,14 +130,15 @@
                                     </Border.Style>
                                     <Grid>
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="34"/>
-                                            <ColumnDefinition Width="38"/>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="86"/>
-                                            <ColumnDefinition Width="72"/>
-                                            <ColumnDefinition Width="68"/>
-                                            <ColumnDefinition Width="68"/>
-                                            <ColumnDefinition Width="68"/>
+                                            <ColumnDefinition Width="{Binding PosColumnWidth, RelativeSource={RelativeSource AncestorType={x:Type local:TowerControl}}}"/>
+                                            <ColumnDefinition Width="{Binding NumberColumnWidth, RelativeSource={RelativeSource AncestorType={x:Type local:TowerControl}}}"/>
+                                            <ColumnDefinition Width="{Binding ClassColumnWidth, RelativeSource={RelativeSource AncestorType={x:Type local:TowerControl}}}"/>
+                                            <ColumnDefinition Width="*" MinWidth="72"/>
+                                            <ColumnDefinition Width="{Binding MainColumnWidth, RelativeSource={RelativeSource AncestorType={x:Type local:TowerControl}}}"/>
+                                            <ColumnDefinition Width="{Binding SecondaryColumnWidth, RelativeSource={RelativeSource AncestorType={x:Type local:TowerControl}}}"/>
+                                            <ColumnDefinition Width="{Binding SectorColumnWidth, RelativeSource={RelativeSource AncestorType={x:Type local:TowerControl}}}"/>
+                                            <ColumnDefinition Width="{Binding SectorColumnWidth, RelativeSource={RelativeSource AncestorType={x:Type local:TowerControl}}}"/>
+                                            <ColumnDefinition Width="{Binding SectorColumnWidth, RelativeSource={RelativeSource AncestorType={x:Type local:TowerControl}}}"/>
                                             <ColumnDefinition Width="{Binding TyreColumnWidth, RelativeSource={RelativeSource AncestorType={x:Type local:TowerControl}}}"/>
                                             <ColumnDefinition Width="{Binding AgeColumnWidth, RelativeSource={RelativeSource AncestorType={x:Type local:TowerControl}}}"/>
                                             <ColumnDefinition Width="{Binding PitsColumnWidth, RelativeSource={RelativeSource AncestorType={x:Type local:TowerControl}}}"/>
@@ -146,10 +148,16 @@
                                                    FontSize="14" FontWeight="Bold" VerticalAlignment="Center"/>
                                         <TextBlock Grid.Column="1" Text="{Binding RaceNumber}" Style="{StaticResource TowerMono}"
                                                    FontSize="13" Foreground="{StaticResource TowerMutedBrush}" VerticalAlignment="Center"/>
-                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Border Grid.Column="2" Background="{Binding ClassBrush}" CornerRadius="4"
+                                                Padding="6,2" Margin="0,0,8,0" VerticalAlignment="Center"
+                                                HorizontalAlignment="Left">
+                                            <TextBlock Text="{Binding ClassLabel}" FontSize="10" FontWeight="Bold"
+                                                       Foreground="#FF0B1A2E" TextTrimming="CharacterEllipsis"/>
+                                        </Border>
+                                        <Grid Grid.Column="3" VerticalAlignment="Center" ClipToBounds="True"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                             <Border Width="4" Height="30" Background="{Binding TeamBrush}"
                                                     CornerRadius="2" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                            <StackPanel VerticalAlignment="Center">
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                                 <StackPanel Orientation="Horizontal">
                                                     <TextBlock Text="{Binding DriverCode}" FontSize="14"
                                                                FontWeight="Bold" VerticalAlignment="Center"/>
@@ -172,23 +180,23 @@
                                                            Foreground="{StaticResource TowerMutedBrush}"
                                                            TextTrimming="CharacterEllipsis"/>
                                             </StackPanel>
-                                        </StackPanel>
-                                        <TextBlock Grid.Column="3" Text="{Binding Main}" Style="{StaticResource TowerMono}"
+                                        </Grid>
+                                        <TextBlock Grid.Column="4" Text="{Binding Main}" Style="{StaticResource TowerMono}"
                                                    FontSize="13" VerticalAlignment="Center"/>
-                                        <TextBlock Grid.Column="4" Text="{Binding Secondary}" Style="{StaticResource TowerMono}"
+                                        <TextBlock Grid.Column="5" Text="{Binding Secondary}" Style="{StaticResource TowerMono}"
                                                    FontSize="12" Foreground="{StaticResource TowerMutedBrush}" VerticalAlignment="Center"/>
-                                        <TextBlock Grid.Column="5" Text="{Binding Sector1}" Style="{StaticResource TowerMono}"
+                                        <TextBlock Grid.Column="6" Text="{Binding Sector1}" Style="{StaticResource TowerMono}"
                                                    FontSize="12" Foreground="{Binding Sector1Brush}" VerticalAlignment="Center"/>
-                                        <TextBlock Grid.Column="6" Text="{Binding Sector2}" Style="{StaticResource TowerMono}"
+                                        <TextBlock Grid.Column="7" Text="{Binding Sector2}" Style="{StaticResource TowerMono}"
                                                    FontSize="12" Foreground="{Binding Sector2Brush}" VerticalAlignment="Center"/>
-                                        <TextBlock Grid.Column="7" Text="{Binding Sector3}" Style="{StaticResource TowerMono}"
+                                        <TextBlock Grid.Column="8" Text="{Binding Sector3}" Style="{StaticResource TowerMono}"
                                                    FontSize="12" Foreground="{Binding Sector3Brush}" VerticalAlignment="Center"/>
-                                        <TextBlock Grid.Column="8" Text="{Binding TyreCompound}" FontSize="12" VerticalAlignment="Center"/>
-                                        <TextBlock Grid.Column="9" Text="{Binding TyreAge}" Style="{StaticResource TowerMono}"
+                                        <TextBlock Grid.Column="9" Text="{Binding TyreCompound}" FontSize="12" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="10" Text="{Binding TyreAge}" Style="{StaticResource TowerMono}"
                                                    FontSize="12" Foreground="{StaticResource TowerMutedBrush}" VerticalAlignment="Center"/>
-                                        <TextBlock Grid.Column="10" Text="{Binding PitStops}" Style="{StaticResource TowerMono}"
+                                        <TextBlock Grid.Column="11" Text="{Binding PitStops}" Style="{StaticResource TowerMono}"
                                                    FontSize="12" Foreground="{StaticResource TowerMutedBrush}" VerticalAlignment="Center"/>
-                                        <TextBlock Grid.Column="11" Text="{Binding LastLap}" Style="{StaticResource TowerMono}"
+                                        <TextBlock Grid.Column="12" Text="{Binding LastLap}" Style="{StaticResource TowerMono}"
                                                    FontSize="12" VerticalAlignment="Center"/>
                                     </Grid>
                                 </Border>
@@ -204,6 +212,7 @@
             <DockPanel Grid.Row="3" Margin="0,8,0,0">
                 <TextBlock x:Name="FooterLabel" Text="0 pilotos en pista"
                            Foreground="{StaticResource TowerMutedBrush}" FontSize="11"/>
+                <TextBlock x:Name="ClassLegendLabel" Text="" Foreground="{StaticResource TowerMutedBrush}" FontSize="11" Margin="12,0,0,0" TextTrimming="CharacterEllipsis"/>
                 <TextBlock x:Name="NoteLabel" DockPanel.Dock="Right" Text=""
                            Foreground="#FFF87171" FontSize="11" FontWeight="SemiBold"
                            HorizontalAlignment="Right"/>

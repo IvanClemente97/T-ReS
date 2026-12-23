@@ -55,11 +55,30 @@ La marca del fabricante no se deduce del texto del modelo. El adaptador conserva
 
 ## Limitaciones pendientes
 
-- No se ha probado contra una sesión real de LMU; solo fixtures y UDP loopback en GitHub Actions.
-- El código no instala ni configura el plugin externo.
+- No se ha probado contra una sesión real de LMU; solo fixtures sintéticos derivados del protocolo documentado 0.2.2 y UDP loopback en CI. No declarar corregido hasta la sesión real de Ivan.
+- El código no instala ni configura el plugin externo ni escribe en la carpeta del juego.
+  AJUSTES → «Comprobar LMU» diagnostica en solo lectura: DLL presente, `Enabled`/`scoring`/
+  `telemetry`/`debug` en `CustomPluginVariables.JSON`, y si llegan datagramas/scoring en UDP 5000
+  (distingue plugin ausente, scoring=0 y parrilla incompleta). «Copiar configuración recomendada»
+  deja en el portapapeles la entrada exacta para pegar y reiniciar LMU.
+- Parser tolerante a variantes del plugin: tipo en minúsculas, números como texto o decimal,
+  campos opcionales ausentes, `mPos` como array y un vehículo malformado no tumba el chunk.
+  Se leen `mIsPlayer` (antes el jugador nunca se marcaba), `mTimeBehindNext`, `mNumPitstops`,
+  `mInPits`, sector y sectores best/last cuando vienen; fase desde `mSession`
+  (0/1 práctica, 2 clasificación, 3 warmup, 4 carrera; resto Unknown) y tiempo restante
+  `mEndET-mCurrentET`.
 - La fase de sesión numérica de LMU todavía se conserva como desconocida en el dominio hasta validar el mapeo de enumeraciones.
 - No se dispone de manufacturer, team name ni class position en los campos de scoring utilizados.
-- El adaptador no consume todavía `TelemInfoV01`; el objetivo actual es clasificación y mapa de parrilla.
+- El adaptador consume `TelemInfoV01` (marcha, acelerador, freno, dirección,
+  combustible y velocidad por `mLocalVel`) y lo fusiona por `mID` con el
+  scoring: la traza de análisis por vuelta de LMU-Socket tiene canales reales.
+- Sectores ISI: `mSector` 0 = sector 3, 1 = sector 1, 2 = sector 2;
+  `mLastSector2`/`mBestSector2` son acumulativos (S1+S2), así que S2 y S3 de
+  la última vuelta son diferencias de la misma vuelta. No existe un mejor S3
+  real en el scoring ISI (los campos best vienen de vueltas distintas) y no
+  se inventa: la torre muestra S1/S2/S3 de la última vuelta completada.
+- La torre agrupa por clase real (`mVehicleClass`: Hypercar, LMGT3…) con chip
+  de clase y posición en clase cuando hay multiclass.
 - Los timestamps del snapshot representan hora local de recepción, no reloj UTC de captura del simulador.
 
 ## Fuentes

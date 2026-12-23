@@ -1,0 +1,15 @@
+{
+  "$schema": "https://raw.githubusercontent.com/dotnet/docfx/main/schemas/docfx.schema.json",
+  "build": {
+    "content": [
+      { "files": ["index.md"] },
+      { "files": ["../docs/**/*.md", "../../CONTRIBUTING.md"], "exclude": ["../docs/examples/**"] }
+    ],
+    "resource": [{ "files": ["../docs/examples/**"] }],
+    "dest": "_site",
+    "globalMetadata": {
+      "_appTitle": "T-ReS MS 0.2.0",
+      "_enableSearch": true
+    }
+  }
+}

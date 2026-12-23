@@ -156,3 +156,24 @@ Modo captura con datos de ejemplo marcados:
 en esas pestañas, combinable con `--engineer race|quali|practice`)
 (sin `--engineer`, la captura normal). No arranca adaptadores, no abre
 puertos, no persiste ajustes y la voz permanece apagada.
+
+## Pestaña SETUP y biblioteca de setups por circuito
+
+TIMING es solo tiempos, mapa e información de carrera/vuelta: las
+recomendaciones de ajuste viven en la pestaña **SETUP** (setup actual con
+deslizadores de solo lectura, recomendación principal y alternativas,
+síntomas, último cambio con veredictos, actual → recomendado, sectores,
+temperaturas/desgaste y voz). En TIMING el ingeniero solo avisa de que hay
+una recomendación nueva en SETUP, sin el detalle.
+
+La **biblioteca de setups** guarda automáticamente tu setup por juego +
+circuito + layout + tipo de sesión en la misma base local del historial
+(`history.db`, tabla `setups`), al completar una vuelta válida, con fecha,
+mejor vuelta/sectores y condiciones. Al entrar a un circuito conocido el
+ingeniero comenta una vez por sesión cuál es tu mejor setup guardado y en
+qué difiere del actual (y lo dice por voz si está activada); tú lo aplicas
+en boxes. Guardar un setup peor no pisa el recomendado: manda el favorito
+fijado o la mejor vuelta comparable. Puedes fijar favorito, borrar el
+guardado y pulsar «Lo pruebo» para que evalúe el resultado. Lo sintético
+nunca se guarda. Si el simulador no da setup, se muestra «—» y no se
+inventa nada.

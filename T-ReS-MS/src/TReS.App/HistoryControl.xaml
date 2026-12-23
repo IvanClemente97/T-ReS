@@ -1,0 +1,229 @@
+<UserControl x:Class="TReS.App.HistoryControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <SolidColorBrush x:Key="HistPanelBrush" Color="#0B1A2E"/>
+        <SolidColorBrush x:Key="HistBorderBrush" Color="#24567D"/>
+        <SolidColorBrush x:Key="HistCyanBrush" Color="#2DD4FF"/>
+        <SolidColorBrush x:Key="HistMutedBrush" Color="#9DB4CC"/>
+        <SolidColorBrush x:Key="HistTextBrush" Color="#E6F0FA"/>
+        <Style x:Key="HistPanel" TargetType="Border">
+            <Setter Property="Background">
+                <Setter.Value>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Color="#12263F" Offset="0"/>
+                        <GradientStop Color="#0B1A2E" Offset="1"/>
+                    </LinearGradientBrush>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="BorderBrush" Value="{StaticResource HistBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="14"/>
+        </Style>
+        <Style x:Key="HistHeader" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource HistTextBrush}"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+        </Style>
+        <Style x:Key="HistSmall" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource HistMutedBrush}"/>
+            <Setter Property="FontSize" Value="11"/>
+        </Style>
+        <Style x:Key="HistButton" TargetType="Button">
+            <Setter Property="Background" Value="#0F243D"/>
+            <Setter Property="Foreground" Value="{StaticResource HistTextBrush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource HistBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="10,5"/>
+            <Setter Property="Margin" Value="0,0,8,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+    </UserControl.Resources>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="8"/>
+            <RowDefinition Height="318"/>
+        </Grid.RowDefinitions>
+        <Grid Grid.Row="0">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="1.05*" MinWidth="260"/>
+            <ColumnDefinition Width="8"/>
+            <ColumnDefinition Width="1.7*" MinWidth="400"/>
+            <ColumnDefinition Width="8"/>
+            <ColumnDefinition Width="1.15*" MinWidth="280"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- Izquierda: últimas sesiones -->
+        <Border Grid.Column="0" Style="{StaticResource HistPanel}">
+            <DockPanel>
+                <DockPanel DockPanel.Dock="Top">
+                    <TextBlock x:Name="SessionCountChip" DockPanel.Dock="Right"
+                               Style="{StaticResource HistSmall}" VerticalAlignment="Center"/>
+                    <TextBlock Text="▦  ÚLTIMAS CARRERAS" Style="{StaticResource HistHeader}"/>
+                </DockPanel>
+                <TextBlock x:Name="HistoryStatusLabel" DockPanel.Dock="Bottom"
+                           Style="{StaticResource HistSmall}" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,10,0,0">
+                    <Button Content="↻ Actualizar" Style="{StaticResource HistButton}" Click="OnRefreshClicked"/>
+                    <Button Content="⬇ CSV" Style="{StaticResource HistButton}" Click="OnExportClicked"/>
+                    <Button Content="⬇ JSON" Style="{StaticResource HistButton}" Click="OnExportJsonClicked"/>
+                    <Button Content="▶ Replay" Style="{StaticResource HistButton}" Click="OnReplayClicked"/>
+                    <Button Content="🗑 Borrar" Style="{StaticResource HistButton}" Click="OnDeleteClicked"/>
+                </StackPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,10,0,0">
+                    <StackPanel x:Name="SessionListPanel"/>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <!-- Centro: clasificación final + ritmo + eventos -->
+        <Grid Grid.Column="2">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="1.35*"/>
+                <RowDefinition Height="8"/>
+                <RowDefinition Height="1*"/>
+                <RowDefinition Height="8"/>
+                <RowDefinition Height="Auto" MinHeight="86"/>
+                <RowDefinition Height="8"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <Border Grid.Row="0" Style="{StaticResource HistPanel}">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top">
+                        <TextBlock x:Name="FinalPlayerChip" DockPanel.Dock="Right"
+                                   Style="{StaticResource HistSmall}" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="FinalTitle" Text="🏆  CLASIFICACIÓN FINAL"
+                                   Style="{StaticResource HistHeader}"/>
+                    </DockPanel>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,8,0,0">
+                        <StackPanel x:Name="FinalPanel"/>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+            <Border Grid.Row="2" Style="{StaticResource HistPanel}">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top">
+                        <TextBlock x:Name="PaceAverageLabel" DockPanel.Dock="Right"
+                                   Style="{StaticResource HistSmall}" VerticalAlignment="Center"/>
+                        <TextBlock Text="📈  TU RITMO POR VUELTA" Style="{StaticResource HistHeader}"/>
+                    </DockPanel>
+                    <Canvas x:Name="PaceCanvas" Margin="0,8,0,0" Background="#071426"/>
+                </DockPanel>
+            </Border>
+            <Border Grid.Row="4" Style="{StaticResource HistPanel}">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="⚑  EVENTOS" Style="{StaticResource HistHeader}"/>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,6,0,0" MaxHeight="120">
+                        <WrapPanel x:Name="EventsPanel"/>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+            <Border Grid.Row="6" Style="{StaticResource HistPanel}">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                        <Button x:Name="ReplayPlayButton" Content="▶" Style="{StaticResource HistButton}"
+                                Click="OnReplayPlayPauseClicked" IsEnabled="False"/>
+                        <Button x:Name="ReplaySpeedButton" Content="1×" Style="{StaticResource HistButton}"
+                                Click="OnReplaySpeedClicked" IsEnabled="False"/>
+                    </StackPanel>
+                    <TextBlock x:Name="ReplayLabel" DockPanel.Dock="Bottom"
+                               Style="{StaticResource HistSmall}" TextWrapping="Wrap"
+                               Text="Replay: elige una sesión y pulsa ▶ Replay."/>
+                    <Slider x:Name="ReplaySlider" Minimum="0" Maximum="1" Value="0"
+                            IsEnabled="False" VerticalAlignment="Center"
+                            ValueChanged="OnReplaySeekChanged"/>
+                </DockPanel>
+            </Border>
+        </Grid>
+
+        <!-- Derecha: tu carrera + setup + comparar -->
+        <Grid Grid.Column="4">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="8"/>
+                <RowDefinition Height="1*"/>
+                <RowDefinition Height="8"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <Border Grid.Row="0" Style="{StaticResource HistPanel}">
+                <StackPanel>
+                    <DockPanel>
+                        <TextBlock x:Name="PlayerChip" DockPanel.Dock="Right"
+                                   Style="{StaticResource HistSmall}" VerticalAlignment="Center"/>
+                        <TextBlock Text="⚑  TU CARRERA" Style="{StaticResource HistHeader}"/>
+                    </DockPanel>
+                    <StackPanel x:Name="PlayerSummaryPanel" Margin="0,8,0,0"/>
+                </StackPanel>
+            </Border>
+            <Border Grid.Row="2" Style="{StaticResource HistPanel}">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top">
+                        <TextBlock x:Name="SetupChangeCountChip" DockPanel.Dock="Right"
+                                   Style="{StaticResource HistSmall}" VerticalAlignment="Center"/>
+                        <TextBlock Text="🔧  SETUP Y CAMBIOS" Style="{StaticResource HistHeader}"/>
+                    </DockPanel>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,8,0,0">
+                        <StackPanel x:Name="SetupPanel"/>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+            <Border Grid.Row="4" Style="{StaticResource HistPanel}">
+                <StackPanel>
+                    <TextBlock Text="⇄  COMPARAR CON" Style="{StaticResource HistHeader}"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                        <Button Content="◷ Carrera anterior" Style="{StaticResource HistButton}"
+                                Click="OnComparePreviousClicked"/>
+                        <Button Content="🏆 Mejor vuelta histórica" Style="{StaticResource HistButton}"
+                                Click="OnCompareBestClicked"/>
+                    </StackPanel>
+                    <TextBlock x:Name="CompareLabel" Style="{StaticResource HistSmall}"
+                               TextWrapping="Wrap" Margin="0,10,0,0"/>
+                    <TextBlock x:Name="BestSectorsLabel" Foreground="{StaticResource HistTextBrush}"
+                               FontSize="13" FontWeight="Bold" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        </Grid>
+        <!-- Análisis por vueltas: mapa + pedales/marchas + comparativa -->
+        <Border Grid.Row="2" Style="{StaticResource HistPanel}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="300"/>
+                    <ColumnDefinition Width="10"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="10"/>
+                    <ColumnDefinition Width="320"/>
+                </Grid.ColumnDefinitions>
+                <DockPanel Grid.Column="0">
+                    <TextBlock DockPanel.Dock="Top" Text="🗺  MAPA DE LA CARRERA" Style="{StaticResource HistHeader}"/>
+                    <TextBlock x:Name="LapMapLabel" DockPanel.Dock="Bottom" Style="{StaticResource HistSmall}"
+                               TextWrapping="Wrap" Margin="0,6,0,0"/>
+                    <Canvas x:Name="LapMapCanvas" Margin="0,8,0,0" Background="#040B14"/>
+                </DockPanel>
+                <DockPanel Grid.Column="2">
+                    <DockPanel DockPanel.Dock="Top">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <TextBlock Text="Vuelta A" Style="{StaticResource HistSmall}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <ComboBox x:Name="LapACombo" Width="92" SelectionChanged="OnLapSelectionChanged"/>
+                            <TextBlock Text="Vuelta B" Style="{StaticResource HistSmall}" VerticalAlignment="Center" Margin="12,0,6,0"/>
+                            <ComboBox x:Name="LapBCombo" Width="92" SelectionChanged="OnLapSelectionChanged"/>
+                            <Button Content="⬇ CSV comparativa" Style="{StaticResource HistButton}"
+                                    Margin="12,0,0,0" Click="OnExportComparisonClicked"/>
+                        </StackPanel>
+                        <TextBlock Text="📊  ANÁLISIS POR VUELTA" Style="{StaticResource HistHeader}"/>
+                    </DockPanel>
+                    <Canvas x:Name="LapChartCanvas" Margin="0,8,0,0" Background="#071426"/>
+                </DockPanel>
+                <DockPanel Grid.Column="4">
+                    <TextBlock DockPanel.Dock="Top" Text="⇄  COMPARATIVA Y ÓPTIMA" Style="{StaticResource HistHeader}"/>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,8,0,0">
+                        <StackPanel x:Name="LapComparePanel"/>
+                    </ScrollViewer>
+                </DockPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

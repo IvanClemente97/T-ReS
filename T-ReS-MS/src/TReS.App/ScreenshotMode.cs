@@ -11,8 +11,10 @@ namespace TReS.App;
 
 /// <summary>
 /// Screenshot mode for CI / visual review:
-///   TReS-MS.exe --screenshot &lt;ruta.png&gt; [--tab timing|mapa|telemetria|estrategia|sesion|ajustes]
-///   [--engineer quali|race|practice]  (engineer layout / session phase;
+///   TReS-MS.exe --screenshot &lt;ruta.png&gt; [--tab timing|mapa|telemetria|estrategia|historial|setup|sesion|ajustes]
+///   (--tab setup alone captures the setup sheet with the engineer off;
+///   add --engineer quali|race|practice for the recommendations)
+///   [--engineer quali|race|practice] [--size 1366x768]  (engineer layout / session phase;
 ///   combine with --tab telemetria|estrategia to review the shared tower)
 /// Starts the window with a synthetic demo snapshot (Melbourne, clearly
 /// badged "DATOS DE EJEMPLO · CAPTURA" in the top bar), renders it to PNG
@@ -23,11 +25,12 @@ namespace TReS.App;
 /// </summary>
 public partial class MainWindow
 {
-    private static (string? Path, string? Tab, string? Engineer) ParseScreenshotArgs(string[] args)
+    private static (string? Path, string? Tab, string? Engineer, (double Width, double Height)? Size) ParseScreenshotArgs(string[] args)
     {
         string? path = null;
         string? tab = null;
         string? engineer = null;
+        (double Width, double Height)? size = null;
         for (var index = 0; index < args.Length - 1; index++)
         {
             if (string.Equals(args[index], "--screenshot", StringComparison.OrdinalIgnoreCase))
@@ -36,13 +39,22 @@ public partial class MainWindow
                 tab = args[index + 1].ToLowerInvariant();
             else if (string.Equals(args[index], "--engineer", StringComparison.OrdinalIgnoreCase))
                 engineer = args[index + 1].ToLowerInvariant();
+            else if (string.Equals(args[index], "--size", StringComparison.OrdinalIgnoreCase))
+            {
+                var parts = args[index + 1].ToLowerInvariant().Split('x');
+                if (parts.Length == 2
+                    && double.TryParse(parts[0], out var width)
+                    && double.TryParse(parts[1], out var height)
+                    && width >= 800 && height >= 500)
+                    size = (width, height);
+            }
         }
 
-        if (tab is not ("timing" or "mapa" or "telemetria" or "estrategia" or "sesion" or "ajustes"))
+        if (tab is not ("timing" or "mapa" or "telemetria" or "estrategia" or "historial" or "setup" or "sesion" or "ajustes"))
             tab = null;
         if (engineer is not ("quali" or "race" or "practice"))
             engineer = null;
-        return (string.IsNullOrWhiteSpace(path) ? null : path, tab, engineer);
+        return (string.IsNullOrWhiteSpace(path) ? null : path, tab, engineer, size);
     }
 
     private void CaptureScreenshotAndExit()

@@ -3,7 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:TReS.App"
         Title="T-ReS MS"
-        Height="900" Width="1600" MinHeight="680" MinWidth="1180"
+        Icon="Assets/logo.png"
+        Height="900" Width="1600" MinHeight="640" MinWidth="1024"
         Background="#FF050D18" Foreground="#FFEAF2FB"
         FontFamily="Segoe UI"
         WindowStartupLocation="CenterScreen">
@@ -12,18 +13,21 @@
              cajas azules claramente más claras y bordes/acentos cian. -->
         <SolidColorBrush x:Key="WindowBrush" Color="#FF050D18"/>
         <LinearGradientBrush x:Key="PanelBrush" StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#FF12263F" Offset="0"/>
-            <GradientStop Color="#FF0B1A2E" Offset="1"/>
+            <GradientStop Color="#FF060F1C" Offset="0"/>
+            <GradientStop Color="#FF050D18" Offset="1"/>
         </LinearGradientBrush>
-        <SolidColorBrush x:Key="HeaderBrush" Color="#FF142C49"/>
-        <SolidColorBrush x:Key="InnerCardBrush" Color="#FF0F243D"/>
-        <SolidColorBrush x:Key="RowAltBrush" Color="#FF0E2238"/>
-        <SolidColorBrush x:Key="MapBrush" Color="#FF071426"/>
-        <SolidColorBrush x:Key="PanelBorderBrush" Color="#FF24567D"/>
-        <SolidColorBrush x:Key="RowSeparatorBrush" Color="#FF173653"/>
+        <SolidColorBrush x:Key="HeaderBrush" Color="#FF081426"/>
+        <SolidColorBrush x:Key="InnerCardBrush" Color="#FF060F1C"/>
+        <SolidColorBrush x:Key="RowAltBrush" Color="#FF050D18"/>
+        <SolidColorBrush x:Key="MapBrush" Color="#FF040B14"/>
+        <SolidColorBrush x:Key="PanelBorderBrush" Color="#FF164E6E"/>
+        <SolidColorBrush x:Key="RowSeparatorBrush" Color="#FF0E2C44"/>
         <SolidColorBrush x:Key="MutedBrush" Color="#FF9DB4CC"/>
         <SolidColorBrush x:Key="CyanBrush" Color="#FF2DD4FF"/>
-        <SolidColorBrush x:Key="PlayerRowBrush" Color="#FF0E3A56"/>
+        <SolidColorBrush x:Key="RacingRedBrush" Color="#FFE0121A"/>
+        <SolidColorBrush x:Key="LiveGreenBrush" Color="#FF2EE66B"/>
+        <SolidColorBrush x:Key="SidebarBrush" Color="#FF040B14"/>
+        <SolidColorBrush x:Key="PlayerRowBrush" Color="#FF0B3552"/>
         <!-- Rejilla blueprint sutil del mapa, cacheada como recurso. -->
         <DrawingBrush x:Key="MapGridBrush" TileMode="Tile" Viewport="0,0,44,44"
                       ViewportUnits="Absolute">
@@ -78,8 +82,10 @@
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>
             <Setter Property="BorderBrush" Value="Transparent"/>
-            <Setter Property="BorderThickness" Value="0,0,0,2"/>
-            <Setter Property="Padding" Value="14,7"/>
+            <Setter Property="BorderThickness" Value="3,0,0,0"/>
+            <Setter Property="Padding" Value="14,11"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="Margin" Value="8,2"/>
             <Setter Property="FontSize" Value="11"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -89,8 +95,9 @@
                         <Border Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="7"
                                 Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -102,9 +109,9 @@
             </Setter>
         </Style>
         <Style x:Key="SmallButton" TargetType="Button">
-            <Setter Property="Background" Value="#FF12304F"/>
+            <Setter Property="Background" Value="#FF0B2A44"/>
             <Setter Property="Foreground" Value="#FFE6EDF5"/>
-            <Setter Property="BorderBrush" Value="#FF2A6B8F"/>
+            <Setter Property="BorderBrush" Value="#FF1B6E96"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="10,4"/>
             <Setter Property="FontSize" Value="11"/>
@@ -121,11 +128,11 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Background" Value="#FF17405F"/>
+                                <Setter Property="Background" Value="#FF0E3A5C"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Foreground" Value="#FF6E87A3"/>
-                                <Setter Property="Background" Value="#FF0B1E33"/>
+                                <Setter Property="Background" Value="#FF071426"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -141,13 +148,13 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="CheckBox">
-                        <Border x:Name="Pill" Background="#FF0B1E33"
+                        <Border x:Name="Pill" Background="#FF071426"
                                 BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                 CornerRadius="8" Padding="12,6">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <ContentPresenter VerticalAlignment="Center"/>
                                 <Border x:Name="Track" Width="52" Height="24" CornerRadius="12"
-                                        Background="#FF16324F" Margin="10,0,0,0">
+                                        Background="#FF0E2C44" Margin="10,0,0,0">
                                     <Grid>
                                         <TextBlock x:Name="StateText" Text="OFF" FontSize="10" FontWeight="Bold"
                                                    Foreground="{StaticResource MutedBrush}"
@@ -182,8 +189,8 @@
         </Style>
         <Style x:Key="TelemetryBar" TargetType="ProgressBar">
             <Setter Property="Height" Value="10"/>
-            <Setter Property="Background" Value="#FF16324F"/>
-            <Setter Property="BorderBrush" Value="#FF24567D"/>
+            <Setter Property="Background" Value="#FF0E2C44"/>
+            <Setter Property="BorderBrush" Value="#FF164E6E"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Minimum" Value="0"/>
             <Setter Property="Template">
@@ -224,52 +231,85 @@
         </DataTemplate>
     </Window.Resources>
 
-    <Grid x:Name="RootGrid" Background="{StaticResource WindowBrush}">
+    <Grid x:Name="RootGrid" Background="{StaticResource WindowBrush}" SizeChanged="OnRootSizeChanged">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition x:Name="SidebarColumn" Width="204"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
+        <!-- ═══ Barra lateral (maqueta aprobada): logo + navegación ═══ -->
+        <Border Grid.Column="0" Grid.Row="0" Grid.RowSpan="4" Background="{StaticResource SidebarBrush}"
+                BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,0,1,0">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Bottom" Margin="14,10">
+                    <TextBlock x:Name="SessionStatusLabel" Text="" Foreground="{StaticResource MutedBrush}"
+                               FontSize="10" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="SidebarVersionLabel" Text="T-ReS MS · 0.3.0" Foreground="{StaticResource MutedBrush}"
+                               FontSize="10" Margin="0,6,0,0"/>
+                </StackPanel>
+                <StackPanel>
+                    <Image x:Name="SidebarLogo" Source="Assets/logo.png" Width="118" Height="118"
+                           HorizontalAlignment="Center" Margin="0,14,0,2" ToolTip="T-ReS MS"/>
+                    <StackPanel x:Name="SidebarTitle" HorizontalAlignment="Center" Margin="0,0,0,14">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <TextBlock Text="T-ReS" FontSize="26" FontWeight="Bold" FontStyle="Italic"
+                                       Foreground="{StaticResource CyanBrush}"/>
+                            <TextBlock Text=" MS" FontSize="18" FontWeight="Bold" Foreground="#FFE0121A"
+                                       VerticalAlignment="Bottom"/>
+                        </StackPanel>
+                        <TextBlock Text="MULTI-SIM TELEMETRY" FontSize="8" Foreground="{StaticResource MutedBrush}"
+                                   HorizontalAlignment="Center"/>
+                    </StackPanel>
+                    <Button x:Name="TabTiming" Tag="timing" Style="{StaticResource TabButton}" Click="OnTabClicked"><StackPanel Orientation="Horizontal"><TextBlock Text="◔" FontSize="15" Width="26"/><TextBlock x:Name="NavTextTiming" Text="TIMING"/></StackPanel></Button>
+                    <Button x:Name="TabMap" Tag="mapa" Style="{StaticResource TabButton}" Click="OnTabClicked"><StackPanel Orientation="Horizontal"><TextBlock Text="⌖" FontSize="15" Width="26"/><TextBlock x:Name="NavTextMap" Text="MAPA"/></StackPanel></Button>
+                    <Button x:Name="TabTelemetry" Tag="telemetria" Style="{StaticResource TabButton}" Click="OnTabClicked"><StackPanel Orientation="Horizontal"><TextBlock Text="≋" FontSize="15" Width="26"/><TextBlock x:Name="NavTextTelemetry" Text="TELEMETRÍA"/></StackPanel></Button>
+                    <Button x:Name="TabStrategy" Tag="estrategia" Style="{StaticResource TabButton}" Click="OnTabClicked"><StackPanel Orientation="Horizontal"><TextBlock Text="⚑" FontSize="15" Width="26"/><TextBlock x:Name="NavTextStrategy" Text="ESTRATEGIA"/></StackPanel></Button>
+                    <Button x:Name="TabHistory" Tag="historial" Style="{StaticResource TabButton}" Click="OnTabClicked"><StackPanel Orientation="Horizontal"><TextBlock Text="⟲" FontSize="15" Width="26"/><TextBlock x:Name="NavTextHistory" Text="HISTORIAL"/></StackPanel></Button>
+                    <Button x:Name="TabSetup" Tag="setup" Style="{StaticResource TabButton}" Click="OnTabClicked"><StackPanel Orientation="Horizontal"><TextBlock Text="⚒" FontSize="15" Width="26"/><TextBlock x:Name="NavTextSetup" Text="SETUP"/></StackPanel></Button>
+                    <Button x:Name="TabSpotter" Tag="spotter" Style="{StaticResource TabButton}" Click="OnTabClicked"><StackPanel Orientation="Horizontal"><TextBlock Text="◉" FontSize="15" Width="26"/><TextBlock x:Name="NavTextSpotter" Text="SPOTTER"/></StackPanel></Button>
+                    <Button x:Name="TabSession" Tag="sesion" Style="{StaticResource TabButton}" Click="OnTabClicked"><StackPanel Orientation="Horizontal"><TextBlock Text="▦" FontSize="15" Width="26"/><TextBlock x:Name="NavTextSession" Text="SESIÓN"/></StackPanel></Button>
+                    <Button x:Name="TabSettings" Tag="ajustes" Style="{StaticResource TabButton}" Click="OnTabClicked"><StackPanel Orientation="Horizontal"><TextBlock Text="⚙" FontSize="15" Width="26"/><TextBlock x:Name="NavTextSettings" Text="AJUSTES"/></StackPanel></Button>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
         <!-- ═══ Barra superior ═══ -->
-        <Border Grid.Row="0" Background="{StaticResource HeaderBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,0,0,1" Padding="14,7">
+        <Border Grid.Column="1" Grid.Row="0" Background="{StaticResource HeaderBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,0,0,1" Padding="14,7">
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <StackPanel VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="🏁" FontSize="17" VerticalAlignment="Center"/>
-                        <TextBlock Text=" T-ReS" FontSize="21" FontWeight="Bold" FontStyle="Italic"
-                                   Foreground="{StaticResource CyanBrush}" VerticalAlignment="Center"/>
-                        <TextBlock Text=" MS" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
-                    </StackPanel>
-                    <TextBlock Text="TELEMETRY SYSTEMS" FontSize="7" Foreground="{StaticResource MutedBrush}"
-                               Margin="26,-2,0,0"/>
-                </StackPanel>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="18,0,0,0">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0">
                     <Ellipse x:Name="LiveDot" Width="10" Height="10" Fill="#FFF5B544" VerticalAlignment="Center"/>
                     <TextBlock x:Name="ConnectionLabel" Text="ESPERANDO" FontSize="11" FontWeight="Bold"
                                Foreground="#FFF5B544" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                    <Border x:Name="SyntheticBadge" Visibility="Collapsed" Background="#FF3A2A08"
+                            BorderBrush="#FFF5B544" BorderThickness="1" CornerRadius="4"
+                            Padding="7,2" Margin="12,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="MODO SINTÉTICO · DATOS FALSOS" FontSize="10" FontWeight="Bold" Foreground="#FFF5B544"/>
+                    </Border>
                     <Border x:Name="DemoBadge" Visibility="Collapsed" Background="#FF3A2A08"
                             BorderBrush="#FFF5B544" BorderThickness="1" CornerRadius="4"
                             Padding="7,2" Margin="12,0,0,0" VerticalAlignment="Center">
                         <TextBlock Text="DATOS DE EJEMPLO · CAPTURA" FontSize="10" FontWeight="Bold" Foreground="#FFF5B544"/>
                     </Border>
                 </StackPanel>
-                <TextBlock x:Name="SessionSummaryLabel" Grid.Column="2"
+                <TextBlock x:Name="SessionSummaryLabel" Grid.Column="1"
                            Text="Sin telemetría · escuchando simuladores"
                            FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"
                            Margin="22,0,12,0" TextTrimming="CharacterEllipsis"/>
-                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                     <Canvas x:Name="TopOutlineCanvas" Width="74" Height="34" Margin="0,0,14,0"
                             VerticalAlignment="Center"/>
-                    <Border Background="#FF0B1E33" BorderBrush="{StaticResource PanelBorderBrush}"
+                    <Border Background="#FF071426" BorderBrush="{StaticResource PanelBorderBrush}"
                             BorderThickness="1" CornerRadius="7" Padding="12,4" VerticalAlignment="Center">
                         <StackPanel>
                             <TextBlock Text="TIEMPO SESIÓN" FontSize="8" Foreground="{StaticResource MutedBrush}"
@@ -288,10 +328,10 @@
                               Style="{StaticResource SwitchToggle}" Margin="10,0,0,0"
                               ToolTip="El ingeniero habla en español con la voz local de Windows (sin internet). Solo eventos relevantes, con pausas anti-spam."
                               Checked="OnEngineerVoiceToggled" Unchecked="OnEngineerVoiceToggled"/>
-                    <Border Background="#FF0B1E33" BorderBrush="{StaticResource PanelBorderBrush}"
+                    <Border Background="#FF071426" BorderBrush="{StaticResource PanelBorderBrush}"
                             BorderThickness="1" CornerRadius="7" Padding="12,8" Margin="10,0,0,0"
                             VerticalAlignment="Center">
-                        <TextBlock Text="60 Hz" Style="{StaticResource Mono}" FontSize="13"
+                        <TextBlock x:Name="PerfLabel" Text="— fps" Style="{StaticResource Mono}" FontSize="13"
                                    FontWeight="Bold"/>
                     </Border>
                     <Button x:Name="CloseRaceButton" Content="Cerrar carrera" IsEnabled="False"
@@ -302,35 +342,18 @@
             </Grid>
         </Border>
 
-        <!-- ═══ Pestañas (todas funcionales) ═══ -->
-        <Border Grid.Row="1" Background="#FF0A1B2F" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,0,0,1" Padding="6,0">
-            <DockPanel>
-                <TextBlock x:Name="SessionStatusLabel" DockPanel.Dock="Right" Text=""
-                           Foreground="{StaticResource MutedBrush}" FontSize="11"
-                           HorizontalAlignment="Right" VerticalAlignment="Center"
-                           Margin="0,0,10,0" TextAlignment="Right"/>
-                <StackPanel Orientation="Horizontal">
-                <Button x:Name="TabTiming" Content="TIMING" Tag="timing" Style="{StaticResource TabButton}" Click="OnTabClicked"/>
-                <Button x:Name="TabMap" Content="MAPA" Tag="mapa" Style="{StaticResource TabButton}" Click="OnTabClicked"/>
-                <Button x:Name="TabTelemetry" Content="TELEMETRÍA" Tag="telemetria" Style="{StaticResource TabButton}" Click="OnTabClicked"/>
-                <Button x:Name="TabStrategy" Content="ESTRATEGIA" Tag="estrategia" Style="{StaticResource TabButton}" Click="OnTabClicked"/>
-                <Button x:Name="TabSession" Content="SESIÓN" Tag="sesion" Style="{StaticResource TabButton}" Click="OnTabClicked"/>
-                <Button x:Name="TabSettings" Content="AJUSTES" Tag="ajustes" Style="{StaticResource TabButton}" Click="OnTabClicked"/>
-                </StackPanel>
-            </DockPanel>
-        </Border>
 
         <!-- ═══ Contenido ═══ -->
-        <Grid Grid.Row="2" Margin="10">
+        <Grid Grid.Column="1" Grid.Row="1" Margin="10">
             <!-- Vista principal: torre | mapa | tu coche. MAPA y TELEMETRÍA
                  reutilizan estos mismos paneles cambiando columnas/visibilidad. -->
             <Grid x:Name="MainPanelsGrid">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition x:Name="TowerColumn" Width="1.45*" MinWidth="500"/>
+                    <ColumnDefinition x:Name="TowerColumn" Width="1.45*" MinWidth="430"/>
                     <ColumnDefinition x:Name="SpacerColumn1" Width="8"/>
-                    <ColumnDefinition x:Name="MapColumn" Width="1.55*" MinWidth="420"/>
+                    <ColumnDefinition x:Name="MapColumn" Width="1.55*" MinWidth="340"/>
                     <ColumnDefinition x:Name="SpacerColumn2" Width="8"/>
-                    <ColumnDefinition x:Name="PlayerColumn" Width="0.95*" MinWidth="308"/>
+                    <ColumnDefinition x:Name="PlayerColumn" Width="0.95*" MinWidth="280"/>
                 </Grid.ColumnDefinitions>
 
                 <!-- ── Torre de tiempos única (TIMING y TELEMETRÍA; la
@@ -347,7 +370,7 @@
                         </Grid.RowDefinitions>
                         <Border Style="{StaticResource PanelHeaderBand}">
                         <DockPanel>
-                            <TextBlock Text="POSICIONES EN PISTA" Style="{StaticResource SectionHeader}" FontSize="11"/>
+                            <TextBlock Text="MAPA EN VIVO" Style="{StaticResource SectionHeader}" FontSize="11"/>
                             <TextBlock x:Name="MapModeLabel" DockPanel.Dock="Right" Text=""
                                        Foreground="{StaticResource CyanBrush}" FontSize="10" FontWeight="SemiBold"
                                        TextAlignment="Right" TextWrapping="Wrap" MaxWidth="520" Margin="10,0,0,0"/>
@@ -382,7 +405,7 @@
                             </StackPanel>
                         </DockPanel>
                         <Border Grid.Row="2" Margin="0,8,0,0" Background="{StaticResource MapBrush}"
-                                BorderBrush="#FF2A6B8F" BorderThickness="1" CornerRadius="6">
+                                BorderBrush="#FF1B6E96" BorderThickness="1" CornerRadius="6">
                             <Grid>
                                 <Rectangle Fill="{StaticResource MapGridBrush}" IsHitTestVisible="False"/>
                                 <!-- Static scene (reference image + outline) is rebuilt only
@@ -407,31 +430,39 @@
 
                 <!-- ── Tu coche ── -->
                 <Border x:Name="PlayerPanel" Grid.Column="4" Style="{StaticResource Panel}" Padding="12">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel>
-                            <Border Style="{StaticResource PanelHeaderBand}" Margin="-12,-12,-12,0">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <Border Style="{StaticResource PanelHeaderBand}" Margin="-12,-12,-12,0">
                             <DockPanel>
-                                <TextBlock Text="TU COCHE" Style="{StaticResource SectionHeader}" FontSize="11"/>
+                                <TextBlock Text="TU COCHE" Style="{StaticResource SectionHeader}" FontSize="11"
+                                           VerticalAlignment="Center"/>
                                 <TextBlock x:Name="PlayerStateLabel" DockPanel.Dock="Right" Text="ESPERANDO"
-                                           Foreground="#FFF5B544" FontSize="10" FontWeight="Bold" HorizontalAlignment="Right"/>
+                                           Foreground="#FFF5B544" FontSize="10" FontWeight="Bold"
+                                           HorizontalAlignment="Right" VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis"/>
                             </DockPanel>
-                            </Border>
-                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                <TextBlock x:Name="PlayerPositionLabel" Text="P—" FontSize="40" FontWeight="Bold"
+                        </Border>
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel>
+                            <Grid Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="PlayerPositionLabel" Text="P—" FontSize="52" FontWeight="Bold"
                                            Foreground="{StaticResource CyanBrush}" VerticalAlignment="Center"/>
                                 <Border Background="{StaticResource InnerCardBrush}" BorderBrush="{StaticResource PanelBorderBrush}"
                                         BorderThickness="1" CornerRadius="5" Padding="9,4"
-                                        Margin="12,0,0,0" VerticalAlignment="Center">
+                                        Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
                                     <TextBlock x:Name="PlayerNumberLabel" Text="—" Style="{StaticResource Mono}"
                                                FontSize="17" FontWeight="Bold"/>
                                 </Border>
-                                <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                                <StackPanel Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center">
                                     <TextBlock x:Name="PlayerNameLabel" Text="—" FontSize="16" FontWeight="SemiBold"
-                                               TextTrimming="CharacterEllipsis" MaxWidth="220"/>
+                                               TextTrimming="CharacterEllipsis"/>
                                     <TextBlock x:Name="PlayerTeamLabel" Text="—" FontSize="11"
-                                               Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" MaxWidth="220"/>
+                                               Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"/>
                                 </StackPanel>
-                            </StackPanel>
+                            </Grid>
                             <TextBlock x:Name="PlayerEmptyLabel" Text="Esperando telemetría…"
                                        Foreground="{StaticResource MutedBrush}" FontSize="11"
                                        TextWrapping="Wrap" Margin="0,8,0,0"/>
@@ -576,6 +607,7 @@
                             </Border>
                         </StackPanel>
                     </ScrollViewer>
+                    </Grid>
                 </Border>
             </Grid>
 
@@ -585,15 +617,13 @@
                  activado y se adapta solo al tipo de sesión (clasificación /
                  carrera / práctica) sin cambiar de pestaña. Diseño fiel a
                  la maqueta aprobada por Ivan: torre con sectores, tarjetas
-                 de sector, delta divergente, mini-mapa y setup con
-                 deslizadores visuales de solo lectura. ── -->
+                 de sector, delta divergente, mini-mapa y avisos de carrera;
+                 el setup vive en su propia pestaña SETUP. ── -->
             <Grid x:Name="EngineerPanel" Visibility="Collapsed">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="1.32*" MinWidth="500"/>
+                    <ColumnDefinition Width="1.32*" MinWidth="430"/>
                     <ColumnDefinition Width="8"/>
-                    <ColumnDefinition Width="1.48*" MinWidth="520"/>
-                    <ColumnDefinition Width="8"/>
-                    <ColumnDefinition Width="0.92*" MinWidth="340"/>
+                    <ColumnDefinition Width="1.48*" MinWidth="420"/>
                 </Grid.ColumnDefinitions>
 
                 <!-- Torre del ingeniero: la misma timetable compartida -->
@@ -789,43 +819,12 @@
                                                        FontSize="16" FontWeight="Bold" Margin="10,0,0,0"
                                                        VerticalAlignment="Center"/>
                                         </StackPanel>
-                                        <TextBlock x:Name="EngineerProfileLabel" Text="Perfil del circuito: aprendiendo…"
-                                                   Foreground="{StaticResource MutedBrush}" FontSize="11"
-                                                   Margin="0,8,0,0" TextWrapping="Wrap"/>
-                                        <TextBlock x:Name="EngineerAdviceLabel"
-                                                   Text="Sin recomendación: faltan vueltas de referencia."
+                                        <TextBlock x:Name="EngineerTimingAdviceLabel"
+                                                   Text="Sin avisos de carrera por ahora."
                                                    FontSize="13" LineHeight="20" Margin="0,8,0,0" TextWrapping="Wrap"/>
-                                        <WrapPanel Margin="0,12,0,0">
-                                            <Button x:Name="EngineerTryButton" Content="Lo pruebo"
-                                                    Style="{StaticResource SmallButton}" Margin="0,0,8,6"
-                                                    Background="#FF2DD4FF" Foreground="#FF04263A" FontWeight="Bold"
-                                                    ToolTip="Registra la referencia actual para evaluar el ajuste cuando lo apliques en boxes."
-                                                    Click="OnEngineerTryClicked"/>
-                                            <Button x:Name="EngineerDismissButton" Content="Descartar"
-                                                    Style="{StaticResource SmallButton}" Margin="0,0,8,6"
-                                                    ToolTip="Oculta esta recomendación hasta que cambie la situación."
-                                                    Click="OnEngineerDismissClicked"/>
-                                        </WrapPanel>
-                                        <TextBlock Text="¿QUÉ NOTAS EN EL COCHE? (afina la recomendación)"
-                                                   Foreground="{StaticResource MutedBrush}" FontSize="10" FontWeight="Bold"
-                                                   Margin="0,8,0,4"/>
-                                        <WrapPanel>
-                                            <Button x:Name="SymptomUndersteerButton" Content="Subvira"
-                                                    Style="{StaticResource SmallButton}" Margin="0,0,6,6"
-                                                    Tag="Understeer" Click="OnEngineerSymptomClicked"/>
-                                            <Button x:Name="SymptomOversteerButton" Content="Sobrevira"
-                                                    Style="{StaticResource SmallButton}" Margin="0,0,6,6"
-                                                    Tag="Oversteer" Click="OnEngineerSymptomClicked"/>
-                                            <Button x:Name="SymptomWheelspinButton" Content="Patina al salir"
-                                                    Style="{StaticResource SmallButton}" Margin="0,0,6,6"
-                                                    Tag="Wheelspin" Click="OnEngineerSymptomClicked"/>
-                                            <Button x:Name="SymptomBrakeLockingButton" Content="Bloqueo al frenar"
-                                                    Style="{StaticResource SmallButton}" Margin="0,0,6,6"
-                                                    Tag="BrakeLocking" Click="OnEngineerSymptomClicked"/>
-                                            <Button x:Name="SymptomNoneButton" Content="Sin síntoma"
-                                                    Style="{StaticResource SmallButton}" Margin="0,0,6,6"
-                                                    Tag="None" Click="OnEngineerSymptomClicked"/>
-                                        </WrapPanel>
+                                        <TextBlock Text="Los ajustes de setup, alternativas y síntomas están en la pestaña SETUP."
+                                                   Foreground="{StaticResource MutedBrush}" FontSize="11"
+                                                   Margin="0,10,0,0" TextWrapping="Wrap"/>
                                     </StackPanel>
                                 </ScrollViewer>
                             </Border>
@@ -833,51 +832,6 @@
                     </Grid>
                 </Border>
 
-                <!-- Derecha: setup del coche con deslizadores (solo lectura) -->
-                <Border Grid.Column="4" Style="{StaticResource Panel}" Padding="14,12">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel>
-                            <DockPanel>
-                                <TextBlock Text="⚙  SETUP DEL COCHE" FontSize="14" FontWeight="Bold"/>
-                                <TextBlock x:Name="EngineerSetupPlayerLabel" DockPanel.Dock="Right" Text=""
-                                           Foreground="{StaticResource MutedBrush}" FontSize="11"
-                                           HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                            </DockPanel>
-                            <TextBlock Text="Leído del juego (solo lectura). El ingeniero recomienda; el ajuste lo aplicas tú en boxes."
-                                       Foreground="{StaticResource MutedBrush}" FontSize="10"
-                                       Margin="0,5,0,0" TextWrapping="Wrap"/>
-                            <StackPanel x:Name="EngineerSetupGroups" Margin="0,8,0,0"/>
-                            <TextBlock x:Name="EngineerSetupEmptyLabel"
-                                       Text="Sin setup todavía: la fuente no lo ha enviado (en F1 llega con el paquete Car Setups)."
-                                       Foreground="{StaticResource MutedBrush}" FontSize="11"
-                                       Margin="0,8,0,0" TextWrapping="Wrap"/>
-                            <Border Style="{StaticResource InnerCard}" Margin="0,12,0,0">
-                                <StackPanel>
-                                    <DockPanel>
-                                        <TextBlock x:Name="EngineerLastChangeLabel" Text="Último cambio: —"
-                                                   FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                                        <Button x:Name="EngineerRegisterChangeButton" DockPanel.Dock="Right"
-                                                Content="REGISTRAR CAMBIO" Style="{StaticResource SmallButton}"
-                                                HorizontalAlignment="Right" Margin="10,0,0,0"
-                                                ToolTip="Marca la referencia actual (sectores, punta, temperaturas) para evaluar el próximo ajuste."
-                                                Click="OnEngineerRegisterChangeClicked"/>
-                                    </DockPanel>
-                                    <TextBlock x:Name="EngineerChangeHistoryLabel" Text=""
-                                               Foreground="{StaticResource MutedBrush}" FontSize="11"
-                                               Margin="0,6,0,0" TextWrapping="Wrap"/>
-                                </StackPanel>
-                            </Border>
-                            <TextBlock Text="VOZ DEL INGENIERO" Style="{StaticResource SectionHeader}" Margin="0,16,0,0"/>
-                            <TextBlock x:Name="EngineerVoiceStatusLabel" Text="Voz desactivada."
-                                       Foreground="{StaticResource MutedBrush}" FontSize="11"
-                                       Margin="0,6,0,0" TextWrapping="Wrap"/>
-                            <Button x:Name="EngineerVoiceTestButton" Content="Probar voz"
-                                    Style="{StaticResource SmallButton}" Margin="0,8,0,0"
-                                    HorizontalAlignment="Left"
-                                    Click="OnEngineerVoiceTestClicked"/>
-                        </StackPanel>
-                    </ScrollViewer>
-                </Border>
             </Grid>
 
             <!-- ── ESTRATEGIA: la misma timetable que TIMING, con las
@@ -885,9 +839,9 @@
                  de S3 y un panel lateral de resumen. ── -->
             <Grid x:Name="StrategyPanel" Visibility="Collapsed">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="1.65*" MinWidth="760"/>
+                    <ColumnDefinition Width="1.65*" MinWidth="620"/>
                     <ColumnDefinition Width="8"/>
-                    <ColumnDefinition Width="0.62*" MinWidth="300"/>
+                    <ColumnDefinition Width="0.62*" MinWidth="260"/>
                 </Grid.ColumnDefinitions>
                 <local:TowerControl x:Name="StrategyTower" Grid.Column="0"
                                     ShowStrategyColumns="True"/>
@@ -906,6 +860,173 @@
                                    Foreground="{StaticResource MutedBrush}" FontSize="11"
                                    Margin="0,8,0,0" TextWrapping="Wrap"/>
                     </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- ── HISTORIAL: sesiones guardadas (Node.js + SQLite local) ── -->
+            <local:HistoryControl x:Name="HistoryPanel" Visibility="Collapsed"/>
+            <local:SpotterControl x:Name="SpotterPanel" Visibility="Collapsed"/>
+
+
+            <!-- ── SETUP: setup actual | ingeniero (recomendación,
+                 alternativas, síntomas, último cambio, biblioteca) |
+                 actual→recomendado, sectores, neumáticos y voz.
+                 Tres columnas responsivas con scroll vertical propio;
+                 mínimos 300/340/300 para no recortar a 1366x768.
+                 Funciona con el ingeniero apagado (solo la hoja de
+                 setup); las recomendaciones piden INGENIERO ON. ── -->
+            <Grid x:Name="SetupPanel" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1*" MinWidth="300"/>
+                    <ColumnDefinition Width="8"/>
+                    <ColumnDefinition Width="1.15*" MinWidth="340"/>
+                    <ColumnDefinition Width="8"/>
+                    <ColumnDefinition Width="1*" MinWidth="300"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Izquierda: setup actual completo (solo lectura) -->
+                <Border Grid.Column="0" Style="{StaticResource Panel}" Padding="14,12">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel>
+                            <DockPanel>
+                            <TextBlock Text="⚙  SETUP ACTUAL DEL COCHE" FontSize="14" FontWeight="Bold"/>
+                            <TextBlock x:Name="EngineerSetupPlayerLabel" DockPanel.Dock="Right" Text=""
+                                       Foreground="{StaticResource MutedBrush}" FontSize="11"
+                                       HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <TextBlock Text="Leído del juego (solo lectura). El ingeniero recomienda; el ajuste lo aplicas tú en boxes."
+                                   Foreground="{StaticResource MutedBrush}" FontSize="10"
+                                   Margin="0,5,0,0" TextWrapping="Wrap"/>
+                        <StackPanel x:Name="EngineerSetupGroups" Margin="0,8,0,0"/>
+                        <TextBlock x:Name="EngineerSetupEmptyLabel"
+                                   Text="Sin setup todavía: la fuente no lo ha enviado (en F1 llega con el paquete Car Setups)."
+                                   Foreground="{StaticResource MutedBrush}" FontSize="11"
+                                   Margin="0,8,0,0" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+
+                <!-- Centro: perfil, recomendación, alternativas, síntomas,
+                     último cambio/historial y biblioteca de guardados -->
+                <Border Grid.Column="2" Style="{StaticResource Panel}" Padding="14,12">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="🎧" FontSize="22" VerticalAlignment="Center"/>
+                                <TextBlock Text="INGENIERO · AJUSTES RECOMENDADOS" FontSize="14" FontWeight="Bold"
+                                           Margin="10,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <TextBlock x:Name="EngineerProfileLabel" Text="Perfil del circuito: aprendiendo…"
+                                           Foreground="{StaticResource MutedBrush}" FontSize="11"
+                                           Margin="0,8,0,0" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="EngineerAdviceLabel"
+                                           Text="Sin recomendación: faltan vueltas de referencia."
+                                           FontSize="13" LineHeight="20" Margin="0,8,0,0" TextWrapping="Wrap"/>
+                                <WrapPanel Margin="0,12,0,0">
+                                    <Button x:Name="EngineerTryButton" Content="Lo pruebo"
+                                            Style="{StaticResource SmallButton}" Margin="0,0,8,6"
+                                            Background="#FF2DD4FF" Foreground="#FF04263A" FontWeight="Bold"
+                                            ToolTip="Registra la referencia actual para evaluar el ajuste cuando lo apliques en boxes."
+                                            Click="OnEngineerTryClicked"/>
+                                    <Button x:Name="EngineerDismissButton" Content="Descartar"
+                                            Style="{StaticResource SmallButton}" Margin="0,0,8,6"
+                                            ToolTip="Oculta esta recomendación hasta que cambie la situación."
+                                            Click="OnEngineerDismissClicked"/>
+                                </WrapPanel>
+                                <TextBlock Text="¿QUÉ NOTAS EN EL COCHE? (afina la recomendación)"
+                                           Foreground="{StaticResource MutedBrush}" FontSize="10" FontWeight="Bold"
+                                           Margin="0,8,0,4"/>
+                                <WrapPanel>
+                                    <Button x:Name="SymptomUndersteerButton" Content="Subvira"
+                                            Style="{StaticResource SmallButton}" Margin="0,0,6,6"
+                                            Tag="Understeer" Click="OnEngineerSymptomClicked"/>
+                                    <Button x:Name="SymptomOversteerButton" Content="Sobrevira"
+                                            Style="{StaticResource SmallButton}" Margin="0,0,6,6"
+                                            Tag="Oversteer" Click="OnEngineerSymptomClicked"/>
+                                    <Button x:Name="SymptomWheelspinButton" Content="Patina al salir"
+                                            Style="{StaticResource SmallButton}" Margin="0,0,6,6"
+                                            Tag="Wheelspin" Click="OnEngineerSymptomClicked"/>
+                                    <Button x:Name="SymptomBrakeLockingButton" Content="Bloqueo al frenar"
+                                            Style="{StaticResource SmallButton}" Margin="0,0,6,6"
+                                            Tag="BrakeLocking" Click="OnEngineerSymptomClicked"/>
+                                    <Button x:Name="SymptomNoneButton" Content="Sin síntoma"
+                                            Style="{StaticResource SmallButton}" Margin="0,0,6,6"
+                                            Tag="None" Click="OnEngineerSymptomClicked"/>
+                                </WrapPanel>
+                            <Border Style="{StaticResource InnerCard}" Margin="0,12,0,0">
+                                <StackPanel>
+                                <DockPanel>
+                                    <TextBlock x:Name="EngineerLastChangeLabel" Text="Último cambio: —"
+                                               FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                    <Button x:Name="EngineerRegisterChangeButton" DockPanel.Dock="Right"
+                                            Content="REGISTRAR CAMBIO" Style="{StaticResource SmallButton}"
+                                            HorizontalAlignment="Right" Margin="10,0,0,0"
+                                            ToolTip="Marca la referencia actual (sectores, punta, temperaturas) para evaluar el próximo ajuste."
+                                            Click="OnEngineerRegisterChangeClicked"/>
+                                </DockPanel>
+                                <TextBlock x:Name="EngineerChangeHistoryLabel" Text=""
+                                           Foreground="{StaticResource MutedBrush}" FontSize="11"
+                                           Margin="0,6,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+                            <Border Style="{StaticResource InnerCard}" Margin="0,12,0,0">
+                                <StackPanel>
+                                    <TextBlock Text="BIBLIOTECA · SETUP GUARDADO" Style="{StaticResource SectionHeader}"/>
+                                    <TextBlock x:Name="SetupLibraryLabel"
+                                               Text="Sin setup guardado para este circuito todavía."
+                                               Foreground="{StaticResource MutedBrush}" FontSize="11"
+                                               Margin="0,6,0,0" TextWrapping="Wrap"/>
+                                    <WrapPanel Margin="0,10,0,0">
+                                        <Button x:Name="SetupTrySavedButton" Content="Lo pruebo"
+                                                Style="{StaticResource SmallButton}" Margin="0,0,8,6"
+                                                Background="#FF2DD4FF" Foreground="#FF04263A" FontWeight="Bold"
+                                                ToolTip="Registra la referencia actual para evaluar el setup guardado cuando lo apliques en boxes."
+                                                Click="OnSetupTrySavedClicked"/>
+                                        <Button x:Name="SetupFavoriteButton" Content="Fijar favorito"
+                                                Style="{StaticResource SmallButton}" Margin="0,0,8,6"
+                                                ToolTip="Fija el setup guardado como favorito de este circuito."
+                                                Click="OnSetupFavoriteClicked"/>
+                                        <Button x:Name="SetupDeleteButton" Content="Borrar guardado"
+                                                Style="{StaticResource SmallButton}" Margin="0,0,8,6"
+                                                ToolTip="Borra el setup guardado de este circuito."
+                                                Click="OnSetupDeleteClicked"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+
+                <!-- Derecha: actual→recomendado, sectores/teórica,
+                     temperaturas/desgaste y voz del ingeniero -->
+                <Border Grid.Column="4" Style="{StaticResource Panel}" Padding="14,12">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel>
+                            <TextBlock Text="⇄  ACTUAL → RECOMENDADO" FontSize="14" FontWeight="Bold"/>
+                            <TextBlock x:Name="SetupDiffLabel"
+                                       Text="Sin recomendación de ajuste por ahora."
+                                       Style="{StaticResource Mono}" FontSize="12" LineHeight="19"
+                                       Margin="0,10,0,0" TextWrapping="Wrap"/>
+                            <TextBlock Text="SECTORES · VUELTA TEÓRICA" Style="{StaticResource SectionHeader}" Margin="0,18,0,0"/>
+                            <TextBlock x:Name="SetupSectorLabel"
+                                       Text="S1 — · S2 — · S3 —"
+                                       Style="{StaticResource Mono}" FontSize="12" LineHeight="19"
+                                       Margin="0,8,0,0" TextWrapping="Wrap"/>
+                            <TextBlock Text="TEMPERATURAS / DESGASTE" Style="{StaticResource SectionHeader}" Margin="0,18,0,0"/>
+                            <TextBlock x:Name="SetupTyresLabel"
+                                       Text="Sin datos de neumático todavía."
+                                       Style="{StaticResource Mono}" FontSize="12" LineHeight="19"
+                                       Margin="0,8,0,0" TextWrapping="Wrap"/>
+                            <TextBlock Text="VOZ DEL INGENIERO" Style="{StaticResource SectionHeader}" Margin="0,16,0,0"/>
+                        <TextBlock x:Name="EngineerVoiceStatusLabel" Text="Voz desactivada."
+                                   Foreground="{StaticResource MutedBrush}" FontSize="11"
+                                   Margin="0,6,0,0" TextWrapping="Wrap"/>
+                        <Button x:Name="EngineerVoiceTestButton" Content="Probar voz"
+                                Style="{StaticResource SmallButton}" Margin="0,8,0,0"
+                                HorizontalAlignment="Left"
+                                Click="OnEngineerVoiceTestClicked"/>
+                        </StackPanel>
+                    </ScrollViewer>
                 </Border>
             </Grid>
 
@@ -952,6 +1073,9 @@
                         <TextBlock Text="QUÉ SE ESTÁ ESCUCHANDO" Style="{StaticResource SectionHeader}" Margin="0,18,0,0"/>
                         <TextBlock x:Name="ListeningLabel" Text="—" FontSize="12" LineHeight="20"
                                    Margin="0,7,0,0" TextWrapping="Wrap"/>
+                        <TextBlock Text="RENDIMIENTO DEL MAPA" Style="{StaticResource SectionHeader}" Margin="0,18,0,0"/>
+                        <TextBlock x:Name="PerfSettingsLabel" Text="Midiendo fotogramas y datos por segundo…"
+                                   Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,7,0,0" TextWrapping="Wrap"/>
                         <TextBlock Text="CAPAS DEL MAPA" Style="{StaticResource SectionHeader}" Margin="0,18,0,0"/>
                         <TextBlock Text="La imagen original y el trazado solo se pueden conmutar cuando hay una imagen calibrada para el circuito actual. El trazado aprendido y las imágenes de referencia viven en la carpeta de pistas indicada arriba."
                                    Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,7,0,0" TextWrapping="Wrap"/>
@@ -977,13 +1101,68 @@
                             <Button Content="Probar voz" Style="{StaticResource SmallButton}"
                                     Click="OnEngineerVoiceTestClicked"/>
                         </WrapPanel>
+                        <TextBlock Text="LE MANS ULTIMATE (LMU-SOCKET)" Style="{StaticResource SectionHeader}" Margin="0,18,0,0"/>
+                        <TextBlock Text="LMU no envía telemetría por sí mismo: necesita el plugin LMU-Socket 0.2.2 (DLL en Plugins) con scoring=1. T-ReS escucha UDP 5000. La comprobación es de solo lectura: no toca el juego."
+                                   Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,7,0,0" TextWrapping="Wrap"/>
+                        <WrapPanel Margin="0,10,0,0">
+                            <Button Content="Comprobar LMU" Style="{StaticResource SmallButton}" Margin="0,0,10,4"
+                                    Click="OnLmuCheckClicked"/>
+                            <Button Content="Copiar configuración recomendada" Style="{StaticResource SmallButton}" Margin="0,0,10,4"
+                                    Click="OnLmuCopyConfigClicked"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="LmuCheckLabel" Text="Sin comprobar todavía."
+                                   Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                        <TextBlock Text="PRUEBAS SINTÉTICAS (SIN SIMULADOR)" Style="{StaticResource SectionHeader}" Margin="0,18,0,0"/>
+                        <TextBlock Text="Genera una sesión falsa dentro de la aplicación para probar torre, mapa, ingeniero y retenida sin abrir el juego. Se marca siempre como MODO SINTÉTICO, no se mezcla con una sesión real, no aprende trazados y no se graba en el historial como sesión real. Escenarios de fallo: desconexión, datos corruptos y datos obsoletos."
+                                   Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,7,0,0" TextWrapping="Wrap"/>
+                        <WrapPanel Margin="0,10,0,0">
+                            <ComboBox x:Name="SyntheticScenarioCombo" Width="190" Margin="0,0,10,4" SelectedIndex="0">
+                                <ComboBoxItem Content="Carrera" Tag="Race"/>
+                                <ComboBoxItem Content="Clasificación" Tag="Qualifying"/>
+                                <ComboBoxItem Content="Práctica" Tag="Practice"/>
+                                <ComboBoxItem Content="Desconexión" Tag="Disconnect"/>
+                                <ComboBoxItem Content="Datos corruptos" Tag="CorruptData"/>
+                                <ComboBoxItem Content="Datos obsoletos" Tag="StaleData"/>
+                            </ComboBox>
+                            <ComboBox x:Name="SyntheticSimulatorCombo" Width="120" Margin="0,0,10,4" SelectedIndex="0">
+                                <ComboBoxItem Content="F1" Tag="F1"/>
+                                <ComboBoxItem Content="LMU" Tag="LMU"/>
+                                <ComboBoxItem Content="ACC" Tag="ACC"/>
+                                <ComboBoxItem Content="AC1" Tag="AC1"/>
+                                <ComboBoxItem Content="EVO" Tag="EVO"/>
+                            </ComboBox>
+                            <Button x:Name="SyntheticStartButton" Content="Iniciar sintético" Style="{StaticResource SmallButton}"
+                                    Margin="0,0,10,4" Click="OnSyntheticStartClicked"/>
+                            <Button x:Name="SyntheticStopButton" Content="Detener" Style="{StaticResource SmallButton}"
+                                    Margin="0,0,10,4" IsEnabled="False" Click="OnSyntheticStopClicked"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="SyntheticStatusLabel" Text="Modo sintético detenido."
+                                   Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                        <TextBlock Text="HISTORIAL DE SESIONES" Style="{StaticResource SectionHeader}" Margin="0,18,0,0"/>
+                        <TextBlock x:Name="HistorySettingsLabel"
+                                   Text="Cada sesión se graba sola en local (Node.js + SQLite) para analizarla en la pestaña HISTORIAL. La base de datos vive junto a tu configuración y sobrevive a actualizaciones y desinstalación."
+                                   Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,7,0,0" TextWrapping="Wrap"/>
+                        <WrapPanel Margin="0,10,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="Guardar últimas" Foreground="{StaticResource MutedBrush}"
+                                       FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <TextBox x:Name="HistoryMaxSessionsBox" Width="56" Text="20"
+                                     VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <TextBlock Text="sesiones o" Foreground="{StaticResource MutedBrush}"
+                                       FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <TextBox x:Name="HistoryMaxMegabytesBox" Width="64" Text="2048"
+                                     VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <TextBlock Text="MB (las favoritas no se borran)" Foreground="{StaticResource MutedBrush}"
+                                       FontSize="11" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <Button Content="Guardar retención" Style="{StaticResource SmallButton}"
+                                    Click="OnHistoryRetentionSaveClicked"/>
+                        </WrapPanel>
                     </StackPanel>
                 </ScrollViewer>
             </Border>
         </Grid>
 
         <!-- ═══ Franja de adaptadores ═══ -->
-        <Border Grid.Row="3" Background="#FF0A1B2F" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,1,0,0" Padding="14,6">
+        <Border Grid.Column="1" Grid.Row="2" Background="#FF060F1C" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,1,0,0" Padding="14,6">
             <DockPanel>
                 <Button x:Name="DiagToggleButton" DockPanel.Dock="Right" Content="Diagnóstico ▾"
                         Style="{StaticResource SmallButton}" VerticalAlignment="Center"
@@ -994,13 +1173,16 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <StackPanel Orientation="Horizontal" Margin="0,2,22,2" VerticalAlignment="Center">
+                            <Border Background="{StaticResource InnerCardBrush}" BorderBrush="{StaticResource PanelBorderBrush}"
+                                    BorderThickness="1" CornerRadius="7" Padding="14,7" Margin="0,2,8,2">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <Ellipse Width="9" Height="9" Fill="{Binding DotBrush}" VerticalAlignment="Center"/>
                                 <TextBlock Text="{Binding ShortName}" FontSize="11" FontWeight="Bold"
                                            Margin="6,0,0,0" VerticalAlignment="Center"/>
                                 <TextBlock Text="{Binding StateShort}" FontSize="11"
                                            Foreground="{StaticResource MutedBrush}" Margin="6,0,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
+                            </Border>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
@@ -1008,9 +1190,9 @@
         </Border>
 
         <!-- Diagnóstico desplegable: detalle por paquetes sin ocupar media pantalla. -->
-        <Border x:Name="DiagnosticsPanel" Grid.Row="4" Visibility="Collapsed"
+        <Border x:Name="DiagnosticsPanel" Grid.Column="1" Grid.Row="3" Visibility="Collapsed"
                 BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,1,0,0"
-                Background="#FF08182B" Padding="14,10" MaxHeight="210">
+                Background="#FF050D18" Padding="14,10" MaxHeight="210">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <ItemsControl x:Name="AdapterDetailItems"
                               ItemTemplate="{StaticResource AdapterDetailTemplate}">

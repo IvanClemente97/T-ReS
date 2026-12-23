@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../TReS.Domain/TReS.Domain.csproj" />
+    <ProjectReference Include="../TReS.Telemetry/TReS.Telemetry.csproj" />
+    <ProjectReference Include="../TReS.Adapters.LMU/TReS.Adapters.LMU.csproj" />
+    <ProjectReference Include="../TReS.Adapters.ACC/TReS.Adapters.ACC.csproj" />
+    <ProjectReference Include="../TReS.Adapters.AC1/TReS.Adapters.AC1.csproj" />
+  </ItemGroup>
+</Project>

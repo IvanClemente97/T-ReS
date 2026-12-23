@@ -1,0 +1,1 @@
+{"description":"T-ReS MS history sidecar: Node.js + SQLite, local only. Version rule: every generated software is 0.3.0.","engines":{"node":">=24"},"name":"tres-history","private":true,"scripts":{"test":"node --test test/history.test.mjs"},"type":"module","version":"0.3.0"}

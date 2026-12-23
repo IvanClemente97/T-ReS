@@ -6,6 +6,8 @@
     <AssemblyName>TReS-MS</AssemblyName>
     <RootNamespace>TReS.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Logo T-Rex elegido por Ivan (2026-12-22): icono del ejecutable. -->
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
@@ -19,5 +21,71 @@
     <ProjectReference Include="../TReS.Adapters.F1/TReS.Adapters.F1.csproj" />
     <ProjectReference Include="../TReS.Adapters.AC1/TReS.Adapters.AC1.csproj" />
     <ProjectReference Include="../TReS.Adapters.EVO/TReS.Adapters.EVO.csproj" />
+    <ProjectReference Include="../TReS.Adapters.Simulators/TReS.Adapters.Simulators.csproj" />
   </ItemGroup>
+  <!-- Logo assets: el conector de GitHub solo sube texto, así que el PNG
+       de cabecera y el ICO multi-tamaño (16-256) viajan como base64 y se
+       materializan antes de compilar/publicar. Los binarios generados
+       están en .gitignore; la fuente versionada es el .b64. -->
+  <ItemGroup>
+    <None Include="Assets\logo.png.b64" />
+    <None Include="Assets\app.ico.b64" />
+    <!-- El logo se referencia desde XAML (Icon y barra lateral) como
+         recurso pack://; sin este Resource el PNG no entra en el
+         ensamblado y la app no abre (XamlParseException al cargar
+         MainWindow). Se genera desde el .b64 antes de MarkupCompile. -->
+    <Resource Include="Assets\logo.png" />
+  </ItemGroup>
+  <UsingTask TaskName="DecodeBase64File" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Source ParameterType="System.String" Required="true" />
+      <Destination ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.IO" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var text = File.ReadAllText(Source);
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(Destination)));
+        File.WriteAllBytes(Destination, Convert.FromBase64String(text));
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="GenerateLogoAssets" BeforeTargets="MarkupCompile;BeforeBuild;BeforePublish"
+          Inputs="Assets\logo.png.b64;Assets\app.ico.b64"
+          Outputs="Assets\logo.png;Assets\app.ico">
+    <DecodeBase64File Source="Assets\logo.png.b64" Destination="Assets\logo.png" />
+    <DecodeBase64File Source="Assets\app.ico.b64" Destination="Assets\app.ico" />
+  </Target>
+  <!-- History sidecar script ships next to the exe under history/. -->
+  <ItemGroup>
+    <Content Include="../../history-sidecar/tres-history.mjs">
+      <Link>history/tres-history.mjs</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
+  <!-- Bundle a pinned portable Node.js runtime for the history sidecar so
+       Ivan never installs Node. Runs only on win-x64 publish (CI installer
+       build); plain builds/tests never download anything. The workflow
+       needs no change. Version rule: the software generated is 0.3.0. -->
+  <Target Name="BundleHistoryNodeRuntime" AfterTargets="Publish"
+          Condition="'$(RuntimeIdentifier)' == 'win-x64'">
+    <PropertyGroup>
+      <HistoryNodeVersion>24.22.1</HistoryNodeVersion>
+      <HistoryNodeZip>$(IntermediateOutputPath)node-v$(HistoryNodeVersion)-win-x64.zip</HistoryNodeZip>
+      <HistoryNodeDir>$(IntermediateOutputPath)node-v$(HistoryNodeVersion)-win-x64</HistoryNodeDir>
+    </PropertyGroup>
+    <DownloadFile SourceUrl="https://nodejs.org/dist/v$(HistoryNodeVersion)/node-v$(HistoryNodeVersion)-win-x64.zip"
+                  DestinationFolder="$(IntermediateOutputPath)"
+                  DestinationFileName="node-v$(HistoryNodeVersion)-win-x64.zip"
+                  Condition="!Exists('$(HistoryNodeZip)')"/>
+    <Unzip SourceFiles="$(HistoryNodeZip)" DestinationFolder="$(IntermediateOutputPath)"
+           Condition="!Exists('$(HistoryNodeDir)/node.exe')"/>
+    <Copy SourceFiles="$(HistoryNodeDir)/node.exe"
+          DestinationFolder="$(PublishDir)history"/>
+    <Copy SourceFiles="../../history-sidecar/tres-history.mjs"
+          DestinationFolder="$(PublishDir)history"/>
+  </Target>
 </Project>

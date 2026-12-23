@@ -1,0 +1,24 @@
+<UserControl x:Class="TReS.App.SpotterControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Border Background="#0B1A2E" BorderBrush="#24567D" BorderThickness="1" CornerRadius="8" Padding="16">
+        <DockPanel>
+            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal">
+                <TextBlock Text="🎧  SPOTTER" Foreground="#E6F0FA" FontSize="16" FontWeight="Bold"
+                           VerticalAlignment="Center"/>
+                <CheckBox x:Name="SpotterToggle" Content="SPOTTER" Margin="18,0,0,0"
+                          Foreground="#E6F0FA" VerticalAlignment="Center"
+                          ToolTip="Spotter dinámico separado de la telemetría: combustible, coches alrededor y dónde mejorar."/>
+                <CheckBox x:Name="SpotterVoiceToggle" Content="VOZ SPOTTER" Margin="14,0,0,0"
+                          Foreground="#E6F0FA" VerticalAlignment="Center"
+                          ToolTip="Voz local de Windows, solo eventos con prioridad y pausas anti-spam."/>
+            </StackPanel>
+            <TextBlock x:Name="SpotterStatus" DockPanel.Dock="Bottom" Foreground="#9DB4CC"
+                       FontSize="11" TextWrapping="Wrap" Margin="0,10,0,0"
+                       Text="Spotter apagado. Actívalo para avisos de combustible, tráfico y mejora por sectores."/>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,12,0,0">
+                <StackPanel x:Name="AdvicePanel"/>
+            </ScrollViewer>
+        </DockPanel>
+    </Border>
+</UserControl>

@@ -4,3 +4,6 @@ publish/
 artifacts/
 *.user
 *.suo
+# Logo binarios generados desde Assets/*.b64 al compilar
+src/TReS.App/Assets/logo.png
+src/TReS.App/Assets/app.ico

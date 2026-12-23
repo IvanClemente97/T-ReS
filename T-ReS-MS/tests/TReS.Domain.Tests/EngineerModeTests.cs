@@ -131,6 +131,48 @@ public sealed class EngineerModeTests
     }
 
     [Fact]
+    public void PurpleSectorNeverTurnsGreenAndSlowerSectorIsYellow()
+    {
+        var snapshot = QualifyingSnapshot(20, "Q2");
+        var report = EngineerSectorAnalyzer.Analyze(snapshot);
+        var leader = snapshot.Cars[0];
+        var player = snapshot.Cars.First(car => car.IsPlayer);
+        // Session-best value on screen: purple, even for the player
+        // (personal best that is also absolute best stays purple).
+        Assert.Equal(SectorColour.Purple, EngineerSectorAnalyzer.ColourForValue(
+            player, 1, report.Sectors[0].AbsoluteBest, report));
+        Assert.Equal(SectorColour.Purple, EngineerSectorAnalyzer.ColourForValue(
+            leader, 1, leader.BestSector1Time, report));
+        // Personal best but not session best: green.
+        Assert.Equal(SectorColour.Green, EngineerSectorAnalyzer.ColourForValue(
+            player, 1, player.BestSector1Time, report));
+        // Slower than personal best: yellow, not green.
+        Assert.Equal(SectorColour.Yellow, EngineerSectorAnalyzer.ColourForValue(
+            player, 1, player.BestSector1Time!.Value + TimeSpan.FromSeconds(0.4), report));
+        Assert.Equal(SectorColour.Unknown, EngineerSectorAnalyzer.ColourForValue(
+            player, 1, null, report));
+    }
+
+    [Fact]
+    public void AdvisorNeverRecommendsSetupChangesInRace()
+    {
+        // Same weak-sector data that yields setup advice in qualifying.
+        var qualifying = QualifyingSnapshot(20, "Q2");
+        var race = qualifying with
+        {
+            Phase = SessionPhase.Race,
+            SessionDetail = "Carrera",
+            TotalLaps = 57
+        };
+        var recommendations = EngineerAdvisor.Advise(
+            race, EngineerSectorAnalyzer.Analyze(race));
+        Assert.DoesNotContain(recommendations, r => r.IsSetupChange);
+        var qualifyingRecommendations = EngineerAdvisor.Advise(
+            qualifying, EngineerSectorAnalyzer.Analyze(qualifying));
+        Assert.Contains(qualifyingRecommendations, r => r.IsSetupChange);
+    }
+
+    [Fact]
     public void NoCutInventedForUnknownFieldOrSession()
     {
         Assert.Null(EngineerSectorAnalyzer.Analyze(QualifyingSnapshot(24, "Q1")).EliminationCutPosition);

@@ -136,14 +136,27 @@ public sealed class F1Feeder : SyntheticFeeder
                     Send(CarTelemetryPacket());
                     Send(CarStatusPacket());
                     if (tick % 20 == 0)
+                    {
                         Send(CarSetupsPacket());
+                        Send(TyreSetsPacket());
+                    }
+
+                    if (tick % 100 == 0)
+                    {
+                        Send(EventPacket("SCAR", writer =>
+                        {
+                            writer.Write((byte)1); // full safety car
+                            writer.Write((byte)0); // deployed
+                        }));
+                        Send(FinalClassificationPacket());
+                    }
                     if (tick % 10 == 0)
                         Send(CarDamagePacket());
                     Send(SessionHistoryPacket(tick % 4));
                 }
                 else if (mode == FeederMode.Garbage && tick % 4 == 0)
                 {
-                    SendGarbage(tick / 4 % 15, elapsed);
+                    SendGarbage(tick / 4 % 18, elapsed);
                 }
             }
             catch (SocketException)
@@ -206,8 +219,17 @@ public sealed class F1Feeder : SyntheticFeeder
             case 13:
                 Send(CarSetupsPacket()[..100]); // truncated Car Setups
                 break;
-            default:
+            case 14:
                 Send(CarDamagePacket()[..100]); // truncated Car Damage
+                break;
+            case 15:
+                Send(EventPacket("PENA", writer => writer.Write(new byte[7]))[..40]); // truncated Event
+                break;
+            case 16:
+                Send(FinalClassificationPacket()[..100]); // truncated Final Classification
+                break;
+            default:
+                Send(TyreSetsPacket()[..100]); // truncated Tyre Sets
                 break;
         }
     }
@@ -523,6 +545,63 @@ public sealed class F1Feeder : SyntheticFeeder
         }
 
         writer.Write(33f); // next front wing value
+    });
+
+    // Event (PacketId 3): 45 B, code + 12 B detail union.
+    private byte[] EventPacket(string code, Action<BinaryWriter> detail) => Build(writer =>
+    {
+        WriteHeader(writer, 3, SessionUid);
+        writer.Write(Encoding.ASCII.GetBytes(code));
+        var start = writer.BaseStream.Position;
+        detail(writer);
+        writer.Write(new byte[12 - (writer.BaseStream.Position - start)]);
+    });
+
+    // Final Classification (PacketId 8): 45 B/car in 2023, 46 B from 2024.
+    private byte[] FinalClassificationPacket() => Build(writer =>
+    {
+        WriteHeader(writer, 8, SessionUid);
+        writer.Write((byte)4);
+        for (var i = 0; i < CarSlots; i++)
+        {
+            writer.Write((byte)(i + 1));
+            writer.Write((byte)10);
+            writer.Write((byte)(i + 1));
+            writer.Write((byte)(i == 0 ? 25 : 0));
+            writer.Write((byte)1);
+            writer.Write((byte)3);
+            if (_format != 2023)
+                writer.Write((byte)2);
+            writer.Write(60000u + (uint)(i * 500));
+            writer.Write(600.0 + i * 2.5);
+            writer.Write((byte)0);
+            writer.Write((byte)0);
+            writer.Write((byte)2);
+            writer.Write(new byte[] { 18, 19, 0, 0, 0, 0, 0, 0 });
+            writer.Write(new byte[] { 16, 17, 0, 0, 0, 0, 0, 0 });
+            writer.Write(new byte[] { 5, 10, 0, 0, 0, 0, 0, 0 });
+        }
+    });
+
+    // Tyre Sets (PacketId 12): 231 B, carIdx + 20 sets of 10 B + fittedIdx.
+    private byte[] TyreSetsPacket() => Build(writer =>
+    {
+        WriteHeader(writer, 12, SessionUid);
+        writer.Write((byte)0);
+        for (var i = 0; i < 20; i++)
+        {
+            writer.Write((byte)18);
+            writer.Write((byte)16);
+            writer.Write((byte)(i * 2));
+            writer.Write((byte)1);
+            writer.Write((byte)0);
+            writer.Write((byte)20);
+            writer.Write((byte)25);
+            writer.Write((short)0);
+            writer.Write((byte)(i == 0 ? 1 : 0));
+        }
+
+        writer.Write((byte)0);
     });
 
     // Car Damage (PacketId 10): 42 B/car in 2023, 46 B/car from 2024.
@@ -1041,23 +1120,29 @@ public sealed class Ac1Feeder : SyntheticFeeder
 }
 
 /// <summary>
-/// AC EVO named shared memory: creates the two pages the adapter opens
+/// AC EVO named shared memory: creates the three pages the adapter opens
 /// read-only and mutates them at 10 Hz. Windows only.
 /// </summary>
 [SupportedOSPlatform("windows")]
 public sealed class EvoFeeder : SyntheticFeeder
 {
+    private readonly MemoryMappedFile _physicsMap;
     private readonly MemoryMappedFile _graphicsMap;
     private readonly MemoryMappedFile _staticMap;
+    private readonly MemoryMappedViewAccessor _physicsWriter;
     private readonly MemoryMappedViewAccessor _graphicsWriter;
     private readonly MemoryMappedViewAccessor _staticWriter;
+    private readonly byte[] _physics = new byte[1024];
     private readonly byte[] _graphics = new byte[8192];
     private readonly byte[] _staticPage = new byte[2048];
+    private int _physicsPacketId;
 
     public EvoFeeder()
     {
+        _physicsMap = MemoryMappedFile.CreateOrOpen(@"Local\acevo_pmf_physics", 1024);
         _graphicsMap = MemoryMappedFile.CreateOrOpen(@"Local\acevo_pmf_graphics", 8192);
         _staticMap = MemoryMappedFile.CreateOrOpen(@"Local\acevo_pmf_static", 2048);
+        _physicsWriter = _physicsMap.CreateViewAccessor(0, 1024, MemoryMappedFileAccess.ReadWrite);
         _graphicsWriter = _graphicsMap.CreateViewAccessor(0, 8192, MemoryMappedFileAccess.ReadWrite);
         _staticWriter = _staticMap.CreateViewAccessor(0, 2048, MemoryMappedFileAccess.ReadWrite);
         WriteStatic();
@@ -1139,7 +1224,25 @@ public sealed class EvoFeeder : SyntheticFeeder
         WriteSingle(3844, 1.25f);
         _graphics[3852] = activeCars;
         _graphicsWriter.WriteArray(0, _graphics, 0, _graphics.Length);
+        WritePhysics();
     }
+
+    private void WritePhysics()
+    {
+        Array.Clear(_physics);
+        BinaryPrimitives.WriteInt32LittleEndian(_physics.AsSpan(0, 4), ++_physicsPacketId);
+        // Kunos-family physics layout: gas, brake, fuel, gear, speedKmh.
+        WritePhysicsSingle(4, 0.8f);
+        WritePhysicsSingle(8, 0f);
+        WritePhysicsSingle(12, 40f);
+        BinaryPrimitives.WriteInt32LittleEndian(_physics.AsSpan(16, 4), 5); // memory gear: 2 = 1st
+        WritePhysicsSingle(28, 180f);
+        _physicsWriter.WriteArray(0, _physics, 0, _physics.Length);
+    }
+
+    private void WritePhysicsSingle(int offset, float value) =>
+        BinaryPrimitives.WriteInt32LittleEndian(
+            _physics.AsSpan(offset, 4), BitConverter.SingleToInt32Bits(value));
 
     private void WriteSingle(int offset, float value) =>
         BinaryPrimitives.WriteInt32LittleEndian(
@@ -1147,8 +1250,10 @@ public sealed class EvoFeeder : SyntheticFeeder
 
     public override void Dispose()
     {
+        _physicsWriter.Dispose();
         _graphicsWriter.Dispose();
         _staticWriter.Dispose();
+        _physicsMap.Dispose();
         _graphicsMap.Dispose();
         _staticMap.Dispose();
     }

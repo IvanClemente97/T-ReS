@@ -115,3 +115,18 @@ La lógica vive en `RetainedSessionTracker` (TReS.Telemetry) con tests en
 `RetainedSessionTrackerTests`: silencio que retiene, reanudación sin
 reset, sesión nueva que resetea, cerrar carrera que limpia y suprime, y
 regla sin UID.
+
+## Rediseño barra lateral (maqueta aprobada 2026-12-22)
+
+Ivan aprobó la maqueta con barra lateral y ordenó aplicarla tal cual.
+La navegación pasa a la izquierda (logo T-Rex, T-ReS MS, TIMING, MAPA,
+TELEMETRÍA, ESTRATEGIA, HISTORIAL, SETUP, SPOTTER, SESIÓN y AJUSTES),
+con cabecera LIVE/simulador/circuito/sesión/vuelta/reloj, torre
+multiclass, el mismo mapa en vivo, TU COCHE en tarjetas y adaptadores
+en tarjetas abajo. Paleta del logo: negro azulado, cian, rojo racing,
+blanco y verde LIVE. En ventana estrecha (<1280 px) la barra se
+colapsa a iconos para no recortar los paneles. Sin datos inventados de
+la maqueta: sin piloto/licencia, sin alertas falsas y sin logos de
+simuladores; lo que no da la telemetría se muestra como «—».
+Comparación visual: `--screenshot gui.png [--tab timing|mapa|telemetria|estrategia|historial|setup|spotter|sesion|ajustes] [--size 1366x768]`
+(datos de ejemplo marcados) y captura real de Ivan en su ventana.

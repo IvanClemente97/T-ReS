@@ -19,7 +19,7 @@ public static class F1SnapshotMapper
         F1SessionPacket session,
         F1ParticipantsPacket participants,
         F1LapDataPacket lapData,
-        F1FastestLapEventPacket? fastestLap,
+        F1EventPacket? fastestLap,
         DateTimeOffset sourceTimestamp,
         out SessionSnapshot? snapshot) =>
         TryCreateSnapshot(session, participants, lapData, fastestLap, null, sourceTimestamp, out snapshot);
@@ -28,7 +28,7 @@ public static class F1SnapshotMapper
         F1SessionPacket session,
         F1ParticipantsPacket participants,
         F1LapDataPacket lapData,
-        F1FastestLapEventPacket? fastestLap,
+        F1EventPacket? fastestLap,
         F1MotionPacket? motion,
         DateTimeOffset sourceTimestamp,
         out SessionSnapshot? snapshot) =>
@@ -38,7 +38,7 @@ public static class F1SnapshotMapper
         F1SessionPacket session,
         F1ParticipantsPacket participants,
         F1LapDataPacket lapData,
-        F1FastestLapEventPacket? fastestLap,
+        F1EventPacket? fastestLap,
         F1MotionPacket? motion,
         IReadOnlyDictionary<byte, uint>? bestLapMillisecondsByCar,
         DateTimeOffset sourceTimestamp,
@@ -61,7 +61,7 @@ public static class F1SnapshotMapper
         F1SessionPacket session,
         F1ParticipantsPacket participants,
         F1LapDataPacket lapData,
-        F1FastestLapEventPacket? fastestLap,
+        F1EventPacket? fastestLap,
         F1MotionPacket? motion,
         IReadOnlyDictionary<byte, uint>? bestLapMillisecondsByCar,
         F1CarTelemetryPacket? carTelemetry,
@@ -79,7 +79,7 @@ public static class F1SnapshotMapper
         F1SessionPacket session,
         F1ParticipantsPacket participants,
         F1LapDataPacket lapData,
-        F1FastestLapEventPacket? fastestLap,
+        F1EventPacket? fastestLap,
         F1MotionPacket? motion,
         IReadOnlyDictionary<byte, uint>? bestLapMillisecondsByCar,
         F1CarTelemetryPacket? carTelemetry,
@@ -98,7 +98,7 @@ public static class F1SnapshotMapper
         F1SessionPacket session,
         F1ParticipantsPacket participants,
         F1LapDataPacket lapData,
-        F1FastestLapEventPacket? fastestLap,
+        F1EventPacket? fastestLap,
         F1MotionPacket? motion,
         IReadOnlyDictionary<byte, uint>? bestLapMillisecondsByCar,
         F1CarTelemetryPacket? carTelemetry,
@@ -367,10 +367,168 @@ public static class F1SnapshotMapper
             WeatherLabel = WeatherName(session.Weather),
             TrackTemperatureC = session.TrackTemperature,
             AirTemperatureC = session.AirTemperature,
-            FlagLabel = FlagName(session)
+            FlagLabel = FlagName(session),
+            PacketFormat = header.PacketFormat,
+            LapHistoryByParticipant = LapHistoryOf(historyByCar)
         };
         return true;
     }
+
+    /// <summary>Completed laps per participant from Session History, with stint compound when known.</summary>
+    private static IReadOnlyDictionary<string, IReadOnlyList<LapRecord>> LapHistoryOf(
+        IReadOnlyDictionary<byte, F1SessionHistoryPacket>? historyByCar)
+    {
+        var result = new Dictionary<string, IReadOnlyList<LapRecord>>();
+        if (historyByCar is null)
+            return result;
+        foreach (var (carIndex, history) in historyByCar)
+        {
+            var laps = new List<LapRecord>(history.CompletedLaps.Count);
+            for (var i = 0; i < history.CompletedLaps.Count; i++)
+            {
+                var lap = history.CompletedLaps[i];
+                var lapNumber = i + 1;
+                string? compound = null;
+                foreach (var stint in history.TyreStints)
+                {
+                    if (stint.EndLap == 255 || lapNumber <= stint.EndLap)
+                    {
+                        compound = CompoundName(stint.VisualCompound);
+                        break;
+                    }
+                }
+
+                laps.Add(new LapRecord(
+                    lapNumber,
+                    TimeSpan.FromMilliseconds(lap.LapTimeMilliseconds),
+                    lap.Sector1Milliseconds is int s1 ? TimeSpan.FromMilliseconds(s1) : null,
+                    lap.Sector2Milliseconds is int s2 ? TimeSpan.FromMilliseconds(s2) : null,
+                    lap.Sector3Milliseconds is int s3 ? TimeSpan.FromMilliseconds(s3) : null,
+                    (lap.LapValidBitFlags & 0x01) != 0,
+                    compound));
+            }
+
+            if (laps.Count > 0)
+                result[$"f1-car:{carIndex}"] = laps;
+        }
+
+        return result;
+    }
+
+    /// <summary>Spanish rendering of one Event packet for history and the engineer.</summary>
+    public static SessionEventRecord ToSessionEvent(F1EventPacket packet, Func<byte, string?>? nameOf = null)
+    {
+        string Name(byte? index) => index is byte i ? nameOf?.Invoke(i) ?? $"coche {i}" : "—";
+        var (label, detail) = packet.EventCode switch
+        {
+            "SSTA" => ("Sesión iniciada", (string?)null),
+            "SEND" => ("Sesión finalizada", null),
+            "FTLP" => ("Vuelta rápida", $"{Name(packet.VehicleIndex)}" +
+                (packet.LapTimeSeconds is float lap ? $" · {lap:0.000} s" : string.Empty)),
+            "RTMT" => ("Abandono", $"{Name(packet.VehicleIndex)} · {RetirementReason(packet.Reason)}"),
+            "DRSE" => ("DRS activado", null),
+            "DRSD" => ("DRS desactivado", packet.Reason switch
+            {
+                0 => "pista mojada", 1 => "safety car", 2 => "bandera roja",
+                3 => "vuelta mínima no alcanzada", _ => null
+            }),
+            "TMPT" => ("Compañero en boxes", Name(packet.VehicleIndex)),
+            "CHQF" => ("Bandera a cuadros", null),
+            "RCWN" => ("Ganador", Name(packet.VehicleIndex)),
+            "PENA" => ("Penalización", $"{Name(packet.VehicleIndex)}" +
+                (packet.PenaltyTimeSeconds is byte seconds && seconds > 0 ? $" · +{seconds} s" : string.Empty) +
+                (packet.LapNumber is byte lapNumber ? $" · vuelta {lapNumber}" : string.Empty)),
+            "SPTP" => ("Speed trap", $"{Name(packet.VehicleIndex)}" +
+                (packet.SpeedKmh is float speed ? $" · {speed:0} km/h" : string.Empty)),
+            "STLG" => ("Semáforo de salida", packet.NumLights is byte lights ? $"{lights} luces" : null),
+            "LGOT" => ("Salida", null),
+            "DTSV" => ("Drive through cumplido", Name(packet.VehicleIndex)),
+            "SGSV" => ("Stop and go cumplido", $"{Name(packet.VehicleIndex)}" +
+                (packet.StopTimeSeconds is float stop ? $" · {stop:0.0} s" : string.Empty)),
+            "FLBK" => ("Flashback", null),
+            "RDFL" => ("Bandera roja", null),
+            "OVTK" => ("Adelantamiento", $"{Name(packet.VehicleIndex)} a {Name(packet.OtherVehicleIndex)}"),
+            "SCAR" => (packet.SafetyCarType switch
+            {
+                1 => "Safety car", 2 => "Safety car virtual", 3 => "Vuelta de formación",
+                _ => "Safety car"
+            }, packet.SafetyCarEventType switch
+            {
+                0 => "desplegado", 1 => "volviendo", 2 => "retirado", 3 => "se reanuda la carrera",
+                _ => null
+            }),
+            "COLL" => ("Colisión", $"{Name(packet.VehicleIndex)} y {Name(packet.OtherVehicleIndex)}"),
+            "BUTN" => ("Botones", null),
+            _ => ($"Evento {packet.EventCode}", null)
+        };
+        return new SessionEventRecord(
+            packet.EventCode, label, detail,
+            float.IsFinite(packet.Header.SessionTime) ? packet.Header.SessionTime : null,
+            packet.VehicleIndex, packet.LapNumber);
+    }
+
+    private static string RetirementReason(byte? reason) => reason switch
+    {
+        1 => "retirado", 2 => "finalizado", 3 => "daño terminal", 4 => "inactivo",
+        5 => "vueltas insuficientes", 6 => "bandera negra", 7 => "bandera roja",
+        8 => "fallo mecánico", 9 => "sesión saltada", 10 => "sesión simulada",
+        _ => "motivo desconocido"
+    };
+
+    /// <summary>Official final classification rows, ordered by position, empty slots dropped.</summary>
+    public static IReadOnlyList<FinalClassificationEntry> ToFinalClassification(
+        F1FinalClassificationPacket packet)
+    {
+        var entries = new List<FinalClassificationEntry>();
+        foreach (var car in packet.Cars)
+        {
+            if (car.Position == 0 || car.Position > packet.NumberOfCars)
+                continue;
+            var stints = Math.Min((int)car.NumTyreStints, 8);
+            entries.Add(new FinalClassificationEntry(
+                car.Index, car.Position, car.NumLaps, car.GridPosition, car.Points,
+                car.NumPitStops, car.ResultStatus,
+                car.ResultStatus switch
+                {
+                    3 => "Finalizado", 4 => "No finalizó", 5 => "Descalificado",
+                    6 => "No clasificado", 7 => "Retirado", 2 => "Activo",
+                    1 => "Inactivo", _ => "—"
+                },
+                car.BestLapTimeMilliseconds is > 0 and < uint.MaxValue
+                    ? TimeSpan.FromMilliseconds(car.BestLapTimeMilliseconds) : null,
+                car.TotalRaceTimeSeconds > 0 ? car.TotalRaceTimeSeconds : null,
+                car.PenaltiesTimeSeconds, car.NumPenalties,
+                car.TyreStintsVisual.Take(stints).Select(c => CompoundName(c) ?? "—").ToArray(),
+                car.TyreStintsEndLaps.Take(stints).Select(l => (int)l).ToArray()));
+        }
+
+        return entries.OrderBy(e => e.Position).ToArray();
+    }
+
+    /// <summary>Player tyre sets; empty slots (no compound) are dropped.</summary>
+    public static IReadOnlyList<TyreSetSummary> ToTyreSets(F1TyreSetsPacket packet)
+    {
+        var sets = new List<TyreSetSummary>();
+        for (var i = 0; i < packet.Sets.Count; i++)
+        {
+            var set = packet.Sets[i];
+            if (set.ActualCompound == 0 && set.VisualCompound == 0)
+                continue;
+            sets.Add(new TyreSetSummary(
+                i, ActualCompoundName(set.ActualCompound), CompoundName(set.VisualCompound),
+                set.WearPercent, set.Available != 0, set.LifeSpanLaps, set.UsableLifeLaps,
+                set.LapDeltaMilliseconds, set.Fitted != 0 || i == packet.FittedIndex));
+        }
+
+        return sets;
+    }
+
+    private static string? ActualCompoundName(byte actualCompound) => actualCompound switch
+    {
+        16 => "C5", 17 => "C4", 18 => "C3", 19 => "C2", 20 => "C1", 21 => "C0",
+        7 => "Intermedio", 8 => "Lluvia",
+        _ => CompoundName(actualCompound)
+    };
 
     private static string? WeatherName(byte weather) => weather switch
     {

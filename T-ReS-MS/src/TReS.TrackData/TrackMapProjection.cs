@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace TReS.TrackData;
 
@@ -143,6 +144,33 @@ public sealed class TrackMapTransform
 
 public static class TrackMapProjection
 {
+    /// <summary>
+    /// Whether a coordinate can belong to this circuit: inside the
+    /// centerline bounds expanded by a generous margin (pit lane, run-off).
+    /// Paused/menu telemetry can report every car at the world origin,
+    /// far outside the circuit; drawing those exact XY values stacks all
+    /// markers in a canvas corner, so callers fall back to lap-progress
+    /// projection (labelled approximate) instead.
+    /// </summary>
+    public static bool IsPlausibleOnTrack(
+        IReadOnlyList<TrackCoordinate> centerline, TrackCoordinate coordinate)
+    {
+        if (centerline is null || centerline.Count < 2 ||
+            !double.IsFinite(coordinate.X) || !double.IsFinite(coordinate.Y))
+            return false;
+        double minX = double.MaxValue, maxX = double.MinValue;
+        double minY = double.MaxValue, maxY = double.MinValue;
+        foreach (var point in centerline)
+        {
+            minX = Math.Min(minX, point.X); maxX = Math.Max(maxX, point.X);
+            minY = Math.Min(minY, point.Y); maxY = Math.Max(maxY, point.Y);
+        }
+        var marginX = Math.Max(300, (maxX - minX) * 0.2);
+        var marginY = Math.Max(300, (maxY - minY) * 0.2);
+        return coordinate.X >= minX - marginX && coordinate.X <= maxX + marginX &&
+               coordinate.Y >= minY - marginY && coordinate.Y <= maxY + marginY;
+    }
+
     /// <summary>
     /// Interpolates a normalized lap-progress sample along the centerline by arc length.
     /// The centerline is a closed loop: the last point connects back to the first, so

@@ -23,6 +23,7 @@ public sealed class TelemetryAppSettings
     public int F1Port { get; init; } = 20777;
     public string? Ac1SnapshotPath { get; init; }
     public string? EvoServerLogPath { get; init; }
+    public int CspPort { get; init; } = 20778;
     public string? PreferredSimulator { get; init; }
 
     /// <summary>Engineer mode on the TIMING tab. Off by default: Ivan opts in.</summary>
@@ -36,6 +37,12 @@ public sealed class TelemetryAppSettings
 
     /// <summary>SAPI voice volume, 0..100.</summary>
     public int EngineerVoiceVolume { get; init; } = 100;
+
+    /// <summary>History retention: keep at most this many sessions (favorites protected).</summary>
+    public int HistoryMaxSessions { get; init; } = 20;
+
+    /// <summary>History retention: keep at most this many megabytes of sessions.</summary>
+    public int HistoryMaxMegabytes { get; init; } = 2048;
 
     public static string SettingsPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -67,6 +74,7 @@ public sealed class TelemetryAppSettings
         var lmuPort = ValidPort(LmuPort, 5000, "lmuPort", warnings);
         var accPort = ValidPort(AccPort, 9000, "accPort", warnings);
         var f1Port = ValidPort(F1Port, 20777, "f1Port", warnings);
+        var cspPort = ValidPort(CspPort, 20778, "cspPort", warnings);
         var accHost = string.IsNullOrWhiteSpace(AccHost) ? "127.0.0.1" : AccHost.Trim();
         if (string.IsNullOrWhiteSpace(AccHost))
             warnings.Add("accHost vacío; se usa 127.0.0.1.");
@@ -81,7 +89,7 @@ public sealed class TelemetryAppSettings
         var evoLogPath = NormalizeOptionalPath(EvoServerLogPath, "evoServerLogPath", warnings);
         var preferred = PreferredSimulator?.Trim().ToLowerInvariant();
         if (!string.IsNullOrWhiteSpace(preferred) &&
-            preferred is not ("lmu" or "acc" or "f1" or "assetto_corsa_2014" or "assetto_corsa_evo"))
+            preferred is not ("lmu" or "acc" or "f1" or "assetto_corsa_2014" or "assetto_corsa_evo" or "rf2" or "ams2"))
         {
             warnings.Add($"preferredSimulator '{preferred}' no reconocido; se ignora.");
             preferred = null;
@@ -100,11 +108,14 @@ public sealed class TelemetryAppSettings
             F1Port = f1Port,
             Ac1SnapshotPath = ac1Path,
             EvoServerLogPath = evoLogPath,
+            CspPort = cspPort,
             PreferredSimulator = preferred,
             EngineerEnabled = EngineerEnabled,
             EngineerVoiceEnabled = EngineerVoiceEnabled,
             EngineerVoiceRate = Math.Clamp(EngineerVoiceRate, -10, 10),
-            EngineerVoiceVolume = Math.Clamp(EngineerVoiceVolume, 0, 100)
+            EngineerVoiceVolume = Math.Clamp(EngineerVoiceVolume, 0, 100),
+            HistoryMaxSessions = Math.Clamp(HistoryMaxSessions, 1, 1000),
+            HistoryMaxMegabytes = Math.Clamp(HistoryMaxMegabytes, 16, 102400)
         };
     }
 
@@ -137,6 +148,38 @@ public sealed class TelemetryAppSettings
             root["engineerVoiceEnabled"] = JsonValue.Create(voiceEnabled);
             root["engineerVoiceRate"] = JsonValue.Create(Math.Clamp(voiceRate, -10, 10));
             root["engineerVoiceVolume"] = JsonValue.Create(Math.Clamp(voiceVolume, 0, 100));
+            Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
+            File.WriteAllText(SettingsPath,
+                root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return ex.Message;
+        }
+    }
+
+    /// <summary>Persists only the history retention keys, preserving the rest.</summary>
+    public static string? SaveHistoryPreferences(int maxSessions, int maxMegabytes)
+    {
+        try
+        {
+            JsonObject root;
+            if (File.Exists(SettingsPath))
+            {
+                root = JsonNode.Parse(File.ReadAllText(SettingsPath),
+                    documentOptions: new JsonDocumentOptions
+                    {
+                        CommentHandling = JsonCommentHandling.Skip
+                    }) as JsonObject ?? new JsonObject();
+            }
+            else
+            {
+                root = new JsonObject();
+            }
+
+            root["historyMaxSessions"] = JsonValue.Create(Math.Clamp(maxSessions, 1, 1000));
+            root["historyMaxMegabytes"] = JsonValue.Create(Math.Clamp(maxMegabytes, 16, 102400));
             Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
             File.WriteAllText(SettingsPath,
                 root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));

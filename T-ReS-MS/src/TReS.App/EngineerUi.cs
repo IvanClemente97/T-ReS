@@ -10,14 +10,20 @@ using System.Windows.Media;
 using System.Windows.Shapes;
 using TReS.Domain;
 using TReS.Telemetry;
+using TReS.TrackData;
 
 namespace TReS.App;
 
 /// <summary>
 /// Engineer mode UI: when INGENIERO is on, the TIMING tab is replaced by
 /// the engineer layout for the current session (qualifying tower with
-/// sectors, race gaps/strategy, practice stints/setup), automatically and
-/// without changing tab. Text refreshes at most at 4 Hz; the 60 Hz map in
+/// sectors, race gaps/strategy, practice stints), automatically and
+/// without changing tab. Setup lives in its own SETUP tab (setup sheet,
+/// recommendations, alternatives, symptoms, last change, saved-setup
+/// library, actual→recommended, sectors, tyres, voice); TIMING only
+/// shows race/lap notices plus a short pointer to SETUP. The SETUP tab
+/// works with the engineer off: the sheet is real telemetry, only the
+/// recommendations need INGENIERO on. Text refreshes at most at 4 Hz; the 60 Hz map in
 /// the normal view is untouched. Recommendations are advisory only: Ivan
 /// applies adjustments in the garage. Voice is local Windows TTS, off by
 /// default, event-driven with anti-spam cooldowns.
@@ -108,6 +114,7 @@ public partial class MainWindow
             Enum.TryParse<DriverSymptom>(tag, out var symptom))
         {
             _driverSymptom = symptom;
+            QueueEngineerNote($"Síntoma marcado por el piloto: {symptom}");
             UpdateSymptomButtons();
             _lastEngineerRefreshUtc = DateTimeOffset.MinValue;
             if (!_isClosing)
@@ -179,13 +186,24 @@ public partial class MainWindow
             EngineerVoiceStatusLabel.Text;
     }
 
-    /// <summary>Engineer replaces TIMING only; other tabs keep their views.</summary>
+    /// <summary>
+    /// Engineer replaces TIMING only; other tabs keep their views. SETUP
+    /// is owned by SetTab and is never hidden here: it must stay visible
+    /// with the engineer on or off.
+    /// </summary>
     private void UpdateEngineerVisibility()
     {
         var showEngineer = _engineerEnabled && _currentTab == "timing";
         EngineerPanel.Visibility = showEngineer ? Visibility.Visible : Visibility.Collapsed;
         if (_currentTab == "timing")
             MainPanelsGrid.Visibility = showEngineer ? Visibility.Collapsed : Visibility.Visible;
+        SetupPanel.Visibility = _currentTab == "setup" ? Visibility.Visible : Visibility.Collapsed;
+        // Toggling the engineer swaps the TIMING layout: force the main
+        // map to repaint at its new size even with retained data, whose
+        // frozen timestamp would otherwise look "unchanged".
+        _forceStaticRebuild = true;
+        _fastMapIdentityKey = null;
+        _lastRenderedSnapshotKey = null;
     }
 
     private void UpdateEngineer(SessionSnapshot? snapshot, bool retained, DateTimeOffset now)
@@ -195,7 +213,19 @@ public partial class MainWindow
         // enables it. Retained data is frozen and must not be re-recorded.
         if (snapshot is not null && !retained)
             _traceRecorder.Observe(snapshot, now);
-        if (!_engineerEnabled)
+        // Setup library: save/comment per game+circuit even on other tabs.
+        if (snapshot is not null)
+            ObserveSetupLibrary(
+                snapshot,
+                snapshot.Cars.FirstOrDefault(car => car.IsPlayer),
+                retained);
+        // The SETUP tab must work with the engineer off (setup sheet,
+        // sectors, tyres); recommendations still need INGENIERO on.
+        // Engineer/SETUP screens only repaint when visible; trace and
+        // setup-library data above keep recording on every tab.
+        if (_currentTab is not ("timing" or "setup"))
+            return;
+        if (!_engineerEnabled && _currentTab != "setup")
             return;
         if (now - _lastEngineerRefreshUtc < EngineerRefreshInterval && snapshot is not null)
             return;
@@ -210,8 +240,41 @@ public partial class MainWindow
                 "En cuanto haya sesión, el diseño se pondrá solo según sea práctica, clasificación o carrera.";
             EngineerProfileLabel.Text =
                 "Perfil del circuito: aprendiendo… da una vuelta completa y el ingeniero conocerá el circuito.";
-            EngineerAdviceLabel.Text = "Sin recomendación: faltan vueltas de referencia.";
+            EngineerAdviceLabel.Text = _engineerEnabled
+                ? "Sin recomendación: faltan vueltas de referencia."
+                : "Ingeniero desactivado: activa INGENIERO en la barra superior para ver recomendaciones. La hoja de setup funciona sin él.";
+            EngineerTimingAdviceLabel.Text = "Sin avisos de carrera por ahora.";
+            SetupDiffLabel.Text = "Sin recomendación de ajuste por ahora.";
+            SetupSectorLabel.Text = "S1 — · S2 — · S3 —\nVuelta teórica —";
+            SetupTyresLabel.Text = "Sin datos de neumático todavía.";
             UpdateSetupSheet(null, null, null);
+            return;
+        }
+
+        if (!_engineerEnabled)
+        {
+            // SETUP with the engineer off: real sheet/sectors/tyres and
+            // last-change tracking, no advisor and no voice.
+            var offSignals = _traceRecorder.Signals();
+            _setupChanges.Observe(snapshot, now, offSignals);
+            var offPlayer = snapshot.Cars.FirstOrDefault(car => car.IsPlayer);
+            EngineerSetupPlayerLabel.Text = offPlayer is null
+                ? string.Empty
+                : $"● {DriverCode(offPlayer.Driver.DisplayName)} · Nº{offPlayer.RaceNumber?.ToString(CultureInfo.InvariantCulture) ?? "—"}";
+            UpdateSetupSheet(snapshot.PlayerSetup, offPlayer, null);
+            EngineerProfileLabel.Text =
+                "Perfil del circuito: activa INGENIERO en la barra superior para que el ingeniero lo infiera de tu trazada.";
+            EngineerAdviceLabel.Text =
+                "Ingeniero desactivado: activa INGENIERO en la barra superior para ver la recomendación principal, las alternativas y los síntomas. La hoja de setup de la izquierda es telemetría real y funciona sin él.";
+            SetupDiffLabel.Text = "— (activa INGENIERO para ver actual → recomendado)";
+            UpdateSetupSideLabels(offPlayer, null);
+            EngineerLastChangeLabel.Text = _setupChanges.LastChanges.Count == 0
+                ? "Último cambio: — (aún no se ha detectado ningún cambio de setup en esta sesión)"
+                : $"Último cambio: {string.Join(", ", _setupChanges.LastChanges)}";
+            var offHistory = EngineerAdvisor.HistoryVerdicts(snapshot, _setupChanges, offSignals);
+            EngineerChangeHistoryLabel.Text = offHistory.Count == 0
+                ? string.Empty
+                : "Historial de cambios:\n" + string.Join("\n", offHistory.Select(v => $"· {v}"));
             return;
         }
 
@@ -247,9 +310,16 @@ public partial class MainWindow
             .ToArray();
         if (recommendations.Length == 0)
             recommendations = allRecommendations.Take(1).ToArray();
+        var previousPrincipalKey = _currentPrincipalKey;
         _currentPrincipalKey = recommendations
             .FirstOrDefault(r => r.IsSetupChange && !r.IsAlternative)?.Key
             ?? recommendations.FirstOrDefault()?.Key;
+        if (_currentPrincipalKey is not null && _currentPrincipalKey != previousPrincipalKey &&
+            recommendations.FirstOrDefault() is { } principal)
+        {
+            QueueEngineerNote(
+                $"Recomendación del ingeniero: {principal.Title} — {principal.Detail}");
+        }
         SessionStatusLabel.Text =
             $"● Sesión: {snapshot.SessionDetail ?? FormatPhase(snapshot.Phase)}" +
             (snapshot.FlagLabel is not null ? $" · {snapshot.FlagLabel}" : string.Empty) +
@@ -293,7 +363,40 @@ public partial class MainWindow
             return $"{prefix}{recommendation.Title} (confianza {recommendation.Confidence}): {recommendation.Detail}";
         }));
 
+        // TIMING engineer box: race/lap notices only, never setup detail
+        // or symptom buttons. A pending setup recommendation is just a
+        // short pointer to the SETUP tab.
+        var raceNotices = recommendations
+            .Where(recommendation => !recommendation.IsSetupChange)
+            .Select(recommendation => $"{recommendation.Title}: {recommendation.Detail}")
+            .ToList();
+        if (recommendations.Any(recommendation => recommendation.IsSetupChange))
+            raceNotices.Add("⚙ Nueva recomendación de ajuste en SETUP.");
+        EngineerTimingAdviceLabel.Text = raceNotices.Count == 0
+            ? "Sin avisos de carrera por ahora."
+            : string.Join("\n\n", raceNotices);
+
+        // SETUP right column: actual → recomendado (principal first,
+        // then alternatives), sectors/theoretical and tyres.
+        var setupRecommendations = recommendations
+            .Where(recommendation => recommendation.IsSetupChange)
+            .ToArray();
+        var alternativeDiffNumber = 0;
+        SetupDiffLabel.Text = layout == EngineerLayout.Race
+            ? "En carrera el ingeniero no recomienda mejoras de setup: " +
+              "solo gaps, combustible, neumáticos y tráfico. Las mejoras " +
+              "de setup se dan en práctica y clasificación."
+            : setupRecommendations.Length == 0
+            ? "Sin cambios recomendados: se mantiene el setup actual."
+            : string.Join("\n", setupRecommendations.Select(recommendation =>
+                $"{(recommendation.IsAlternative ? $"Alt. {++alternativeDiffNumber}: " : "▶ ")}{recommendation.Title}  (confianza {recommendation.Confidence})"));
+        UpdateSetupSideLabels(player, report);
+
         // Voice: event logic decides, retained data stays silent.
+        // On TIMING a setup recommendation is announced briefly (the
+        // detail lives in SETUP); on SETUP the full VoiceText is spoken.
+        // The anti-spam key stays the recommendation key either way, so
+        // switching tabs never re-announces the same recommendation.
         var first = recommendations.FirstOrDefault();
         var behind = player?.OverallPosition is int playerPosition
             ? snapshot.Cars
@@ -311,11 +414,80 @@ public partial class MainWindow
             player?.CompletedLaps,
             player?.BestLap,
             first?.Key,
-            first?.VoiceText,
+            first is { IsSetupChange: true } && _currentTab == "timing"
+                ? "Nueva recomendación de ajuste en la pestaña setup."
+                : first?.VoiceText,
             player?.IntervalGap?.Value,
             behind?.IntervalGap?.Value), now);
         if (phrase is not null)
             SpeakEngineer(phrase);
+    }
+
+
+    /// <summary>
+    /// SETUP right column below actual→recomendado: your best sectors
+    /// with rank and the theoretical lap, plus tyre compound/age,
+    /// surface/inner temperatures, wear and live pressures. Every value
+    /// is real telemetry or "—": nothing is invented when the source
+    /// does not report it. Works with the engineer off (report null:
+    /// sectors come straight from the player car).
+    /// </summary>
+    private void UpdateSetupSideLabels(
+        CarTelemetry? player, EngineerSectorReport? report)
+    {
+        var sectorLines = new List<string>();
+        for (var index = 0; index < 3; index++)
+        {
+            var best = report is not null
+                ? report.Sectors[index].PlayerBest
+                : index switch
+                {
+                    0 => player?.BestSector1Time,
+                    1 => player?.BestSector2Time,
+                    _ => player?.BestSector3Time
+                };
+            var rank = report?.Sectors[index].PlayerRank;
+            var weak = report?.Sectors[index].IsWeakest == true;
+            sectorLines.Add(
+                $"S{index + 1}  {FormatSector(best)}" +
+                (rank is int sectorRank ? $"  · P{sectorRank}" : string.Empty) +
+                (weak ? "  ⚠ sector débil" : string.Empty));
+        }
+
+        var theoretical = report?.TheoreticalBestLap ??
+            (player?.BestSector1Time is { } s1 && player.BestSector2Time is { } s2 &&
+             player.BestSector3Time is { } s3
+                ? s1 + s2 + s3
+                : (TimeSpan?)null);
+        sectorLines.Add(
+            $"Vuelta teórica  {FormatLapTime(theoretical)}" +
+            (player?.BestLap is not null
+                ? $"  · tu mejor {FormatLapTime(player.BestLap)}"
+                : string.Empty));
+        SetupSectorLabel.Text = string.Join("\n", sectorLines);
+
+        if (player is null)
+        {
+            SetupTyresLabel.Text = "La fuente no identifica tu coche.";
+            return;
+        }
+
+        string Wheels(IReadOnlyList<double>? values, string format, string unit) =>
+            values is { Count: 4 }
+                ? string.Join(" · ", new[] { "FL", "FR", "RL", "RR" }
+                    .Select((wheel, i) =>
+                        $"{wheel} {values[i].ToString(format, CultureInfo.InvariantCulture)}{unit}"))
+                : "—";
+        var tyreLines = new List<string>
+        {
+            $"{player.TyreCompound ?? "—"}" +
+            (player.TyreAgeLaps is int age ? $" · {TyreAgeText(age)}" : string.Empty),
+            $"Superficie: {Wheels(player.TyreSurfaceTempsC, "0", "°C")}",
+            $"Interior:   {Wheels(player.TyreInnerTempsC, "0", "°C")}",
+            $"Desgaste:   {Wheels(player.TyreWearPercent, "0", "%")}",
+            $"Presiones:  {Wheels(player.TyrePressuresBar, "0.00", " bar")}"
+        };
+        SetupTyresLabel.Text = string.Join("\n", tyreLines);
     }
 
     private void UpdateEngineerCenter(
@@ -377,11 +549,21 @@ public partial class MainWindow
         {
             var sector = report.Sectors[index];
             timeLabels[index].Text = FormatSector(sector.PlayerBest);
-            var accent = sector.IsWeakest ? YellowBrush : GreenBrush;
+            // F1 sector pattern, same as the tower: purple = session
+            // best, green = personal best, yellow = slower. A purple
+            // sector must never render green just for not being weakest.
+            var sectorColour = player is null
+                ? SectorColour.Unknown
+                : EngineerSectorAnalyzer.ColourForValue(
+                    player, index + 1, sector.PlayerBest, report);
+            var accent = SectorBrush(sectorColour);
             cards[index].BorderBrush = sector.PlayerBest is null ? PanelBorderBrushFallback : accent;
-            chips[index].Background = sector.IsWeakest
-                ? new SolidColorBrush(Color.FromRgb(0x3A, 0x2E, 0x08))
-                : new SolidColorBrush(Color.FromRgb(0x12, 0x3B, 0x2A));
+            chips[index].Background = sectorColour switch
+            {
+                SectorColour.Purple => new SolidColorBrush(Color.FromRgb(0x2E, 0x1A, 0x47)),
+                SectorColour.Yellow => new SolidColorBrush(Color.FromRgb(0x3A, 0x2E, 0x08)),
+                _ => new SolidColorBrush(Color.FromRgb(0x12, 0x3B, 0x2A))
+            };
             noteLabels[index].Text = sector.PlayerBest is null
                 ? "sin datos: completa una vuelta"
                 : $"{(sector.IsWeakest ? "⚠ " : "✓ ")}{(sector.PlayerRank is int rank ? $"P{rank}" : "—")}" +
@@ -404,7 +586,9 @@ public partial class MainWindow
             // positive deltas; for negative ones it is moved to the left
             // half and right-aligned against the zero line.
             var bar = bars[index];
-            var halfWidth = Math.Max(60, (EngineerPanel.ActualWidth / 3) - 90);
+            // Two-column TIMING (tower | centre): the delta half-column
+            // is roughly a fifth of the panel; keep bars inside it.
+            var halfWidth = Math.Max(60, (EngineerPanel.ActualWidth * 0.20) - 60);
             bar.Width = delta is double deltaValue
                 ? Math.Clamp(Math.Abs(deltaValue) / maxDelta, 0, 1) * halfWidth
                 : 0;
@@ -902,13 +1086,34 @@ public partial class MainWindow
 
     private IReadOnlyList<TReS.TrackData.TrackCoordinate>? _miniMapPoints;
     private string? _miniMapKey;
+    private TReS.TrackData.TrackDefinition? _miniMapDefinition;
 
     private IReadOnlyList<TReS.TrackData.TrackCoordinate>? OutlinePoints(SessionSnapshot snapshot)
     {
         var key = $"{snapshot.SimulatorId}|{snapshot.TrackId}|{snapshot.TrackName}|{snapshot.TrackLayout}";
-        if (key == _miniMapKey && _miniMapPoints is not null)
+        // Never cache the outline by circuit key alone: when learning
+        // closes a lap the catalog reloads with a new definition for the
+        // same circuit, and a key-only cache kept drawing the old,
+        // deformed outline in the mini-map while MAPA showed the new
+        // one (Ivan, Catalunya). Resolve the definition every draw
+        // (4 Hz) and cache only while it is the same object.
+        if (_screenshotPath is null &&
+            _trackCatalog.TryGet(snapshot.SimulatorId, snapshot.TrackId,
+                snapshot.TrackName, snapshot.TrackLayout, out var current) &&
+            current is not null && current.Centerline.Count >= 20)
+        {
+            if (key == _miniMapKey && ReferenceEquals(current, _miniMapDefinition) &&
+                _miniMapPoints is not null)
+                return _miniMapPoints;
+            _miniMapKey = key;
+            _miniMapDefinition = current;
+            _miniMapPoints = current.Centerline;
+            return _miniMapPoints;
+        }
+        if (key == _miniMapKey && _miniMapPoints is not null && _screenshotPath is not null)
             return _miniMapPoints;
         _miniMapKey = key;
+        _miniMapDefinition = null;
         if (_screenshotPath is not null)
         {
             // Demo outline for screenshot review only; never persisted.
@@ -923,12 +1128,7 @@ public partial class MainWindow
             return _miniMapPoints;
         }
 
-        _miniMapPoints = _trackCatalog.TryGet(
-                snapshot.SimulatorId, snapshot.TrackId, snapshot.TrackName,
-                snapshot.TrackLayout, out var definition) &&
-            definition is not null && definition.Centerline.Count >= 20
-            ? definition.Centerline
-            : null;
+        _miniMapPoints = null;
         return _miniMapPoints;
     }
 
@@ -988,74 +1188,88 @@ public partial class MainWindow
             return;
         }
 
-        var projected = ProjectPoints(points, width, height, 16);
-        var sectorBrushes = new Brush[]
-        {
-            report.Sectors[0].IsWeakest ? YellowBrush : GreenBrush,
-            report.Sectors[1].IsWeakest ? YellowBrush : GreenBrush,
-            report.Sectors[2].IsWeakest ? YellowBrush : GreenBrush
-        };
-        for (var sector = 0; sector < 3; sector++)
-        {
-            var from = projected.Count * sector / 3;
-            var to = sector == 2 ? projected.Count : projected.Count * (sector + 1) / 3 + 1;
-            var segment = new PointCollection();
-            for (var i = from; i < Math.Min(to, projected.Count); i++)
-                segment.Add(projected[i]);
-            if (sector == 2 && projected.Count > 0)
-                segment.Add(projected[0]);
-            EngineerMiniMap.Children.Add(new Polyline
-            {
-                Points = segment,
-                Stroke = sectorBrushes[sector],
-                StrokeThickness = 3.5,
-                StrokeLineJoin = PenLineJoin.Round
-            });
-        }
+        // Same map as MAPA/TIMING (TrackMapStyle): blueprint grid, glow +
+        // cyan closed outline, uniform scale. Sector strength stays in the
+        // legend/cards, not as a different green/yellow circuit shape.
+        EngineerMiniMap.Background = TrackMapStyle.Background;
+        if (!TrackMapStyle.TryViewport(points, width, height, out var viewport, margin: 14))
+            return;
+        TrackMapStyle.AddGrid(EngineerMiniMap, width, height);
+        TrackMapStyle.AddOutline(EngineerMiniMap, viewport, points, closed: true);
 
         foreach (var car in snapshot.Cars)
         {
-            if (car.LapProgress is not double progress)
+            // Exact XY when the source gives it; otherwise arc-length
+            // projection by lap progress (never by point index).
+            TrackCoordinate? coordinate = null;
+            var world = car.WorldPosition ?? car.Position;
+            var definition = _miniMapDefinition;
+            // Same placement as MAPA: calibration transform when the
+            // definition has one, raw XY only for learned outlines, and
+            // lap-progress fallback when the XY is implausible on this
+            // circuit (paused/menu origin stack) instead of clipping
+            // every marker outside the mini-map.
+            if (world is { Kind: PositionKind.World3D, X: double wx, Y: double wy, Z: double wz } &&
+                definition?.Calibration is not null &&
+                TrackMapTransform.TryCreate(definition.Calibration, out var transform) &&
+                transform is not null &&
+                transform.TryProject(wx, wy, wz, out var calibrated))
+                coordinate = calibrated;
+            else if (world is { Kind: PositionKind.World3D, X: double rx, Z: double rz } &&
+                     definition is { IsLearnedOutline: true })
+                coordinate = new TrackCoordinate(rx, rz);
+            if (coordinate is TrackCoordinate exact &&
+                !TrackMapProjection.IsPlausibleOnTrack(points, exact))
+                coordinate = null;
+            if (coordinate is null && car.LapProgress is double progress &&
+                definition is not null &&
+                TrackMapProjection.TryProjectProgress(definition, progress, out var projectedPoint))
+                coordinate = projectedPoint;
+            if (coordinate is not TrackCoordinate at)
                 continue;
-            var index = Math.Clamp(
-                (int)(progress * projected.Count), 0, projected.Count - 1);
-            var point = projected[index];
+            var point = TrackMapStyle.ToCanvas(viewport, at);
             var isPlayer = car.IsPlayer;
+            var size = isPlayer ? 24d : car.OverallPosition == 1 ? 20d : 18d;
             var dot = new Ellipse
             {
-                Width = isPlayer ? 15 : 7,
-                Height = isPlayer ? 15 : 7,
-                Fill = isPlayer ? CyanBrush : GreyBrush,
-                Stroke = Brushes.White,
-                StrokeThickness = isPlayer ? 2 : 0.8
+                Width = size,
+                Height = size,
+                Fill = GetCarBrush(car),
+                Stroke = isPlayer ? CyanBrush : car.OverallPosition == 1 ? GoldBrush : MarkerStrokeBrush,
+                StrokeThickness = isPlayer || car.OverallPosition == 1 ? 2.5 : 1.5
             };
-            Canvas.SetLeft(dot, point.X - dot.Width / 2);
-            Canvas.SetTop(dot, point.Y - dot.Height / 2);
+            Canvas.SetLeft(dot, point.X - size / 2);
+            Canvas.SetTop(dot, point.Y - size / 2);
             EngineerMiniMap.Children.Add(dot);
+            var label = new TextBlock
+            {
+                Text = car.OverallPosition?.ToString(CultureInfo.InvariantCulture) ?? "—",
+                Foreground = MarkerLabelBrush, FontSize = 10, FontWeight = FontWeights.Bold,
+                Width = size, TextAlignment = TextAlignment.Center, IsHitTestVisible = false
+            };
+            Canvas.SetLeft(label, Math.Clamp(point.X - size / 2, 0, Math.Max(0, width - size)));
+            Canvas.SetTop(label, Math.Clamp(point.Y - 7, 0, Math.Max(0, height - 14)));
+            EngineerMiniMap.Children.Add(label);
             if (isPlayer)
             {
-                var label = new Border
+                var name = new TextBlock
                 {
-                    Background = CyanBrush,
-                    CornerRadius = new CornerRadius(4),
-                    Padding = new Thickness(6, 1, 6, 1),
-                    Child = new TextBlock
-                    {
-                        Text = "TÚ",
-                        FontSize = 10,
-                        FontWeight = FontWeights.Bold,
-                        Foreground = new SolidColorBrush(Color.FromRgb(0x04, 0x26, 0x3A))
-                    }
+                    Text = car.Driver.DisplayName, Foreground = CyanBrush,
+                    FontSize = 11, FontWeight = FontWeights.Bold, IsHitTestVisible = false
                 };
-                Canvas.SetLeft(label, point.X + 10);
-                Canvas.SetTop(label, point.Y - 10);
-                EngineerMiniMap.Children.Add(label);
+                var nameWidth = Math.Max(40, name.Text.Length * 7 + 8);
+                var nameX = point.X + size / 2 + 4;
+                if (nameX + nameWidth > width)
+                    nameX = Math.Max(0, point.X - size / 2 - 4 - nameWidth);
+                Canvas.SetLeft(name, nameX);
+                Canvas.SetTop(name, Math.Clamp(point.Y - 8, 0, Math.Max(0, height - 16)));
+                EngineerMiniMap.Children.Add(name);
             }
         }
 
         var weakest = report.WeakestSector;
         EngineerMiniMapLegend.Text =
-            "● S1  ● S2  ● S3" +
+            "Mismo mapa que MAPA · ● S1  ● S2  ● S3" +
             (weakest is not null ? $"   ⚠ Sector débil: S{weakest.Sector}" : string.Empty);
     }
 
@@ -1076,7 +1290,7 @@ public partial class MainWindow
         TopOutlineCanvas.Children.Add(new Polyline
         {
             Points = collection,
-            Stroke = CyanBrush,
+            Stroke = TrackMapStyle.Line,
             StrokeThickness = 1.6,
             StrokeLineJoin = PenLineJoin.Round
         });

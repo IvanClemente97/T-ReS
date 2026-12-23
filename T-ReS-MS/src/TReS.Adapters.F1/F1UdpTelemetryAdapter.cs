@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using System.Net;
 using System.Net.Sockets;
@@ -25,7 +26,7 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
     private F1LapDataPacket? _lapData;
     private F1MotionPacket? _motion;
     private DateTimeOffset _motionReceived;
-    private F1FastestLapEventPacket? _fastestLap;
+    private F1EventPacket? _fastestLap;
     private DateTimeOffset _fastestLapReceived;
     private DateTimeOffset _lapDataReceived;
     private ulong? _activeSessionUid;
@@ -43,6 +44,9 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
     private DateTimeOffset _carDamageReceived;
     private DateTimeOffset _carStatusReceived;
     private readonly Dictionary<byte, F1SessionHistoryPacket> _historyByCar = new();
+    private readonly List<SessionEventRecord> _events = new();
+    private F1FinalClassificationPacket? _finalClassification;
+    private F1TyreSetsPacket? _playerTyreSets;
     private readonly List<TimeSpan> _playerLapHistory = new();
     private byte? _playerHistoryIndex;
     private int? _lastPlayerCompletedLaps;
@@ -196,7 +200,7 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
                 _diagnostics.Format = (ushort)(payload[0] | (payload[1] << 8));
         }
 
-        if (packetId is not (0 or 1 or 2 or 3 or 4 or 5 or 6 or 7 or 11))
+        if (packetId is not (0 or 1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 10 or 11 or 12))
             return;
 
         if (!F1UdpPacketParser.TryParse(payload, out var packet, out var rejectionReason) || packet is null)
@@ -289,14 +293,35 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
                 }
 
                 break;
-            case F1FastestLapEventPacket fastestLap when fastestLap.EventCode == "FTLP" && fastestLap.LapTimeSeconds is > 0:
-                _fastestLap = fastestLap;
-                _fastestLapReceived = now;
+            case F1EventPacket sessionEvent:
+                // Buttons fire constantly and carry no session meaning.
+                if (sessionEvent.EventCode != "BUTN")
+                {
+                    _events.Add(F1SnapshotMapper.ToSessionEvent(sessionEvent, NameOfCar));
+                    if (_events.Count > 500)
+                        _events.RemoveRange(0, _events.Count - 500);
+                }
+
+                if (sessionEvent.EventCode == "FTLP" && sessionEvent.LapTimeSeconds is > 0)
+                {
+                    _fastestLap = sessionEvent;
+                    _fastestLapReceived = now;
+                }
+
+                break;
+            case F1FinalClassificationPacket finalClassification:
+                _finalClassification = finalClassification;
+                break;
+            case F1TyreSetsPacket tyreSets when tyreSets.CarIndex == tyreSets.Header.PlayerCarIndex:
+                _playerTyreSets = tyreSets;
                 break;
         }
 
         TryPublishSnapshot(now);
     }
+
+    private string? NameOfCar(byte index) =>
+        _participants?.Participants.FirstOrDefault(p => p.Index == index)?.Name;
 
     private string BuildDetailDiagnostics()
     {
@@ -314,7 +339,7 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
             if (_diagnostics.TrackId is sbyte trackId)
                 builder.Append(CultureInfo.InvariantCulture, $" · circuito id {trackId}");
             builder.Append(" · paquetes:");
-            foreach (var id in new byte[] { 0, 1, 2, 4, 5, 6, 7, 10, 11 })
+            foreach (var id in new byte[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12 })
             {
                 var received = _diagnostics.Received.GetValueOrDefault(id);
                 var rejected = _diagnostics.Rejected.GetValueOrDefault(id);
@@ -327,7 +352,10 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
                     5 => "CarSetups",
                     6 => "CarTelemetry",
                     7 => "CarStatus",
+                    3 => "Event",
+                    8 => "FinalClassification",
                     10 => "CarDamage",
+                    12 => "TyreSets",
                     _ => "History"
                 };
                 builder.Append(CultureInfo.InvariantCulture, $" {name} {received}");
@@ -418,6 +446,9 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
         _carDamage = null;
         _carDamageReceived = default;
         _historyByCar.Clear();
+        _events.Clear();
+        _finalClassification = null;
+        _playerTyreSets = null;
         _playerLapHistory.Clear();
         _playerHistoryIndex = null;
         _lastPlayerCompletedLaps = null;
@@ -462,6 +493,16 @@ public sealed class F1UdpTelemetryAdapter : ITelemetryAdapter
             snapshot is null)
             return;
 
+        snapshot = snapshot with
+        {
+            Events = _events.ToArray(),
+            FinalClassification = _finalClassification is null
+                ? null
+                : F1SnapshotMapper.ToFinalClassification(_finalClassification),
+            PlayerTyreSets = _playerTyreSets is null
+                ? Array.Empty<TyreSetSummary>()
+                : F1SnapshotMapper.ToTyreSets(_playerTyreSets)
+        };
         var result = _snapshotStore.Publish(snapshot, now, _maximumAge);
         if (result.Status != SnapshotPublishStatus.Accepted &&
             result.Status != SnapshotPublishStatus.OutOfOrder)

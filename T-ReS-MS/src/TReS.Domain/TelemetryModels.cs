@@ -139,6 +139,18 @@ public sealed record CarTelemetry(
 
     /// <summary>Tyre wear percent in FL, FR, RL, RR order (F1 Car Damage), when reported.</summary>
     public IReadOnlyList<double>? TyreWearPercent { get; init; }
+
+    /// <summary>Fuel in tank in litres when the simulator reports volume (LMU/rF2/AMS2/AC), never converted to kg.</summary>
+    public double? FuelLiters { get; init; }
+
+    /// <summary>Fuel/battery fraction percent when reported as a fraction (ISI scoring mFuelFraction).</summary>
+    public double? FuelFractionPercent { get; init; }
+
+    /// <summary>LMU virtual energy percent, when reported. Not fuel and never presented as fuel.</summary>
+    public double? VirtualEnergyPercent { get; init; }
+
+    /// <summary>True when the simulator reports the car in pit lane/garage.</summary>
+    public bool? InPits { get; init; }
 }
 
 /// <summary>
@@ -182,6 +194,13 @@ public sealed record SessionSnapshot(
     IReadOnlyList<CarTelemetry> Cars)
 {
     public string? SessionId { get; init; }
+
+    /// <summary>
+    /// True only for the integrated synthetic mode (EPIC-5). Synthetic
+    /// snapshots must never be recorded as a real session nor used to
+    /// learn a real track outline.
+    /// </summary>
+    public bool IsSynthetic { get; init; }
     public string? TrackId { get; init; }
     public bool IsProvisional { get; init; }
     public SessionPhase Phase { get; init; } = SessionPhase.Unknown;
@@ -226,6 +245,22 @@ public sealed record SessionSnapshot(
 
     /// <summary>Flag/safety-car label when reported, e.g. "Bandera verde", "Safety car".</summary>
     public string? FlagLabel { get; init; }
+
+    /// <summary>Session events accumulated so far (F1 Event packet), chronological.</summary>
+    public IReadOnlyList<SessionEventRecord> Events { get; init; } = Array.Empty<SessionEventRecord>();
+
+    /// <summary>Official final classification when the game sent it (F1 PacketId 8); null before that.</summary>
+    public IReadOnlyList<FinalClassificationEntry>? FinalClassification { get; init; }
+
+    /// <summary>Player tyre sets when reported (F1 Tyre Sets, PacketId 12).</summary>
+    public IReadOnlyList<TyreSetSummary> PlayerTyreSets { get; init; } = Array.Empty<TyreSetSummary>();
+
+    /// <summary>Completed laps per participant id (Session History), for history recording.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<LapRecord>> LapHistoryByParticipant { get; init; } =
+        new Dictionary<string, IReadOnlyList<LapRecord>>();
+
+    /// <summary>UDP packet format in use (F1: 2023-2026), when known.</summary>
+    public int? PacketFormat { get; init; }
 }
 
 public enum AdapterConnectionState

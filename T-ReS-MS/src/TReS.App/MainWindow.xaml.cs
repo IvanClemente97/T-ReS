@@ -5,17 +5,17 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
-using TReS.Adapters.ACC;
-using TReS.Adapters.AC1;
 using TReS.Adapters.EVO;
 using TReS.Adapters.F1;
 using TReS.Adapters.LMU;
+using TReS.Adapters.Simulators;
 using TReS.Domain;
 using TReS.Diagnostics;
 using TReS.Telemetry;
@@ -66,6 +66,7 @@ public partial class MainWindow : Window
     private string? _paceSignature;
     private IReadOnlyList<TimeSpan> _lastPaceHistory = Array.Empty<TimeSpan>();
     private readonly TelemetryCoordinator _coordinator;
+    private readonly SyntheticTelemetryAdapter _syntheticAdapter = new();
     private readonly IReadOnlyList<ITelemetryAdapter> _adapters;
     private readonly TelemetryDiagnosticsCollector _diagnosticsCollector;
     private TrackDefinitionCatalog _trackCatalog;
@@ -73,6 +74,32 @@ public partial class MainWindow : Window
     private readonly string _trackDirectory;
     private readonly Dictionary<string, Brush> _teamBrushes = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<MarkerVisual> _markerPool = new();
+    private readonly MapMarkerInterpolator _markerInterpolator = new();
+    private IReadOnlyList<CanvasMarker> _targetMarkers = Array.Empty<CanvasMarker>();
+    // Per-car class chip for the map (fill colour + "Hyper P2" label),
+    // rebuilt per snapshot in UpdateMarkers, read per frame in
+    // ApplyMarkers without allocations.
+    private readonly Dictionary<string, (Brush Fill, string Label)> _markerClassInfo = new();
+    private readonly List<MapMarkerInterpolator.Point> _pointBuffer = new();
+    private readonly List<CanvasMarker> _markerBuffer = new();
+    // Fast map path: once a usable track definition + viewport are on
+    // screen, a new snapshot only moves markers. The full RenderMap
+    // (catalog, overlay, bounds over the whole centerline, labels) runs
+    // at most once a second to revalidate, not on every snapshot.
+    private string? _fastMapIdentityKey;
+    private TrackDefinition? _fastMapDefinition;
+    private MapViewportTransform _fastMapViewport;
+    private double _fastMapWidth;
+    private double _fastMapHeight;
+    private bool _fastMapShowImage;
+    private bool _fastMapShowOutline;
+    private DateTimeOffset _fastMapValidUntilUtc = DateTimeOffset.MinValue;
+    // Visible perf diagnostics: render fps, snapshots/s, UI frame cost.
+    private int _perfFrames;
+    private int _perfSnapshots;
+    private double _perfFrameMilliseconds;
+    private DateTimeOffset _perfWindowStartUtc = DateTimeOffset.UtcNow;
+    private static readonly System.Diagnostics.Stopwatch RenderClock = System.Diagnostics.Stopwatch.StartNew();
 
     private bool _isClosing;
     private bool _renderingSubscribed;
@@ -85,6 +112,13 @@ public partial class MainWindow : Window
     // game freezes the last snapshot for review instead of blanking the
     // dashboard; "Cerrar carrera" clears it and a new session resets it.
     private readonly RetainedSessionTracker _sessionTracker = new();
+
+    // History recording: local Node.js + SQLite sidecar, fed with live
+    // snapshots only (never retained/demo). Failures surface as a status
+    // text and never block the live reader.
+    private readonly HistoryClient _historyClient = new();
+    private readonly HistoryRecorder _historyRecorder;
+    private readonly List<string> _pendingEngineerNotes = new();
     private SessionRetentionState _retentionState = SessionRetentionState.Waiting;
     private string? _lastRenderedSnapshotKey;
     private string _lastMapLabelSignature = string.Empty;
@@ -121,9 +155,14 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        (_screenshotPath, _screenshotTab, _screenshotEngineer) = ParseScreenshotArgs(Environment.GetCommandLineArgs());
+        (_screenshotPath, _screenshotTab, _screenshotEngineer, var screenshotSize) = ParseScreenshotArgs(Environment.GetCommandLineArgs());
+        if (screenshotSize is { } captureSize)
+        {
+            Width = captureSize.Width;
+            Height = captureSize.Height;
+        }
         _settings = TelemetryAppSettings.Load(out var settingsError);
-        _adapters = CreateAdapters(_settings);
+        _adapters = CreateAdapters(_settings, _syntheticAdapter);
         _coordinator = new TelemetryCoordinator(
             _adapters,
             TimeSpan.FromMilliseconds(16),
@@ -137,12 +176,17 @@ public partial class MainWindow : Window
         AdapterStatusItems.ItemsSource = _adapterRows;
         AdapterDetailItems.ItemsSource = _adapterRows;
         SessionAdapterItems.ItemsSource = _adapterRows;
+        _historyRecorder = new HistoryRecorder(_historyClient);
+        HistoryPanel.Attach(_historyClient);
+        HistoryMaxSessionsBox.Text = _settings.HistoryMaxSessions.ToString(CultureInfo.InvariantCulture);
+        HistoryMaxMegabytesBox.Text = _settings.HistoryMaxMegabytes.ToString(CultureInfo.InvariantCulture);
         InitializeEngineer();
 
         MapCanvas.SizeChanged += (_, _) =>
         {
             // A resize changes the viewport: repaint even without new telemetry.
             _forceStaticRebuild = true;
+            _fastMapIdentityKey = null;
             _lastRenderedSnapshotKey = null;
         };
         PaceCanvas.SizeChanged += (_, _) =>
@@ -168,6 +212,8 @@ public partial class MainWindow : Window
             }
 
             _demoSnapshot = BuildDemoSnapshot();
+            if (_screenshotTab == "historial")
+                HistoryPanel.LoadDemoData();
             DemoBadge.Visibility = Visibility.Visible;
             Title = "T-ReS MS — captura con datos de ejemplo";
         }
@@ -182,12 +228,16 @@ public partial class MainWindow : Window
         return brush;
     }
 
-    private static IReadOnlyList<ITelemetryAdapter> CreateAdapters(TelemetryAppSettings settings)
+    private static IReadOnlyList<ITelemetryAdapter> CreateAdapters(
+        TelemetryAppSettings settings, SyntheticTelemetryAdapter syntheticAdapter)
     {
         var adapters = new List<ITelemetryAdapter>
         {
-            new LmuUdpTelemetryAdapter(settings.LmuPort),
-            new AccUdpTelemetryAdapter(
+            // Integrated synthetic mode (EPIC-5): registered but idle until
+            // started from Ajustes; its snapshots are marked IsSynthetic.
+            syntheticAdapter,
+            new LmuTelemetryAdapter(settings.LmuPort),
+            new AccTelemetryAdapter(
                 settings.AccHost,
                 settings.AccPort,
                 settings.AccDisplayName,
@@ -195,11 +245,11 @@ public partial class MainWindow : Window
                 settings.AccCommandPassword,
                 settings.AccRealtimeIntervalMilliseconds),
             new F1UdpTelemetryAdapter(settings.F1Port),
-            new EvoSharedMemoryTelemetryAdapter(serverLogPath: settings.EvoServerLogPath)
+            new Ac1TelemetryAdapter(settings.Ac1SnapshotPath, settings.CspPort),
+            new EvoSharedMemoryTelemetryAdapter(serverLogPath: settings.EvoServerLogPath),
+            new Rf2TelemetryAdapter(),
+            new Ams2TelemetryAdapter()
         };
-
-        if (!string.IsNullOrWhiteSpace(settings.Ac1SnapshotPath))
-            adapters.Add(new Ac1JsonTelemetryAdapter(settings.Ac1SnapshotPath));
 
         return adapters;
     }
@@ -225,6 +275,13 @@ public partial class MainWindow : Window
             _renderingSubscribed = true;
         }
 
+        _ = Task.Run(async () =>
+        {
+            await _historyClient.EnsureStartedAsync();
+            await _historyClient.ApplyRetentionAsync(
+                _settings.HistoryMaxSessions,
+                (long)_settings.HistoryMaxMegabytes * 1024 * 1024);
+        });
         try
         {
             await _coordinator.StartAsync();
@@ -241,8 +298,34 @@ public partial class MainWindow : Window
 
     private void OnRendering(object? sender, EventArgs e)
     {
-        if (!_isClosing)
-            RefreshDashboard();
+        if (_isClosing)
+            return;
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        RefreshDashboard();
+        _perfFrames++;
+        _perfFrameMilliseconds +=
+            System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        UpdatePerfDiagnostics();
+    }
+
+    private void UpdatePerfDiagnostics()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var elapsed = (now - _perfWindowStartUtc).TotalSeconds;
+        if (elapsed < 1)
+            return;
+        var fps = _perfFrames / elapsed;
+        var snapshots = _perfSnapshots / elapsed;
+        var frameMs = _perfFrames == 0 ? 0 : _perfFrameMilliseconds / _perfFrames;
+        PerfLabel.Text = $"{fps:0} fps";
+        PerfSettingsLabel.Text =
+            $"Mapa: {fps:0} fotogramas/s · datos nuevos {snapshots:0}/s · " +
+            $"coste medio de fotograma en la interfaz {frameMs:0.0} ms. " +
+            "Si los fotogramas bajan de 50 con datos a 60/s, manda captura de esta línea.";
+        _perfFrames = 0;
+        _perfSnapshots = 0;
+        _perfFrameMilliseconds = 0;
+        _perfWindowStartUtc = now;
     }
 
     private async void OnClosing(object? sender, CancelEventArgs e)
@@ -267,6 +350,16 @@ public partial class MainWindow : Window
             // Shutdown continues even if a telemetry adapter fails to stop cleanly.
         }
 
+        try
+        {
+            await _historyRecorder.ShutdownAsync();
+        }
+        catch
+        {
+            // History shutdown never blocks closing the app.
+        }
+
+        _historyClient.Dispose();
         _voiceService?.Dispose();
         Closing -= OnClosing;
         Close();
@@ -278,14 +371,35 @@ public partial class MainWindow : Window
     private void RefreshDashboard()
     {
         var now = DateTimeOffset.UtcNow;
-        var fresh = _demoSnapshot ?? SelectSnapshot(
-            _coordinator.GetLatestSnapshots(), _settings.PreferredSimulator);
+        var snapshots = _coordinator.GetLatestSnapshots();
+        // While the synthetic mode runs it wins on screen (with its banner)
+        // so a test is never confused with the real session behind it.
+        var fresh = _demoSnapshot
+            ?? snapshots.FirstOrDefault(snapshot => snapshot.IsSynthetic)
+            ?? SelectSnapshot(snapshots, _settings.PreferredSimulator);
+        var syntheticVisible = fresh is { IsSynthetic: true } || _syntheticAdapter.IsRunning
+            ? Visibility.Visible : Visibility.Collapsed;
+        if (SyntheticBadge.Visibility != syntheticVisible)
+            SyntheticBadge.Visibility = syntheticVisible;
         var view = _demoSnapshot is not null
             ? new RetainedSessionView(fresh, SessionRetentionState.Live, TimeSpan.Zero, false)
             : _sessionTracker.Observe(fresh, now);
         var active = view.Snapshot;
         _retentionState = view.State;
-        CloseRaceButton.IsEnabled = active is not null;
+        if (_demoSnapshot is null && fresh is not null && !fresh.IsSynthetic &&
+            view.State == SessionRetentionState.Live)
+        {
+            string[] notes;
+            lock (_pendingEngineerNotes)
+            {
+                notes = _pendingEngineerNotes.ToArray();
+                _pendingEngineerNotes.Clear();
+            }
+
+            _historyRecorder.Observe(fresh, notes);
+        }
+        if (CloseRaceButton.IsEnabled != (active is not null))
+            CloseRaceButton.IsEnabled = active is not null;
         if (view.SessionChanged)
         {
             // New race/session: never mix the previous one's pace or labels.
@@ -293,6 +407,7 @@ public partial class MainWindow : Window
             _lastPaceHistory = Array.Empty<TimeSpan>();
             _lastSessionIdentityKey = string.Empty;
             _forceStaticRebuild = true;
+            _fastMapIdentityKey = null;
             _setupChanges.Reset();
             _voiceEvents.Reset();
         }
@@ -331,6 +446,7 @@ public partial class MainWindow : Window
             RenderEmptyMap(
                 $"La aplicación está escuchando. Esperando datos válidos del simulador.\n{ListeningText()}");
             UpdateEngineer(null, retained: false, now);
+            SpotterPanel.Observe(null, retained: false, now, uiVisible: _currentTab == "spotter");
             return;
         }
 
@@ -340,9 +456,24 @@ public partial class MainWindow : Window
         var snapshotKey =
             $"{active.SimulatorId}|{active.SourceTimestamp.UtcTicks}|{active.TrackId}|{active.TrackLayout}" +
             $"|{MapCanvas.ActualWidth:0}x{MapCanvas.ActualHeight:0}|img:{ShowReferenceImage}|outline:{ShowOutline}";
-        if (snapshotKey != _lastRenderedSnapshotKey)
+        // Advance FIRST, every display frame, then ingest the newest
+        // snapshot. The old order (ingest on every snapshot, advance only
+        // when the snapshot had not changed) reset the interpolation
+        // segment at fraction 0 on almost every frame when data arrives
+        // at poll rate (~60 Hz LMU native): markers only moved on the
+        // beat between poll and display, the 10-15 fps Ivan saw.
+        // Only the visible tab updates its UI. Hidden panels keep the
+        // shared snapshot and catch up on entry (SetTab forces a
+        // refresh); recording/engineer trace/spotter voice continue.
+        var mapVisible = _currentTab is "timing" or "mapa" &&
+                         !(_engineerEnabled && _currentTab == "timing") &&
+                         _currentTab != "telemetria";
+        if (mapVisible)
+            AdvanceMarkerInterpolation();
+        if (mapVisible && snapshotKey != _lastRenderedSnapshotKey)
         {
             _lastRenderedSnapshotKey = snapshotKey;
+            _perfSnapshots++;
             RenderMap(active);
         }
 
@@ -369,24 +500,99 @@ public partial class MainWindow : Window
                 $"{SimulatorDisplayName(active.SimulatorId)} · {track} · {FormatPhase(active.Phase)} · {active.Cars.Count} pilotos";
             SessionClockLabel.Text = FormatSessionClock(active);
             PlayerLapLabel.Text = FormatPlayerLap(active);
-            SessionDetailLabel.Text = BuildSessionDetail(active, track);
+            if (_currentTab == "sesion")
+                SessionDetailLabel.Text = BuildSessionDetail(active, track);
         }
 
         if (now - _lastClassificationRefreshUtc >= ClassificationRefreshInterval)
         {
             _lastClassificationRefreshUtc = now;
-            UpdateTower(active, view.State == SessionRetentionState.Retained);
-            UpdatePlayerPanel(active);
+            // Tower only where it is on screen; TU COCHE only in
+            // TIMING/TELEMETRÍA. In HISTORIAL/SETUP/SPOTTER/SESIÓN/
+            // AJUSTES both were rebuilt at 10 Hz for nobody.
+            if (_currentTab is "timing" or "telemetria" or "estrategia")
+                UpdateTower(active, view.State == SessionRetentionState.Retained);
+            if (_currentTab is "timing" or "telemetria")
+                UpdatePlayerPanel(active);
         }
 
         // Engineer text/voice at most 4 Hz, independent of the 60 Hz map.
         UpdateEngineer(active, view.State == SessionRetentionState.Retained, now);
+        SpotterPanel.Observe(active, view.State == SessionRetentionState.Retained, now, uiVisible: _currentTab == "spotter");
     }
 
     private static string FormatRetainedAge(TimeSpan age) =>
         age.TotalMinutes >= 1
             ? $"{(int)age.TotalMinutes} min {age.Seconds:00} s"
             : $"{Math.Max(0, (int)age.TotalSeconds)} s";
+
+    private async void OnHistoryRetentionSaveClicked(object sender, RoutedEventArgs e)
+    {
+        if (!int.TryParse(HistoryMaxSessionsBox.Text, out var maxSessions) ||
+            !int.TryParse(HistoryMaxMegabytesBox.Text, out var maxMegabytes))
+        {
+            HistorySettingsLabel.Text = "Retención no guardada: escribe números enteros de sesiones y MB.";
+            return;
+        }
+
+        var error = TelemetryAppSettings.SaveHistoryPreferences(maxSessions, maxMegabytes);
+        HistorySettingsLabel.Text = error is null
+            ? $"Retención guardada: últimas {Math.Clamp(maxSessions, 1, 1000)} sesiones o " +
+              $"{Math.Clamp(maxMegabytes, 16, 102400)} MB. Las favoritas no se borran. " +
+              $"Base de datos: {HistoryClient.DatabasePath}"
+            : $"No se pudo guardar la retención: {error}";
+        if (error is null)
+            await _historyClient.ApplyRetentionAsync(
+                Math.Clamp(maxSessions, 1, 1000),
+                (long)Math.Clamp(maxMegabytes, 16, 102400) * 1024 * 1024);
+    }
+
+    internal void QueueEngineerNote(string note)
+    {
+        lock (_pendingEngineerNotes)
+        {
+            if (_pendingEngineerNotes.Count < 50)
+                _pendingEngineerNotes.Add(note);
+        }
+    }
+
+    private void OnLmuCheckClicked(object sender, RoutedEventArgs e)
+    {
+        var diagnosis = _adapters.OfType<LmuTelemetryAdapter>().FirstOrDefault()?.DetailDiagnostics
+            ?? "LMU: adaptador no creado.";
+        LmuCheckLabel.Text = diagnosis + "\n" + LmuPluginCheck.Run();
+    }
+
+    private void OnLmuCopyConfigClicked(object sender, RoutedEventArgs e)
+    {
+        Clipboard.SetText(LmuPluginCheck.RecommendedSnippet);
+        LmuCheckLabel.Text = "Configuración copiada: pégala en UserData\\player\\CustomPluginVariables.JSON " +
+                             "dentro de las llaves principales y reinicia LMU. T-ReS no modifica el juego.";
+    }
+
+    private void OnSyntheticStartClicked(object sender, RoutedEventArgs e)
+    {
+        var scenario = Enum.TryParse<SyntheticScenario>(
+            (SyntheticScenarioCombo.SelectedItem as ComboBoxItem)?.Tag as string, out var parsed)
+            ? parsed : SyntheticScenario.Race;
+        var simulator = (SyntheticSimulatorCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "F1";
+        _syntheticAdapter.StartScenario(new SyntheticOptions(simulator, scenario));
+        SyntheticStartButton.IsEnabled = false;
+        SyntheticStopButton.IsEnabled = true;
+        SyntheticStatusLabel.Text =
+            $"Modo sintético en marcha: {scenario} ({simulator}). Datos falsos; no se graba en el historial.";
+        _lastSessionIdentityKey = string.Empty;
+        RefreshDashboard();
+    }
+
+    private void OnSyntheticStopClicked(object sender, RoutedEventArgs e)
+    {
+        _syntheticAdapter.StopScenario();
+        SyntheticStartButton.IsEnabled = true;
+        SyntheticStopButton.IsEnabled = false;
+        SyntheticStatusLabel.Text = "Modo sintético detenido.";
+        RefreshDashboard();
+    }
 
     private void OnCloseRaceClicked(object sender, RoutedEventArgs e)
     {
@@ -402,6 +608,7 @@ public partial class MainWindow : Window
         if (answer != MessageBoxResult.Yes)
             return;
 
+        _historyRecorder.CloseAndSuppress();
         _sessionTracker.Close();
         _retentionState = SessionRetentionState.Waiting;
         _lastSessionIdentityKey = string.Empty;
@@ -473,10 +680,13 @@ public partial class MainWindow : Window
 
         var layout = EngineerLayoutSelector.Select(snapshot.Phase);
         var report = EngineerSectorAnalyzer.Analyze(snapshot);
-        var sorted = snapshot.Cars
-            .OrderBy(car => car.OverallPosition.HasValue ? 0 : 1)
-            .ThenBy(car => car.OverallPosition ?? int.MaxValue)
-            .ToArray();
+        // Multiclass (LMU/AMS2/rF2/ACC): group by the real vehicle class
+        // each adapter reports, chip + legend; monoclass stays as before.
+        var categorised = MulticlassTower.Categorise(snapshot.Cars);
+        // One distinct colour per class in this session (legend order):
+        // Hyper red, LMP2 blue, GTE/LMGT3 green, never two alike.
+        var classColors = MulticlassTower.AssignClassColors(categorised.Classes);
+        var sorted = categorised.Entries.Select(entry => entry.Car).ToArray();
 
         while (_towerRows.Count < sorted.Length)
             _towerRows.Add(new EngineerRowViewModel());
@@ -505,6 +715,13 @@ public partial class MainWindow : Window
             row.RowHeight = rowHeight;
             row.IsPlayer = car.IsPlayer;
             row.TeamBrush = GetTeamBarBrush(car);
+            var entry = categorised.Entries[index];
+            row.ClassLabel = entry.ClassName is null
+                ? "—"
+                : MulticlassTower.ShortLabel(entry.ClassName) +
+                  (entry.ClassPosition is int classPos ? $" P{classPos}" : string.Empty);
+            row.ClassBrush = ClassChipBrush(entry.ClassName, classColors);
+            row.IsFirstOfClass = entry.IsFirstOfClass;
             row.ShowCutLine = cut is int cutPosition &&
                               car.OverallPosition == cutPosition + 1;
             if (layout == EngineerLayout.Race)
@@ -518,12 +735,19 @@ public partial class MainWindow : Window
                 row.Secondary = car.OverallPosition == 1 ? "—" : FormatLeaderGap(car);
             }
 
-            row.Sector1 = FormatSector(car.BestSector1Time);
-            row.Sector2 = FormatSector(car.BestSector2Time);
-            row.Sector3 = FormatSector(car.BestSector3Time);
-            row.Sector1Brush = SectorBrush(EngineerSectorAnalyzer.ColourFor(car, 1, report));
-            row.Sector2Brush = SectorBrush(EngineerSectorAnalyzer.ColourFor(car, 2, report));
-            row.Sector3Brush = SectorBrush(EngineerSectorAnalyzer.ColourFor(car, 3, report));
+            // ISI/LMU best-sector fields cannot yield a real best S3 (they
+            // are cumulative bests from different laps), so the tower shows
+            // the last completed lap sectors — S1/S2/S3 all real and summing
+            // to the last lap — falling back to best sectors before lap 1.
+            row.Sector1 = FormatSector(car.Sector1Time ?? car.BestSector1Time);
+            row.Sector2 = FormatSector(car.Sector2Time ?? car.BestSector2Time);
+            row.Sector3 = FormatSector(car.Sector3Time ?? car.BestSector3Time);
+            row.Sector1Brush = SectorBrush(EngineerSectorAnalyzer.ColourForValue(
+                car, 1, car.Sector1Time ?? car.BestSector1Time, report));
+            row.Sector2Brush = SectorBrush(EngineerSectorAnalyzer.ColourForValue(
+                car, 2, car.Sector2Time ?? car.BestSector2Time, report));
+            row.Sector3Brush = SectorBrush(EngineerSectorAnalyzer.ColourForValue(
+                car, 3, car.Sector3Time ?? car.BestSector3Time, report));
             // Strategy-only columns (hidden outside ESTRATEGIA).
             row.TyreCompound = string.IsNullOrWhiteSpace(car.TyreCompound) ? "—" : car.TyreCompound;
             row.TyreAge = car.TyreAgeLaps is int age
@@ -551,6 +775,10 @@ public partial class MainWindow : Window
             tower.SecondaryHeader = layout == EngineerLayout.Race ? "Intervalo" : "Gap pole";
             tower.Footer = $"● {detail ?? FormatPhase(snapshot.Phase)} · {snapshot.Cars.Count} pilotos en pista";
             tower.Note = note;
+            tower.ShowClassColumn = categorised.IsMulticlass;
+            tower.ClassLegend = categorised.IsMulticlass
+                ? "Clases: " + string.Join(" · ", categorised.Classes)
+                : string.Empty;
             tower.EmptyVisible = sorted.Length == 0;
             tower.SetUpdatedState(retained ? "RETENIDO" : "ACTUALIZADO", live: !retained);
         }
@@ -573,8 +801,10 @@ public partial class MainWindow : Window
         "f1" => "F1",
         "lmu" => "LMU",
         "acc" => "ACC",
-        "ac1" => "AC1",
-        "evo" => "EVO",
+        "assetto_corsa_2014" => "AC1",
+        "assetto_corsa_evo" => "EVO",
+        "rf2" => "rF2",
+        "ams2" => "AMS2",
         _ => simulatorId.ToUpperInvariant()
     };
 
@@ -665,6 +895,13 @@ public partial class MainWindow : Window
         var mainVisible = tab is "timing" or "mapa" or "telemetria";
         MainPanelsGrid.Visibility = mainVisible ? Visibility.Visible : Visibility.Collapsed;
         StrategyPanel.Visibility = tab == "estrategia" ? Visibility.Visible : Visibility.Collapsed;
+        HistoryPanel.Visibility = tab == "historial" ? Visibility.Visible : Visibility.Collapsed;
+        SetupPanel.Visibility = tab == "setup" ? Visibility.Visible : Visibility.Collapsed;
+        SpotterPanel.Visibility = tab == "spotter" ? Visibility.Visible : Visibility.Collapsed;
+        if (tab == "setup")
+            RefreshSetupLibraryLabel();
+        if (tab == "historial" && refresh && _demoSnapshot is null)
+            _ = HistoryPanel.RefreshAsync();
         SessionPanel.Visibility = tab == "sesion" ? Visibility.Visible : Visibility.Collapsed;
         SettingsPanel.Visibility = tab == "ajustes" ? Visibility.Visible : Visibility.Collapsed;
 
@@ -675,28 +912,36 @@ public partial class MainWindow : Window
         switch (tab)
         {
             case "mapa":
-                SetColumns(0, 0, 0, 1, 420, 0, 0, 0);
+                SetColumns(0, 0, 0, 1, 340, 0, 0, 0);
                 break;
             case "telemetria":
-                SetColumns(1.35, 500, 0, 0, 0, 8, 1.2, 308);
+                SetColumns(1.35, 430, 0, 0, 0, 8, 1.2, 280);
                 break;
             default:
-                SetColumns(1.45, 500, 8, 1.35, 420, 8, 0.9, 308);
+                SetColumns(1.45, 430, 8, 1.35, 340, 8, 0.9, 280);
                 break;
         }
 
         foreach (var (button, name) in new[]
                  {
                      (TabTiming, "timing"), (TabMap, "mapa"), (TabTelemetry, "telemetria"),
-                     (TabStrategy, "estrategia"), (TabSession, "sesion"), (TabSettings, "ajustes")
+                     (TabStrategy, "estrategia"), (TabHistory, "historial"),
+                     (TabSetup, "setup"), (TabSpotter, "spotter"),
+                     (TabSession, "sesion"), (TabSettings, "ajustes")
                  })
         {
             var activeTab = name == tab;
             button.Foreground = activeTab ? CyanBrush : GreyBrush;
             button.BorderBrush = activeTab ? CyanBrush : Brushes.Transparent;
+            button.Background = activeTab
+                ? new SolidColorBrush(Color.FromRgb(0x0B, 0x35, 0x52))
+                : Brushes.Transparent;
         }
 
         // Engineer mode replaces TIMING automatically; other tabs unchanged.
+        // SETUP works with the engineer off too, so force its next refresh
+        // past the 4 Hz throttle instead of waiting for the next tick.
+        _lastEngineerRefreshUtc = DateTimeOffset.MinValue;
         UpdateEngineerVisibility();
 
         // Panel sizes changed: static map scene and pace chart must redraw.
@@ -720,6 +965,23 @@ public partial class MainWindow : Window
         SpacerColumn2.Width = new GridLength(spacer2);
         PlayerColumn.Width = new GridLength(player, GridUnitType.Star);
         PlayerColumn.MinWidth = playerMin;
+    }
+
+    // Barra lateral de la maqueta: en ventana estrecha se colapsa a
+    // iconos para que torre/mapa/TU COCHE no se recorten.
+    private void OnRootSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var compact = e.NewSize.Width < 1280;
+        SidebarColumn.Width = new GridLength(compact ? 68 : 204);
+        SidebarLogo.Width = SidebarLogo.Height = compact ? 48 : 118;
+        SidebarTitle.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        SidebarVersionLabel.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var label in new[]
+                 {
+                     NavTextTiming, NavTextMap, NavTextTelemetry, NavTextStrategy,
+                     NavTextHistory, NavTextSetup, NavTextSpotter, NavTextSession, NavTextSettings
+                 })
+            label.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void OnDiagnosticsToggled(object sender, RoutedEventArgs e)
@@ -1040,9 +1302,11 @@ public partial class MainWindow : Window
         "lmu" => 0,
         "acc" => 1,
         "f1" => 2,
-        "ac1" => 3,
-        "evo" => 4,
-        _ => 5
+        "assetto_corsa_2014" => 3,
+        "assetto_corsa_evo" => 4,
+        "rf2" => 5,
+        "ams2" => 6,
+        _ => 7
     };
 
     private static DateTimeOffset? LatestOf(params DateTimeOffset?[] values)
@@ -1081,7 +1345,7 @@ public partial class MainWindow : Window
             $"Configuración: {TelemetryAppSettings.SettingsPath}"
         };
         if (string.IsNullOrWhiteSpace(settings.Ac1SnapshotPath))
-            hints.Add("AC1: configura ac1SnapshotPath para activar el puente JSON");
+            hints.Add("AC1: memoria nativa; rivales con app Lua CSP o puente JSON opcional");
         if (string.IsNullOrWhiteSpace(settings.EvoServerLogPath))
             hints.Add("EVO: log dedicado opcional");
         hints.Add($"Pistas: {_trackDirectory} ({_trackCatalog.Count} cargadas)");
@@ -1094,6 +1358,23 @@ public partial class MainWindow : Window
 
     private void RenderMap(SessionSnapshot snapshot)
     {
+        // Fast path: same circuit, usable definition already drawn, same
+        // canvas/layers and revalidated within the last second -> only
+        // marker positions change. Skips catalog/overlay lookups, bounds
+        // over thousands of centerline points and label building that
+        // used to run on every snapshot at poll rate.
+        if (_fastMapDefinition is not null &&
+            _fastMapIdentityKey == new TrackIdentity(
+                snapshot.SimulatorId, snapshot.TrackId, snapshot.TrackLayout, snapshot.TrackName).Key &&
+            _forceRelearnIdentityKey is null &&
+            Math.Abs(MapCanvas.ActualWidth - _fastMapWidth) < 0.5 &&
+            Math.Abs(MapCanvas.ActualHeight - _fastMapHeight) < 0.5 &&
+            ShowReferenceImage == _fastMapShowImage &&
+            ShowOutline == _fastMapShowOutline &&
+            DateTimeOffset.UtcNow < _fastMapValidUntilUtc &&
+            TryRenderMarkersFast(snapshot, _fastMapDefinition, _fastMapViewport))
+            return;
+
         // The circuit identity always comes from the live session telemetry
         // (simulator + track id/name + layout). A catalog definition, whether
         // user-calibrated or previously learned for this exact circuit, wins.
@@ -1148,7 +1429,8 @@ public partial class MainWindow : Window
         TrackOutlineState? outline = null;
         var saveFailed = false;
         var savedButNotApplied = false;
-        if (identity.IsKnown && worldPoints.Length > 0 && (!usable || relearnActive))
+        // Synthetic XY must never be learned or saved as a real outline.
+        if (!snapshot.IsSynthetic && identity.IsKnown && worldPoints.Length > 0 && (!usable || relearnActive))
         {
             var reference = worldPoints.FirstOrDefault(point => point.Car.IsPlayer) ?? worldPoints[0];
             outline = _outlineRecorder.Observe(
@@ -1390,6 +1672,28 @@ public partial class MainWindow : Window
                 coordinate = default;
             }
 
+            // Paused/menu telemetry can report every car at the world
+            // origin, far outside the circuit: drawing that exact XY
+            // stacks all markers in a canvas corner (Ivan, Catalunya
+            // retained). Fall back to lap-progress projection for those
+            // cars, counted and labelled approximate below.
+            if (success && exact &&
+                !TrackMapProjection.IsPlausibleOnTrack(track.Centerline, coordinate))
+            {
+                var progress = car.LapProgress ??
+                    (position?.Kind == PositionKind.TrackProgress ? position.Progress : null);
+                if (progress is double lapProgress &&
+                    TrackMapProjection.TryProjectProgress(track, lapProgress, out var projectedCoordinate))
+                {
+                    coordinate = projectedCoordinate;
+                    exact = false;
+                }
+                else
+                {
+                    success = false;
+                }
+            }
+
             if (success)
             {
                 projected.Add(new MapPoint(car, index, coordinate.X, coordinate.Y));
@@ -1409,10 +1713,7 @@ public partial class MainWindow : Window
         // not shrink the whole track. The canvas clips markers outside the bounds.
         // Uniform scale on both axes keeps the real proportions (MapViewportTransform).
         const double margin = 30;
-        var minX = track.Centerline.Min(point => point.X);
-        var maxX = track.Centerline.Max(point => point.X);
-        var minY = track.Centerline.Min(point => point.Y);
-        var maxY = track.Centerline.Max(point => point.Y);
+        var (minX, maxX, minY, maxY) = BoundsOf(track.Centerline);
         if (!MapViewportTransform.TryCreate(minX, maxX, minY, maxY, width, height, margin, out var viewport))
         {
             UpdateMarkers(Array.Empty<CanvasMarker>());
@@ -1433,6 +1734,24 @@ public partial class MainWindow : Window
                 AddOutline(viewport, track.Centerline, closed: true);
         }, out var effectiveViewport);
         var effective = effectiveViewport ?? viewport;
+        // Arm the fast path only for exact-XY rendering without relearn:
+        // projected/learning states keep the full path and its labels.
+        if (modeOverride is null && projectedCount == 0 && exactCount > 0)
+        {
+            _fastMapIdentityKey = identity.Key;
+            _fastMapDefinition = track;
+            _fastMapViewport = effective;
+            _fastMapWidth = width;
+            _fastMapHeight = height;
+            _fastMapShowImage = ShowReferenceImage;
+            _fastMapShowOutline = ShowOutline;
+            _fastMapValidUntilUtc = DateTimeOffset.UtcNow.AddSeconds(1);
+        }
+        else
+        {
+            _fastMapIdentityKey = null;
+            _fastMapDefinition = null;
+        }
 
         UpdateMarkers(projected.Select(marker =>
         {
@@ -1701,9 +2020,65 @@ public partial class MainWindow : Window
     }
 
     private static (double MinX, double MaxX, double MinY, double MaxY) BoundsOf(
-        IReadOnlyList<TrackCoordinate> points) =>
-        (points.Min(point => point.X), points.Max(point => point.X),
-         points.Min(point => point.Y), points.Max(point => point.Y));
+        IReadOnlyList<TrackCoordinate> points)
+    {
+        var minX = double.MaxValue; var maxX = double.MinValue;
+        var minY = double.MaxValue; var maxY = double.MinValue;
+        foreach (var point in points)
+        {
+            if (point.X < minX) minX = point.X;
+            if (point.X > maxX) maxX = point.X;
+            if (point.Y < minY) minY = point.Y;
+            if (point.Y > maxY) maxY = point.Y;
+        }
+        return (minX, maxX, minY, maxY);
+    }
+
+    /// <summary>Marker-only render for the fast path: exact XY cars into
+    /// the reused buffer, no LINQ, no labels, no scene work. Returns
+    /// false (full RenderMap) if any car cannot be placed exactly.</summary>
+    private bool TryRenderMarkersFast(
+        SessionSnapshot snapshot, TrackDefinition track, MapViewportTransform viewport)
+    {
+        TrackMapTransform? transform = null;
+        if (track.Calibration is not null &&
+            !TrackMapTransform.TryCreate(track.Calibration, out transform))
+            return false;
+        _markerBuffer.Clear();
+        for (var index = 0; index < snapshot.Cars.Count; index++)
+        {
+            var car = snapshot.Cars[index];
+            TrackCoordinate coordinate;
+            if (transform is not null && car.WorldPosition is { Kind: PositionKind.World3D } world &&
+                world.X is double wx && world.Y is double wy && world.Z is double wz)
+            {
+                if (!transform.TryProject(wx, wy, wz, out coordinate))
+                    continue;
+            }
+            else if (transform is not null && car.WorldPosition is { Kind: PositionKind.TrackLocal2D } local &&
+                     local.X is double lx && local.Y is double ly)
+            {
+                if (!transform.TryProject(lx, 0, ly, out coordinate))
+                    continue;
+            }
+            else if (GetWorldPoint(car) is { } point && track.Calibration is null)
+            {
+                coordinate = new TrackCoordinate(point.X, point.Y);
+            }
+            else
+            {
+                return false;
+            }
+            if (!TrackMapProjection.IsPlausibleOnTrack(track.Centerline, coordinate))
+                return false; // full render: progress fallback, labelled
+            var mapped = viewport.ToViewport(coordinate);
+            _markerBuffer.Add(new CanvasMarker(car, index, mapped.X, mapped.Y));
+        }
+        if (_markerBuffer.Count == 0)
+            return false;
+        UpdateMarkers(_markerBuffer);
+        return true;
+    }
 
     /// <summary>
     /// Finds and resolves the reference image for this circuit, caching the
@@ -1884,40 +2259,8 @@ public partial class MainWindow : Window
         MapCanvas.Children.Add(image);
     }
 
-    private void AddOutline(MapViewportTransform viewport, IReadOnlyList<TrackCoordinate> points, bool closed)
-    {
-        if (points.Count < 2)
-            return;
-
-        Point ToCanvas(TrackCoordinate point)
-        {
-            var mapped = viewport.ToViewport(point);
-            return new Point(mapped.X, mapped.Y);
-        }
-
-        var linePoints = new PointCollection(points.Select(ToCanvas));
-        // The centerline is a closed loop; close it unless the data already repeats the start.
-        if (closed && !points[^1].Equals(points[0]))
-            linePoints.Add(ToCanvas(points[0]));
-
-        // Soft glow under the outline, both in the cached static scene.
-        MapCanvas.Children.Add(new Polyline
-        {
-            Stroke = MapGlowBrush,
-            StrokeThickness = 10,
-            StrokeLineJoin = PenLineJoin.Round,
-            Points = linePoints,
-            IsHitTestVisible = false
-        });
-        MapCanvas.Children.Add(new Polyline
-        {
-            Stroke = MapLineBrush,
-            StrokeThickness = 4,
-            StrokeLineJoin = PenLineJoin.Round,
-            Points = linePoints,
-            IsHitTestVisible = false
-        });
-    }
+    private void AddOutline(MapViewportTransform viewport, IReadOnlyList<TrackCoordinate> points, bool closed) =>
+        TrackMapStyle.AddOutline(MapCanvas, viewport, points, closed);
 
     /// <summary>
     /// Honest labelling for the overlay: the image is a calibrated reference,
@@ -1955,6 +2298,65 @@ public partial class MainWindow : Window
     /// </summary>
     private void UpdateMarkers(IReadOnlyList<CanvasMarker> markers)
     {
+        _targetMarkers = markers;
+        UpdateMarkerClassInfo(markers);
+        _pointBuffer.Clear();
+        foreach (var marker in markers)
+            _pointBuffer.Add(new MapMarkerInterpolator.Point(
+                marker.Car.ParticipantId ?? marker.Car.Driver.DriverId, marker.X, marker.Y));
+        // Retained/paused data must stay frozen exactly as recorded.
+        // Ingest only: the caller advanced interpolation for this frame
+        // BEFORE ingesting, so the segment starts from what is on screen
+        // and the next frames glide toward this newest exact point.
+        _markerInterpolator.Ingest(_pointBuffer, RenderClock.Elapsed.TotalSeconds,
+            snap: _retentionState == SessionRetentionState.Retained || _demoSnapshot is not null);
+        ApplyMarkers(_targetMarkers,
+            _markerInterpolator.Sample(RenderClock.Elapsed.TotalSeconds));
+    }
+
+    /// <summary>
+    /// Map markers coloured by vehicle class with the class position as
+    /// label ("Hyper P2"), same per-session colour assignment as the
+    /// tower chips, so a class never changes colour between tower and
+    /// map and two classes never share one. Monoclass/no-class sessions
+    /// keep the team/player colours and no class label.
+    /// </summary>
+    private void UpdateMarkerClassInfo(IReadOnlyList<CanvasMarker> markers)
+    {
+        _markerClassInfo.Clear();
+        if (markers.Count == 0)
+            return;
+        var categorised = MulticlassTower.Categorise(
+            markers.Select(marker => marker.Car).ToArray());
+        if (!categorised.IsMulticlass)
+            return;
+        var classColors = MulticlassTower.AssignClassColors(categorised.Classes);
+        foreach (var entry in categorised.Entries)
+        {
+            if (entry.ClassName is null)
+                continue;
+            var id = entry.Car.ParticipantId ?? entry.Car.Driver.DriverId;
+            var label = MulticlassTower.ShortLabel(entry.ClassName) +
+                (entry.ClassPosition is int classPos ? $" P{classPos}" : string.Empty);
+            _markerClassInfo[id] = (ClassChipBrush(entry.ClassName, classColors), label);
+        }
+    }
+
+    /// <summary>Called on every display frame before ingesting new data:
+    /// markers glide at display rate between telemetry snapshots
+    /// (TIMING and MAPA share this one map).</summary>
+    private void AdvanceMarkerInterpolation()
+    {
+        if (_targetMarkers.Count == 0)
+            return;
+        ApplyMarkers(_targetMarkers,
+            _markerInterpolator.Sample(RenderClock.Elapsed.TotalSeconds));
+    }
+
+    private void ApplyMarkers(
+        IReadOnlyList<CanvasMarker> markers,
+        IReadOnlyDictionary<string, (double X, double Y)> shown)
+    {
         while (_markerPool.Count < markers.Count)
         {
             var visual = new MarkerVisual();
@@ -1975,19 +2377,19 @@ public partial class MainWindow : Window
                     visual.Label.Visibility = Visibility.Collapsed;
                     visual.NameLabel.Visibility = Visibility.Collapsed;
                 }
-
                 continue;
             }
 
             var marker = markers[index];
+            var id = marker.Car.ParticipantId ?? marker.Car.Driver.DriverId;
+            var x = shown.TryGetValue(id, out var point) ? point.X : marker.X;
+            var y = shown.TryGetValue(id, out point) ? point.Y : marker.Y;
             if (visual.Ellipse.Visibility != Visibility.Visible)
             {
                 visual.Ellipse.Visibility = Visibility.Visible;
                 visual.Label.Visibility = Visibility.Visible;
             }
 
-            // Numbered circles; player largest with a cyan ring and name,
-            // leader with a gold ring (matches the legend).
             var isLeader = marker.Car.OverallPosition == 1;
             var size = marker.Car.IsPlayer ? 24d : isLeader ? 20d : 18d;
             if (visual.Size != size)
@@ -1996,9 +2398,13 @@ public partial class MainWindow : Window
                 visual.Ellipse.Width = size;
                 visual.Ellipse.Height = size;
                 visual.Label.Width = size;
+                visual.LastX = double.NaN; // force reposition at new size
             }
 
-            var fill = GetCarBrush(marker.Car);
+            var classInfo = _markerClassInfo.TryGetValue(id, out var info)
+                ? info
+                : ((Brush Fill, string Label)?)null;
+            var fill = classInfo?.Fill ?? GetCarBrush(marker.Car);
             if (!ReferenceEquals(visual.Fill, fill))
             {
                 visual.Fill = fill;
@@ -2013,36 +2419,63 @@ public partial class MainWindow : Window
                 visual.Ellipse.StrokeThickness = marker.Car.IsPlayer || isLeader ? 2.5 : 1.5;
             }
 
-            var toolTip = $"{marker.Car.Driver.DisplayName} · {marker.Car.Driver.CarModel ?? "Coche no identificado"}";
-            if (visual.ToolTipText != toolTip)
+            // Strings only when the underlying fields change: building
+            // tooltip/label text for 37 cars every frame was pure churn.
+            if (visual.DriverName != marker.Car.Driver.DisplayName ||
+                visual.CarModel != marker.Car.Driver.CarModel)
             {
-                visual.ToolTipText = toolTip;
-                visual.Ellipse.ToolTip = toolTip;
+                visual.DriverName = marker.Car.Driver.DisplayName;
+                visual.CarModel = marker.Car.Driver.CarModel;
+                visual.Ellipse.ToolTip =
+                    $"{visual.DriverName} · {visual.CarModel ?? "Coche no identificado"}" +
+                    (classInfo is { } tip ? $" · {tip.Label}" : string.Empty);
             }
-
-            var labelText = marker.Car.OverallPosition?.ToString(CultureInfo.InvariantCulture)
-                ?? marker.Car.RaceNumber?.ToString(CultureInfo.InvariantCulture)
-                ?? (marker.Index + 1).ToString(CultureInfo.InvariantCulture);
-            if (visual.LabelText != labelText)
+            var labelValue = marker.Car.OverallPosition ?? marker.Car.RaceNumber ?? marker.Index + 1;
+            if (visual.LabelValue != labelValue)
             {
-                visual.LabelText = labelText;
-                visual.Label.Text = labelText;
+                visual.LabelValue = labelValue;
+                visual.Label.Text = labelValue.ToString(CultureInfo.InvariantCulture);
             }
-
-            var nameText = marker.Car.IsPlayer ? marker.Car.Driver.DisplayName : null;
+            // Multiclass: every marker carries its class + class
+            // position; the player keeps his name in front of it.
+            var nameText = classInfo is { } ci
+                ? marker.Car.IsPlayer
+                    ? $"{marker.Car.Driver.DisplayName} · {ci.Label}"
+                    : ci.Label
+                : marker.Car.IsPlayer ? marker.Car.Driver.DisplayName : null;
             if (visual.NameText != nameText)
             {
                 visual.NameText = nameText;
                 visual.NameLabel.Text = nameText ?? string.Empty;
+                visual.NameLabel.Foreground =
+                    marker.Car.IsPlayer ? CyanBrush : MarkerLabelBrush;
                 visual.NameLabel.Visibility = nameText is null ? Visibility.Collapsed : Visibility.Visible;
             }
 
-            Canvas.SetLeft(visual.Ellipse, marker.X - size / 2);
-            Canvas.SetTop(visual.Ellipse, marker.Y - size / 2);
-            Canvas.SetLeft(visual.Label, marker.X - size / 2);
-            Canvas.SetTop(visual.Label, marker.Y - 7);
-            Canvas.SetLeft(visual.NameLabel, marker.X + size / 2 + 4);
-            Canvas.SetTop(visual.NameLabel, marker.Y - 8);
+            // RenderTransform, not Canvas.Left/Top: moving markers must
+            // not invalidate layout of the whole canvas every frame.
+            if (Math.Abs(x - visual.LastX) > 0.05 || Math.Abs(y - visual.LastY) > 0.05)
+            {
+                visual.LastX = x;
+                visual.LastY = y;
+                visual.EllipseTransform.X = x - size / 2;
+                visual.EllipseTransform.Y = y - size / 2;
+                visual.LabelTransform.X = x - size / 2;
+                visual.LabelTransform.Y = y - 7;
+                // Keep the name/class label inside the canvas: flip to
+                // the left near the right edge and clamp vertically, so
+                // the player label is never clipped in a corner.
+                var labelWidth = Math.Max(40, (visual.NameText?.Length ?? 0) * 7 + 8);
+                var canvasWidth = MarkerCanvas.ActualWidth;
+                var canvasHeight = MarkerCanvas.ActualHeight;
+                var nameX = x + size / 2 + 4;
+                if (canvasWidth > 0 && nameX + labelWidth > canvasWidth)
+                    nameX = Math.Max(0, x - size / 2 - 4 - labelWidth);
+                visual.NameTransform.X = nameX;
+                visual.NameTransform.Y = canvasHeight > 0
+                    ? Math.Clamp(y - 8, 0, Math.Max(0, canvasHeight - 16))
+                    : y - 8;
+            }
         }
     }
 
@@ -2068,6 +2501,29 @@ public partial class MainWindow : Window
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Chip colour from the per-session assignment: canonical colour
+    /// per known class, distinct fallback per unknown class, so two
+    /// classes on screen never share a colour (the old name hash put
+    /// Hyper and GTE on the same green in LMU).
+    /// </summary>
+    private static readonly Dictionary<int, Brush> ClassBrushCache = new();
+
+    private static Brush ClassChipBrush(
+        string? className,
+        IReadOnlyDictionary<string, MulticlassTower.ClassColor> classColors)
+    {
+        if (className is not null &&
+            classColors.TryGetValue(className, out var color))
+        {
+            var key = (color.R << 16) | (color.G << 8) | color.B;
+            if (!ClassBrushCache.TryGetValue(key, out var brush))
+                ClassBrushCache[key] = brush = FrozenBrush(color.R, color.G, color.B);
+            return brush;
+        }
+        return GreyBrush;
     }
 
     /// <summary>Team colour bar in the tower; grey when the source gives none.</summary>
@@ -2145,6 +2601,7 @@ public partial class MainWindow : Window
     private void OnMapLayerToggled(object sender, RoutedEventArgs e)
     {
         _forceStaticRebuild = true;
+        _fastMapIdentityKey = null;
         _lastRenderedSnapshotKey = null;
     }
 
@@ -2197,6 +2654,9 @@ public partial class MainWindow : Window
                 IsHitTestVisible = false,
                 Visibility = Visibility.Collapsed
             };
+            Ellipse.RenderTransform = EllipseTransform;
+            Label.RenderTransform = LabelTransform;
+            NameLabel.RenderTransform = NameTransform;
             Panel.SetZIndex(Ellipse, 1);
             Panel.SetZIndex(Label, 2);
             Panel.SetZIndex(NameLabel, 2);
@@ -2205,8 +2665,15 @@ public partial class MainWindow : Window
         public Ellipse Ellipse { get; }
         public TextBlock Label { get; }
         public TextBlock NameLabel { get; }
-        public string? LabelText { get; set; }
+        public TranslateTransform EllipseTransform { get; } = new();
+        public TranslateTransform LabelTransform { get; } = new();
+        public TranslateTransform NameTransform { get; } = new();
+        public string? DriverName { get; set; }
+        public string? CarModel { get; set; }
+        public int LabelValue { get; set; } = int.MinValue;
         public string? NameText { get; set; }
+        public double LastX { get; set; } = double.NaN;
+        public double LastY { get; set; } = double.NaN;
         public Brush? Fill { get; set; }
         public Brush? Stroke { get; set; }
         public string? ToolTipText { get; set; }

@@ -63,6 +63,9 @@ public sealed class EngineerRowViewModel : INotifyPropertyChanged
     private bool _showCutLine;
     private double _rowHeight = 38;
     private Brush _teamBrush = Brushes.Gray;
+    private string _classLabel = "—";
+    private Brush _classBrush = Brushes.Gray;
+    private bool _isFirstOfClass;
     private Brush _sector1Brush = Brushes.Gray;
     private Brush _sector2Brush = Brushes.Gray;
     private Brush _sector3Brush = Brushes.Gray;
@@ -86,6 +89,9 @@ public sealed class EngineerRowViewModel : INotifyPropertyChanged
     public bool ShowCutLine { get => _showCutLine; set => Set(ref _showCutLine, value); }
     public double RowHeight { get => _rowHeight; set => Set(ref _rowHeight, value); }
     public Brush TeamBrush { get => _teamBrush; set => Set(ref _teamBrush, value); }
+    public string ClassLabel { get => _classLabel; set => Set(ref _classLabel, value); }
+    public Brush ClassBrush { get => _classBrush; set => Set(ref _classBrush, value); }
+    public bool IsFirstOfClass { get => _isFirstOfClass; set => Set(ref _isFirstOfClass, value); }
     public Brush Sector1Brush { get => _sector1Brush; set => Set(ref _sector1Brush, value); }
     public Brush Sector2Brush { get => _sector2Brush; set => Set(ref _sector2Brush, value); }
     public Brush Sector3Brush { get => _sector3Brush; set => Set(ref _sector3Brush, value); }

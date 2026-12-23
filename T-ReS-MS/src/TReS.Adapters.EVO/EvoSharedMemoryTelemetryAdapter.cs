@@ -14,22 +14,28 @@ namespace TReS.Adapters.EVO;
 /// </summary>
 public sealed class EvoSharedMemoryTelemetryAdapter : ITelemetryAdapter
 {
+    private const string PhysicsMapName = @"Local\acevo_pmf_physics";
     private const string GraphicsMapName = @"Local\acevo_pmf_graphics";
     private const string StaticMapName = @"Local\acevo_pmf_static";
+    private const int PhysicsMapSize = 1024;
     private const int GraphicsMapSize = 8192;
     private const int StaticMapSize = 2048;
 
     private readonly TimeSpan _maximumAge;
     private readonly string? _serverLogPath;
     private readonly TimeSpan _logMaximumAge;
+    private MemoryMappedFile? _physicsMap;
     private MemoryMappedFile? _graphicsMap;
     private MemoryMappedFile? _staticMap;
+    private MemoryMappedViewAccessor? _physicsView;
     private MemoryMappedViewAccessor? _graphicsView;
     private MemoryMappedViewAccessor? _staticView;
     private string? _lastError;
     private long _samplesRead;
     private long _samplesRejected;
     private long _lastSampleTicks;
+    private int _lastPhysicsPacketId = int.MinValue;
+    private DateTimeOffset _lastPhysicsChange = DateTimeOffset.MinValue;
 
     public EvoSharedMemoryTelemetryAdapter(TimeSpan? maximumAge = null, string? serverLogPath = null, TimeSpan? logMaximumAge = null)
     {
@@ -65,6 +71,17 @@ public sealed class EvoSharedMemoryTelemetryAdapter : ITelemetryAdapter
         {
             try
             {
+                var physics = new byte[PhysicsMapSize];
+                if (_physicsView is not null)
+                    _physicsView.ReadArray(0, physics, 0, physics.Length);
+                var physicsPacketId = BitConverter.ToInt32(physics, 0);
+                if (physicsPacketId != _lastPhysicsPacketId)
+                {
+                    _lastPhysicsPacketId = physicsPacketId;
+                    _lastPhysicsChange = now;
+                }
+                var physicsStale = _physicsView is not null &&
+                    now - _lastPhysicsChange > TimeSpan.FromSeconds(2);
                 var graphics = new byte[GraphicsMapSize];
                 var staticPage = new byte[StaticMapSize];
                 var graphicsBytes = _graphicsView.ReadArray(0, graphics, 0, graphics.Length);
@@ -72,8 +89,12 @@ public sealed class EvoSharedMemoryTelemetryAdapter : ITelemetryAdapter
                 if (graphicsBytes >= EvoSnapshotMapper.GraphicsMinimumSize &&
                     staticBytes >= EvoSnapshotMapper.StaticMinimumSize)
                 {
-                    if (graphics[3852] > 0 &&
-                        !EvoSnapshotMapper.TryCreateSnapshot(graphics, staticPage, now, out graphicsSnapshot))
+                    if (physicsStale)
+                    {
+                        _lastError = "AC EVO: datos congelados (menú/pausa o Shared Memory desactivado); no se sirven como en vivo.";
+                    }
+                    else if (graphics[3852] > 0 &&
+                        !EvoSnapshotMapper.TryCreateSnapshot(graphics, staticPage, physics, now, out graphicsSnapshot))
                     {
                         Interlocked.Increment(ref _samplesRejected);
                         _lastError = "AC EVO graphics shared-memory data failed snapshot validation.";
@@ -159,6 +180,21 @@ public sealed class EvoSharedMemoryTelemetryAdapter : ITelemetryAdapter
         {
             _graphicsMap = MemoryMappedFile.OpenExisting(GraphicsMapName, MemoryMappedFileRights.Read);
             _staticMap = MemoryMappedFile.OpenExisting(StaticMapName, MemoryMappedFileRights.Read);
+            // Physics page enriches the player car; graphics+static alone
+            // still yield a valid grid, so a missing physics page (older
+            // build, page not created yet) must not block the adapter.
+            try
+            {
+                _physicsMap = MemoryMappedFile.OpenExisting(PhysicsMapName, MemoryMappedFileRights.Read);
+                _physicsView = _physicsMap.CreateViewAccessor(0, PhysicsMapSize, MemoryMappedFileAccess.Read);
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                _physicsView?.Dispose();
+                _physicsMap?.Dispose();
+                _physicsView = null;
+                _physicsMap = null;
+            }
             _graphicsView = _graphicsMap.CreateViewAccessor(0, GraphicsMapSize, MemoryMappedFileAccess.Read);
             _staticView = _staticMap.CreateViewAccessor(0, StaticMapSize, MemoryMappedFileAccess.Read);
             _lastError = null;
@@ -168,7 +204,7 @@ public sealed class EvoSharedMemoryTelemetryAdapter : ITelemetryAdapter
         catch (FileNotFoundException)
         {
             CloseMaps();
-            _lastError = "AC EVO shared-memory pages are not present; the game may not be running or telemetry may be disabled.";
+            _lastError = "Esperando a EVO: entra en sesión y activa Settings → General → Shared Memory si existe; páginas acevo_pmf_* no presentes.";
             State = AdapterConnectionState.Connecting;
             return false;
         }
@@ -183,12 +219,16 @@ public sealed class EvoSharedMemoryTelemetryAdapter : ITelemetryAdapter
 
     private void CloseMaps()
     {
+        _physicsView?.Dispose();
         _graphicsView?.Dispose();
         _staticView?.Dispose();
+        _physicsMap?.Dispose();
         _graphicsMap?.Dispose();
         _staticMap?.Dispose();
+        _physicsView = null;
         _graphicsView = null;
         _staticView = null;
+        _physicsMap = null;
         _graphicsMap = null;
         _staticMap = null;
     }

@@ -1,0 +1,67 @@
+name: T-ReS MS docs (DocFX + GitHub Pages)
+
+on:
+  push:
+    branches: [main, develop, feature/guided-context-capture]
+    paths:
+      - "T-ReS-MS/docs/**"
+      - "T-ReS-MS/docs-site/**"
+      - "CONTRIBUTING.md"
+      - ".github/workflows/docs-pages.yml"
+  pull_request:
+    branches: [main, develop, feature/guided-context-capture]
+    paths:
+      - "T-ReS-MS/docs/**"
+      - "T-ReS-MS/docs-site/**"
+      - "CONTRIBUTING.md"
+      - ".github/workflows/docs-pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Install DocFX
+        shell: pwsh
+        run: dotnet tool install --global docfx
+
+      - name: Build documentation
+        shell: pwsh
+        run: docfx T-ReS-MS/docs-site/docfx.json
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: T-ReS-MS/docs-site/_site
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
