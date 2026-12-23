@@ -244,9 +244,18 @@ public sealed class SpotterProximityTracker
                 if (elapsed >= 0.4 && elapsed <= 5)
                 {
                     var rate = (longitudinal - previousLongitudinal.Longitudinal) / elapsed;
-                    movement = rate > 0.8 ? " Te está pasando."
-                        : rate < -0.8 ? " Lo estás dejando atrás."
-                        : " Aguanta a tu altura.";
+                    // Longitudinal is positive ahead of the player. A
+                    // falling value while the rival is still ahead means
+                    // the player is closing, not leaving them behind; a
+                    // rising value well ahead means they are escaping.
+                    movement = rate > 0.8
+                        ? longitudinal > 2.0 ? " Se te escapa."
+                            : longitudinal < -2.0 ? " Te está recortando."
+                            : " Te está pasando."
+                        : rate < -0.8
+                            ? longitudinal > 0 ? " Le estás recortando."
+                                : " Lo estás dejando atrás."
+                            : " Aguanta a tu altura.";
                 }
             }
             if (!_lastLongitudinal.TryGetValue(id, out var stored) ||

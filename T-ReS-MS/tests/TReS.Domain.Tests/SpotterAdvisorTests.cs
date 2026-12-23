@@ -283,6 +283,22 @@ public sealed class SpotterAdvisorTests
         var parallel = Assert.Single(passing,
             a => a.Kind.StartsWith("paralelo-derecha"));
         Assert.Contains("3,4 m de lado", parallel.Text);
-        Assert.Contains("Te está pasando", parallel.Text);
+        // The rival is still 1 m ahead and that lead is shrinking
+        // (longitudinal +3 m -> +1 m), so the player is closing on
+        // them; "Te está pasando" would describe the opposite motion.
+        Assert.Contains("Le estás recortando", parallel.Text);
+
+        // A rival coming from behind to alongside is the passing case.
+        var overtaking = new SpotterProximityTracker();
+        overtaking.Observe(At(t0, CarAt("IVAN", 2, 0, 0, player: true)));
+        overtaking.Observe(At(t0.AddSeconds(1),
+            CarAt("IVAN", 2, 0, -20, player: true),
+            CarAt("RIVAL", 1, 3.4, -17, vehicleClass: "Hyper")));
+        var overtaken = overtaking.Observe(At(t0.AddSeconds(2),
+            CarAt("IVAN", 2, 0, -40, player: true),
+            CarAt("RIVAL", 1, 3.4, -41, vehicleClass: "Hyper")));
+        var passingAdvice = Assert.Single(overtaken,
+            a => a.Kind.StartsWith("paralelo-derecha"));
+        Assert.Contains("Te está pasando", passingAdvice.Text);
     }
 }

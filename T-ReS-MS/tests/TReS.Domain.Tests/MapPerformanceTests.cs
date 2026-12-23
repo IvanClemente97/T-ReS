@@ -31,10 +31,15 @@ public sealed class MapPerformanceTests
         {
             var now = frame / 60.0;
             // UI order after the fix: advance, then ingest newest exact.
-            var shown = interpolator.Sample(now)["car0"].X;
-            if (frame > 2 && shown > previous + 0.01)
-                moves++;
-            previous = shown;
+            // Before the first snapshot there is no marker to sample:
+            // Sample correctly returns an empty set instead of inventing
+            // a car, so the first frame has nothing to compare.
+            if (interpolator.Sample(now).TryGetValue("car0", out var marker))
+            {
+                if (frame > 2 && marker.X > previous + 0.01)
+                    moves++;
+                previous = marker.X;
+            }
             interpolator.Ingest(Grid(frame * 2.0), now);
         }
         Assert.True(moves >= 110, $"markers moved on {moves}/117 frames");
